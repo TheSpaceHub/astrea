@@ -7,6 +7,7 @@
   ],
   "scripts": {
     "dev": "npm run dev -w @lunar/web",
+    "dev:https": "npm run dev:https -w @lunar/web",
     "build": "npm run build -w @lunar/web",
     "typecheck": "tsc -p packages/contracts && tsc -p packages/catalog && tsc -p packages/scene3d && tsc -p packages/firstperson && tsc -p apps/web",
     "test": "vitest run",

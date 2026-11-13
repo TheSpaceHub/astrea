@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:https": "sh scripts/dev-cert.sh && next dev -H 0.0.0.0 --experimental-https --experimental-https-key certificates/dev.key --experimental-https-cert certificates/dev.crt",
     "build": "next build",
     "start": "next start"
   },
