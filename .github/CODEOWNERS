@@ -1,0 +1,10 @@
+# Replace the placeholders with GitHub usernames, then turn on "require review from code owners".
+# /apps/web/              w1-owner
+# /apps/web/app/explore/  w5-owner
+# /apps/web/app/learn/    w6-owner
+# /packages/scene3d/      w2-owner
+# /packages/firstperson/  w5-owner
+# /packages/catalog/      w6-owner
+# /services/api/          w3-owner
+# /pipeline/              w4-owner
+# /packages/contracts/    integrator plus every affected owner

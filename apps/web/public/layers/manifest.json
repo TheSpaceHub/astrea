@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "layers": [
+    {
+      "id": "risk",
+      "title": "Overall landing risk (placeholder)",
+      "url": "risk_placeholder.png",
+      "format": "png8",
+      "projection": "SOUTH_POLAR_STEREO",
+      "extentM": [-304000, -304000, 304000, 304000],
+      "resolutionM": 2375,
+      "valueMin": 0,
+      "valueMax": 1,
+      "units": "risk score, 0 = best, 1 = worst"
+    }
+  ]
+}

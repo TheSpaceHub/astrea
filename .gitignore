@@ -1,0 +1,15 @@
+node_modules/
+.next/
+.vercel/
+.env
+.env.local
+__pycache__/
+.venv/
+.pytest_cache/
+*.tsbuildinfo
+next-env.d.ts
+# raw downloads and big generated rasters never go in git (see pipeline/README.md)
+pipeline/raw/
+pipeline/out/
+services/api/kernels/*.bsp
+services/api/kernels/*.bpc

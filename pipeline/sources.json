@@ -1,0 +1,9 @@
+{
+  "_note": "Landing pages, not direct file links. Pick the files you need from each page and add direct URLs here.",
+  "lola_polar_dem_south": "https://imbrium.mit.edu/BROWSE/LOLA_GDR/POLAR/SOUTH_POLE",
+  "pgda_5m_site_dems": "https://pgda.gsfc.nasa.gov/products/78",
+  "pgda_87s_5m_mosaic": "https://pgda.gsfc.nasa.gov/products/81",
+  "pgda_polar_illumination": "https://pgda.gsfc.nasa.gov/products/69",
+  "svs_cgi_moon_kit": "https://svs.gsfc.nasa.gov/4720",
+  "moon_trek_wmts": "https://trek.nasa.gov/tiles/apidoc/trekAPI.html?body=moon"
+}

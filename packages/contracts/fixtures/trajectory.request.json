@@ -1,0 +1,7 @@
+{
+  "launch": { "latDeg": 28.573, "lonDeg": -80.649 },
+  "landing": { "latDeg": -89.45, "lonDeg": -137.0 },
+  "departureUtc": "2027-03-01T00:00:00Z",
+  "spacecraftId": "placeholder-lander",
+  "overrides": { "payloadMassKg": 500 }
+}
