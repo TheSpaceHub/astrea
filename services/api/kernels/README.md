@@ -5,15 +5,18 @@ cd services/api
 python tools_download_kernels.py
 ```
 
-Base URL: https://naif.jpl.nasa.gov/pub/naif/generic_kernels
-
-Needed (matched DE421 set used by Skyfield `MOON_ME_DE421`):
+Uses the **DE440s** short planetary SPK plus DE440 lunar orientation — the same
+modern JPL family Horizons serves for recent dates (DE441 is the integrated
+sibling; differences at the milli-degree level for our use).
 
 | File | Role |
 |---|---|
-| `de421.bsp` | Planetary ephemeris (Sun, Earth, Moon) |
-| `moon_pa_de421_1900-2050.bpc` | Lunar principal-axis orientation |
-| `moon_080317.tf` | Frame definitions (`MOON_ME`, `MOON_PA`, …) |
-| `pck00010.tpc` | Planetary constants (radii) |
+| `de440s.bsp` | Sun / Earth / Moon (short span, ~32 MB) |
+| `moon_pa_de440_200625.bpc` | Lunar principal-axis orientation |
+| `moon_de440_250416.tf` | Frame definitions (`MOON_ME`, …) |
+| `pck00011.tpc` | Planetary constants |
 
-Skyfield also writes small timescale files (`delaunay.txt`, leap-second data) into this folder on first run.
+Base URL: https://naif.jpl.nasa.gov/pub/naif/generic_kernels
+
+`/ephemeris` auto-downloads these on first use if missing. If that fails, it
+falls back to the JPL Horizons HTTP API.

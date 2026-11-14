@@ -1,4 +1,10 @@
-"""Load precomputed terrain skylines (pipeline step 04) and test visibility."""
+"""Load precomputed terrain skylines (pipeline step 04) and interpolate them.
+
+Real LOLA skylines live in:
+  LUNAR_HORIZONS_DIR / pipeline/out/horizons / data/horizons
+Demo/synthetic files must set `"source": "demo"` (or live under data/horizons/demo/).
+Prefer `source: "lola"` over demo when both exist.
+"""
 from __future__ import annotations
 
 import json
@@ -20,37 +26,52 @@ def horizons_dirs() -> list[Path]:
         dirs.append(Path(env))
     dirs.append(REPO_ROOT / "pipeline" / "out" / "horizons")
     dirs.append(API_ROOT / "data" / "horizons")
+    dirs.append(API_ROOT / "data" / "horizons" / "demo")
     return dirs
 
 
-def _nearest_site_file(lat_deg: float, lon_deg: float) -> Path | None:
-    """Pick a skyline JSON whose site matches lat/lon within a small tolerance, else nearest."""
-    best: tuple[float, Path] | None = None
+def _source_rank(data: dict, path: Path) -> int:
+    src = (data.get("source") or "").lower()
+    if src in ("lola", "dem", "real"):
+        return 0
+    if "demo" in path.parts or src == "demo":
+        return 2
+    return 1
+
+
+def _iter_horizon_files():
     for d in horizons_dirs():
         if not d.is_dir():
             continue
-        for path in d.glob("*.json"):
+        for path in sorted(d.glob("*.json")):
             if path.name.startswith("_"):
                 continue
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                continue
-            site = data.get("site") or {}
-            if "latDeg" not in site or "lonDeg" not in site:
-                continue
-            dlat = float(site["latDeg"]) - lat_deg
-            dlon = float(site["lonDeg"]) - lon_deg
-            # crude degree distance; fine for matching catalog sites
-            dist = math.hypot(dlat, dlon * max(0.01, math.cos(math.radians(lat_deg))))
-            if best is None or dist < best[0]:
-                best = (dist, path)
-    if best is None or best[0] > 0.05:
-        return None
-    return best[1]
+            yield path
 
 
-@lru_cache(maxsize=32)
+def _nearest_site_file(lat_deg: float, lon_deg: float) -> Path | None:
+    """Nearest skyline JSON within ~0.05°, preferring real LOLA over demo."""
+    best: tuple[tuple[int, float], Path] | None = None
+    for path in _iter_horizon_files():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        site = data.get("site") or {}
+        if "latDeg" not in site or "lonDeg" not in site:
+            continue
+        dlat = float(site["latDeg"]) - lat_deg
+        dlon = float(site["lonDeg"]) - lon_deg
+        dist = math.hypot(dlat, dlon * max(0.01, math.cos(math.radians(lat_deg))))
+        if dist > 0.05:
+            continue
+        key = (_source_rank(data, path), dist)
+        if best is None or key < best[0]:
+            best = (key, path)
+    return None if best is None else best[1]
+
+
+@lru_cache(maxsize=64)
 def _load_horizon_file(path_str: str) -> Horizon:
     data = json.loads(Path(path_str).read_text(encoding="utf-8"))
     return Horizon(azDeg=list(data["azDeg"]), elDeg=list(data["elDeg"]))
@@ -59,6 +80,8 @@ def _load_horizon_file(path_str: str) -> Horizon:
 def load_horizon(lat_deg: float, lon_deg: float) -> Horizon | None:
     path = _nearest_site_file(lat_deg, lon_deg)
     if path is None:
+        # Optional coarse grid (_grid.json) — nearest cell by stereo metres later;
+        # for now site JSONs only. Grid support lands when LOLA pipeline publishes one.
         return None
     return _load_horizon_file(str(path.resolve()))
 
@@ -73,7 +96,6 @@ def skyline_el_at_az(horizon: Horizon, az_deg: float) -> float:
     if n == 1:
         return els[0]
     az = az_deg % 360.0
-    # Assume azDeg is sorted ascending over [0, 360)
     for i in range(n - 1):
         a0, a1 = azs[i], azs[i + 1]
         if a0 <= az <= a1:
@@ -81,15 +103,8 @@ def skyline_el_at_az(horizon: Horizon, az_deg: float) -> float:
                 return els[i]
             t = (az - a0) / (a1 - a0)
             return els[i] + t * (els[i + 1] - els[i])
-    # wrap between last and first (+360)
     a0, a1 = azs[-1], azs[0] + 360.0
     e0, e1 = els[-1], els[0]
     az_w = az if az >= a0 else az + 360.0
     t = (az_w - a0) / (a1 - a0) if a1 != a0 else 0.0
     return e0 + t * (e1 - e0)
-
-
-def is_visible(el_deg: float, az_deg: float, horizon: Horizon | None, use_terrain: bool) -> bool:
-    if not use_terrain or horizon is None:
-        return el_deg > 0.0
-    return el_deg > skyline_el_at_az(horizon, az_deg)

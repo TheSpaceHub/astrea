@@ -1,6 +1,7 @@
 # services/api (W3)
 
-FastAPI service. Three endpoints, all currently PLACEHOLDER physics with the final signatures.
+FastAPI service. `/ephemeris` is real (Skyfield DE440 / Horizons fallback). `/bodies` and
+`/trajectory` are still PLACEHOLDER physics behind the final signatures.
 
 | Endpoint | Code to replace | Real implementation |
 |---|---|---|
@@ -16,9 +17,11 @@ uvicorn app.main:app --reload --port 8000     # docs at http://localhost:8000/do
 pytest                                        # contract tests
 ```
 
-`/ephemeris` uses Skyfield (MOON_ME) for Sun/Earth az/el. With `useTerrain=true` it loads a
-skyline from `LUNAR_HORIZONS_DIR`, `pipeline/out/horizons`, or `data/horizons` (see pipeline step 04).
-Without kernels it falls back to a coarse analytic model so tests still pass.
+`/ephemeris` uses Skyfield + **DE440s / MOON_ME** for Sun/Earth az/el (kernels auto-download
+via `tools_download_kernels.py`). If kernels fail, it falls back to the JPL Horizons HTTP API.
+With `useTerrain=true` it loads a skyline from `LUNAR_HORIZONS_DIR`, `pipeline/out/horizons`,
+or `data/horizons` (LOLA preferred over `data/horizons/demo`). Observer height = DEM (if present)
++ `heightM`. Visibility uses the upper limb (solar/terrestrial angular radius).
 
 `app/models.py` mirrors `packages/contracts/src/schemas.ts`. `tests/test_contract.py` checks both
 the models and the live endpoints against the shared fixtures. After an agreed contract change,

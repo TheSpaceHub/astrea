@@ -1,13 +1,15 @@
 """Sun and Earth as seen from a lunar site.
 
-Uses Skyfield + DE421 / MOON_ME kernels when present (services/api/kernels/).
-Falls back to a coarse analytic model if kernels are missing so contract tests still run.
-Terrain skyline comes from pipeline step 04 (see terrain.py).
+Primary: Skyfield + DE440s / MOON_ME (auto-downloaded NAIF kernels).
+Fallback: JPL Horizons API if kernels cannot be loaded (network required).
+No analytic toy model.
+
+Terrain: optional precomputed skylines + DEM height when LOLA data is present
+(see dem.py, terrain.py, pipeline/steps/04_horizons.py).
 """
 from __future__ import annotations
 
-import math
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from ..models import (
     BodyAngles,
@@ -18,80 +20,30 @@ from ..models import (
     Horizon,
     LatLon,
 )
-from . import skyfield_eph
-from .coords import (
-    MOON_RADIUS_KM,
-    enu_to_az_el,
-    lat_lon_to_moon_fixed,
-    moon_fixed_to_enu,
-)
-from .terrain import is_visible, load_horizon
-from .timeutil import days_since_j2000, format_utc, parse_utc
+from . import horizons_client, skyfield_eph
+from .angular import is_body_visible
+from .dem import observer_elevation_m
+from .kernels import kernels_present
+from .terrain import load_horizon
+from .timeutil import format_utc, parse_utc
 
-AU_KM = 149_597_870.7
-SYNODIC = 29.530589
 MAX_SAMPLES = 5000
 
 
-def _analytic_body_vectors(d: float) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
-    """Rough Sun and Earth positions in MOON_ME (km) for offline fallback.
-
-    PLACEHOLDER-grade: good enough for UI shape, not for Horizons validation.
-    """
-    # Mean elongation of the Sun in a Moon-fixed frame (tidally locked + synodic drift).
-    sun_lon = 2 * math.pi * (d % SYNODIC) / SYNODIC
-    # Small axial tilt of the Moon (~1.54°) → seasonal polar elevation.
-    sun_lat = math.radians(1.54) * math.sin(2 * math.pi * d / 346.6)
-    sun = (
-        AU_KM * math.cos(sun_lat) * math.cos(sun_lon),
-        AU_KM * math.cos(sun_lat) * math.sin(sun_lon),
-        AU_KM * math.sin(sun_lat),
-    )
-    # Earth nearly fixed on +X (mean Earth direction) with ~±8° longitude / ±7° latitude libration.
-    earth_lon = math.radians(7.9 * math.sin(2 * math.pi * d / 27.55))
-    earth_lat = math.radians(6.7 * math.sin(2 * math.pi * d / 27.21))
-    earth_r = 384_400.0
-    earth = (
-        earth_r * math.cos(earth_lat) * math.cos(earth_lon),
-        earth_r * math.cos(earth_lat) * math.sin(earth_lon),
-        earth_r * math.sin(earth_lat),
-    )
-    return sun, earth
-
-
-def _angles_from_moon_fixed(
-    body_km: tuple[float, float, float],
-    lat_deg: float,
-    lon_deg: float,
-    height_m: float,
-) -> tuple[float, float, float]:
-    obs = lat_lon_to_moon_fixed(lat_deg, lon_deg, height_m)
-    dx = body_km[0] - obs[0]
-    dy = body_km[1] - obs[1]
-    dz = body_km[2] - obs[2]
-    east, north, up = moon_fixed_to_enu(dx, dy, dz, lat_deg, lon_deg)
-    return enu_to_az_el(east, north, up)
-
-
-def _sighting(
-    utc: datetime,
-    lat_deg: float,
-    lon_deg: float,
-    height_m: float,
-    use_spice: bool,
-) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
-    """Return ((sun_az, sun_el, sun_range), (earth_az, earth_el, earth_range))."""
-    if use_spice:
+def _sighting(utc, lat_deg: float, lon_deg: float, height_m: float):
+    """((sun_az, sun_el, sun_range), (earth_az, earth_el, earth_range))."""
+    try:
+        if not kernels_present():
+            skyfield_eph.ensure_ready()
         sun, earth = skyfield_eph.observe_from_site(utc, lat_deg, lon_deg, height_m)
         return (sun.az_deg, sun.el_deg, sun.range_km), (earth.az_deg, earth.el_deg, earth.range_km)
-    sun_v, earth_v = _analytic_body_vectors(days_since_j2000(utc))
-    return (
-        _angles_from_moon_fixed(sun_v, lat_deg, lon_deg, height_m),
-        _angles_from_moon_fixed(earth_v, lat_deg, lon_deg, height_m),
-    )
+    except Exception:
+        # Kernels missing/corrupt or Skyfield frame error → Horizons (NASA SSD).
+        return horizons_client.observe_from_site(utc, lat_deg, lon_deg, height_m)
 
 
 def _body_angles(
+    body: str,
     az: float,
     el: float,
     range_km: float,
@@ -102,15 +54,15 @@ def _body_angles(
         azDeg=round(az, 3),
         elDeg=round(el, 3),
         rangeKm=round(range_km, 3),
-        visible=is_visible(el, az, horizon, use_terrain),
+        visible=is_body_visible(el, az, range_km, body, horizon, use_terrain),
     )
 
 
 def compute(req: EphemerisRequest) -> EphemerisResponse:
     start, end = parse_utc(req.startUtc), parse_utc(req.endUtc)
     lat, lon = req.site.latDeg, req.site.lonDeg
-    height_m = req.heightM
-    use_spice = skyfield_eph.kernels_present()
+    # DEM height (when LOLA is on disk) + antenna/panel height above the surface.
+    height_m = observer_elevation_m(lat, lon, req.heightM)
 
     horizon: Horizon | None = None
     if req.useTerrain:
@@ -120,12 +72,12 @@ def compute(req: EphemerisRequest) -> EphemerisResponse:
     t = start
     step = timedelta(minutes=req.stepMinutes)
     while t <= end and len(samples) < MAX_SAMPLES:
-        sun, earth = _sighting(t, lat, lon, height_m, use_spice)
+        sun, earth = _sighting(t, lat, lon, height_m)
         samples.append(
             EphemerisSample(
                 utc=format_utc(t),
-                sun=_body_angles(sun[0], sun[1], sun[2], horizon, req.useTerrain),
-                earth=_body_angles(earth[0], earth[1], earth[2], horizon, req.useTerrain),
+                sun=_body_angles("sun", sun[0], sun[1], sun[2], horizon, req.useTerrain),
+                earth=_body_angles("earth", earth[0], earth[1], earth[2], horizon, req.useTerrain),
             )
         )
         t += step
@@ -148,7 +100,3 @@ def compute(req: EphemerisRequest) -> EphemerisResponse:
             nextEarthsetUtc=next_set("earth"),
         ),
     )
-
-
-# Re-export for callers that need the constant
-__all__ = ["compute", "MOON_RADIUS_KM"]
