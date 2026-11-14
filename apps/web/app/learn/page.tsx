@@ -1,17 +1,4 @@
 /** Guía didáctica de los cálculos que aparecen en Lunar Planner. */
-const topics = [
-  ["coordinates", "1. Coordenadas y unidades"],
-  ["sky", "2. Luna, Sol, fases y eclipses"],
-  ["local-sky", "3. Qué se ve desde el suelo"],
-  ["terrain", "4. Relieve, pendientes y mapas"],
-  ["scores", "5. Puntuación de los lugares"],
-  ["trajectory", "6. Lanzamiento y viaje a la Luna"],
-  ["vehicle", "7. Combustible y capacidad del vehículo"],
-  ["rendering", "8. Cómo se dibuja la escena 3D"],
-  ["gyro", "9. Giroscopio y control táctil"],
-  ["limits", "10. Qué es dato y qué es aproximación"],
-] as const;
-
 export default function LearnPage() {
   return (
     <div className="prose learn-guide" lang="es">
@@ -19,26 +6,34 @@ export default function LearnPage() {
         <p className="learn-eyebrow">GUÍA DIDÁCTICA · FÍSICA Y MATEMÁTICAS</p>
         <h1>Cómo calcula la web lo que ves</h1>
         <p className="learn-lead">
-          Esta página recorre, con palabras y fórmulas sencillas, los cálculos que hay detrás de
-          los mapas lunares, las vistas desde la superficie, las fases, la puntuación de los
-          lugares, las trayectorias y el movimiento del móvil.
+          De una fecha y un lugar a una vista 3D, un mapa de riesgo o una ruta lunar.
         </p>
         <aside className="learn-note">
-          <strong>Una idea antes de empezar:</strong> la web combina física orbital, mediciones
-          de terreno, índices de planificación y recursos visuales. Una imagen bonita no siempre
-          es un dato científico: en cada sección se indica qué tipo de cálculo se está usando.
+          <strong>Elige una tarjeta</strong> para ver su explicación y sus fórmulas. Las
+          aproximaciones y los efectos visuales están señalados.
         </aside>
       </header>
 
-      <nav className="learn-toc" aria-label="Contenido de la guía">
-        <h2>En esta guía</h2>
-        <ol>
-          {topics.map(([id, title]) => <li key={id}><a href={`#${id}`}>{title}</a></li>)}
+      <div className="learn-overview" aria-label="Flujo general de cálculos">
+        <p className="learn-overview-title">DEL DATO A LA ESCENA</p>
+        <ol className="learn-flow">
+          <li><span className="learn-flow-icon">01</span><strong>Fecha + lugar</strong><small>Entradas</small></li>
+          <li><span className="learn-flow-icon">02</span><strong>Posiciones</strong><small>Sol · Luna · Tierra</small></li>
+          <li><span className="learn-flow-icon">03</span><strong>Geometría</strong><small>Vectores · DEM</small></li>
+          <li><span className="learn-flow-icon">04</span><strong>Resultados</strong><small>Riesgo · ruta · vista</small></li>
         </ol>
-      </nav>
+      </div>
 
-      <section id="coordinates">
-        <h2>1. Coordenadas y unidades: dónde está cada cosa</h2>
+      <div className="learn-topic-grid">
+      <details id="coordinates" className="learn-topic">
+  <summary className="learn-topic-summary">
+    <span className="learn-topic-number">01</span>
+    <span className="learn-topic-label"><strong>Coordenadas 3D</strong><small>La posición de cada sitio en el espacio</small></span>
+    <span className="learn-topic-equation">(φ, λ, h) → (x, y, z)</span>
+    <span className="learn-topic-toggle" aria-hidden="true"></span>
+  </summary>
+  <div className="learn-topic-content">
+    <h2>1. Coordenadas y unidades: dónde está cada cosa</h2>
         <p>
           Una posición en el espacio se representa como un vector de tres números:
           <code>(x, y, z)</code>. El vector apunta desde el origen hasta el objeto. Su longitud
@@ -67,10 +62,19 @@ z = r sin(φ)</code></pre>
         <pre className="learn-formula"><code>Arriba  = (cosφ cosλ,  cosφ sinλ, sinφ)
 Este    = (−sinλ,       cosλ,      0)
 Norte   = (−sinφ cosλ, −sinφ sinλ, cosφ)</code></pre>
-      </section>
 
-      <section id="sky">
-        <h2>2. Luna, Sol, fases y eclipses</h2>
+  </div>
+</details>
+
+      <details id="sky" className="learn-topic">
+  <summary className="learn-topic-summary">
+    <span className="learn-topic-number">02</span>
+    <span className="learn-topic-label"><strong>Órbitas, fases y eclipses</strong><small>Dónde están los astros y qué parte vemos</small></span>
+    <span className="learn-topic-equation">(1 + cos θ) / 2</span>
+    <span className="learn-topic-toggle" aria-hidden="true"></span>
+  </summary>
+  <div className="learn-topic-content">
+    <h2>2. Luna, Sol, fases y eclipses</h2>
         <h3>El tiempo se mide desde una fecha de referencia</h3>
         <p>
           Para el modelo astronómico de la vista lunar, primero se calcula el número de días desde
@@ -143,10 +147,19 @@ g Sol = 357,529° + 0,98560028° × días J2000
   + r₂² acos((d² + r₂² − r₁²)/(2dr₂))
   − ½ √((-d+r₁+r₂)(d+r₁−r₂)(d−r₁+r₂)(d+r₁+r₂))</code></pre>
         <p>En esta fórmula, <code>r₁</code> y <code>r₂</code> son radios angulares y <code>d</code> la separación angular entre centros.</p>
-      </section>
 
-      <section id="local-sky">
-        <h2>3. Qué se ve desde el suelo lunar</h2>
+  </div>
+</details>
+
+      <details id="local-sky" className="learn-topic">
+  <summary className="learn-topic-summary">
+    <span className="learn-topic-number">03</span>
+    <span className="learn-topic-label"><strong>El cielo desde el suelo lunar</strong><small>Dirección y visibilidad de cada astro</small></span>
+    <span className="learn-topic-equation">azimut · elevación</span>
+    <span className="learn-topic-toggle" aria-hidden="true"></span>
+  </summary>
+  <div className="learn-topic-content">
+    <h2>3. Qué se ve desde el suelo lunar</h2>
         <p>
           Para responder “¿en qué dirección está el Sol?” se resta la posición del observador a
           la del astro. El resultado se proyecta sobre tres direcciones perpendiculares: Este,
@@ -189,10 +202,19 @@ luz local = fracción sobre horizonte × (1 − fracción solar eclipsada)</code
           <code>round((iluminación media − 0,5) × 12)</code>. Es un indicador de fase para la
           interfaz, no energía eléctrica disponible en los paneles.
         </p>
-      </section>
 
-      <section id="terrain">
-        <h2>4. Relieve, pendientes y mapas</h2>
+  </div>
+</details>
+
+      <details id="terrain" className="learn-topic">
+  <summary className="learn-topic-summary">
+    <span className="learn-topic-number">04</span>
+    <span className="learn-topic-label"><strong>Relieve y pendientes</strong><small>Del DEM a una superficie 3D</small></span>
+    <span className="learn-topic-equation">pendiente = atan(|∇h|)</span>
+    <span className="learn-topic-toggle" aria-hidden="true"></span>
+  </summary>
+  <div className="learn-topic-content">
+    <h2>4. Relieve, pendientes y mapas</h2>
         <p>
           Un DEM (modelo digital de elevación) es una cuadrícula: cada píxel contiene una altura.
           Para la escena de Apollo 17, la altura de cada vértice de la malla es la elevación del
@@ -240,10 +262,19 @@ pendiente en grados = pendiente en radianes × 180 / π</code></pre>
           dibujo, no la distancia física. El tamaño aparente se conserva aproximadamente para
           que ambos discos se vean con una escala angular razonable.
         </p>
-      </section>
 
-      <section id="scores">
-        <h2>5. Puntuación de los lugares y capas del mapa</h2>
+  </div>
+</details>
+
+      <details id="scores" className="learn-topic">
+  <summary className="learn-topic-summary">
+    <span className="learn-topic-number">05</span>
+    <span className="learn-topic-label"><strong>Idoneidad y mapa de riesgo</strong><small>Qué combina cada índice</small></span>
+    <span className="learn-topic-equation">luz · Tierra · pendiente · Δv</span>
+    <span className="learn-topic-toggle" aria-hidden="true"></span>
+  </summary>
+  <div className="learn-topic-content">
+    <h2>5. Puntuación de los lugares y capas del mapa</h2>
         <p>
           La tarjeta de idoneidad combina cuatro puntuaciones de 0 a 100: iluminación,
           comunicación directa con la Tierra, seguridad por pendiente y coste de velocidad
@@ -312,10 +343,19 @@ pendiente normalizada = clamp(pendiente en grados / 12, 0,04, 0,98)</code></pre>
           sintética; no se debe interpretar como lectura del DEM. El mapa de pendiente de la Luna
           y el terreno Apollo 17 sí pueden usar los datos LOLA cargados.
         </p>
-      </section>
 
-      <section id="trajectory">
-        <h2>6. Lanzamiento y viaje a la Luna</h2>
+  </div>
+</details>
+
+      <details id="trajectory" className="learn-topic">
+  <summary className="learn-topic-summary">
+    <span className="learn-topic-number">06</span>
+    <span className="learn-topic-label"><strong>Trayectoria Tierra–Luna</strong><small>Cinco tramos hasta el lugar elegido</small></span>
+    <span className="learn-topic-equation">gravedad + ajuste orbital</span>
+    <span className="learn-topic-toggle" aria-hidden="true"></span>
+  </summary>
+  <div className="learn-topic-content">
+    <h2>6. Lanzamiento y viaje a la Luna</h2>
         <h3>Velocidad orbital y empuje de salida</h3>
         <p>
           Para una órbita circular alrededor de un cuerpo con parámetro gravitatorio
@@ -370,10 +410,19 @@ pendiente normalizada = clamp(pendiente en grados / 12, 0,04, 0,98)</code></pre>
           el impulso translunar, la inserción en órbita lunar y el frenado de descenso; el ascenso
           terrestre dibujado no se suma a esa cifra.
         </p>
-      </section>
 
-      <section id="vehicle">
-        <h2>7. Combustible y capacidad del vehículo</h2>
+  </div>
+</details>
+
+      <details id="vehicle" className="learn-topic">
+  <summary className="learn-topic-summary">
+    <span className="learn-topic-number">07</span>
+    <span className="learn-topic-label"><strong>Combustible y capacidad</strong><small>Empuje, Δv y carga útil</small></span>
+    <span className="learn-topic-equation">TWR · Tsiolkovski</span>
+    <span className="learn-topic-toggle" aria-hidden="true"></span>
+  </summary>
+  <div className="learn-topic-content">
+    <h2>7. Combustible y capacidad del vehículo</h2>
         <p>
           El combustible necesario se estima con la ecuación ideal del cohete de Tsiolkovski.
           El impulso específico <code>Isp</code> mide la eficiencia del motor y <code>g₀</code>
@@ -401,10 +450,19 @@ combustible usado = m₀ − mf
           de la masa nominal se resta de la carga útil de referencia. Una masa menor no aumenta
           automáticamente la capacidad estimada.
         </p>
-      </section>
 
-      <section id="rendering">
-        <h2>8. Cómo se dibuja la escena 3D</h2>
+  </div>
+</details>
+
+      <details id="rendering" className="learn-topic">
+  <summary className="learn-topic-summary">
+    <span className="learn-topic-number">08</span>
+    <span className="learn-topic-label"><strong>La escena 3D</strong><small>Gaia, escalas y animación</small></span>
+    <span className="learn-topic-equation">vectores · cuaterniones</span>
+    <span className="learn-topic-toggle" aria-hidden="true"></span>
+  </summary>
+  <div className="learn-topic-content">
+    <h2>8. Cómo se dibuja la escena 3D</h2>
         <p>
           La escena convierte posiciones astronómicas en posiciones de cámara y malla mediante
           cambios de ejes, escalado y cuaterniones. Un cuaternión representa una orientación 3D
@@ -437,10 +495,19 @@ combustible usado = m₀ − mf
           reproducción avanza ese progreso a una velocidad visual fija. Sirve para recorrer el
           viaje en pantalla y no funciona como un reloj de misión en tiempo real.
         </p>
-      </section>
 
-      <section id="gyro">
-        <h2>9. Giroscopio y control con el dedo</h2>
+  </div>
+</details>
+
+      <details id="gyro" className="learn-topic">
+  <summary className="learn-topic-summary">
+    <span className="learn-topic-number">09</span>
+    <span className="learn-topic-label"><strong>Mirar alrededor con el móvil</strong><small>Sensor de orientación o gesto táctil</small></span>
+    <span className="learn-topic-equation">q₀⁻¹ × q actual</span>
+    <span className="learn-topic-toggle" aria-hidden="true"></span>
+  </summary>
+  <div className="learn-topic-content">
+    <h2>9. Giroscopio y control con el dedo</h2>
         <p>
           El navegador entrega los ángulos de orientación <code>alpha</code>, <code>beta</code> y
           <code>gamma</code> a partir del conjunto de sensores del móvil; no es una lectura cruda
@@ -465,10 +532,19 @@ combustible usado = m₀ − mf
         </p>
         <pre className="learn-formula"><code>giro horizontal = giro anterior − 0,004 × desplazamiento horizontal en píxeles
 inclinación nueva = clamp(inclinación anterior − 0,004 × desplazamiento vertical, −1,5, +1,5) rad</code></pre>
-      </section>
 
-      <section id="limits">
-        <h2>10. Qué es dato y qué es aproximación</h2>
+  </div>
+</details>
+
+      <details id="limits" className="learn-topic">
+  <summary className="learn-topic-summary">
+    <span className="learn-topic-number">10</span>
+    <span className="learn-topic-label"><strong>Datos frente a aproximaciones</strong><small>Qué es física y qué es efecto visual</small></span>
+    <span className="learn-topic-equation">fuente · método · límite</span>
+    <span className="learn-topic-toggle" aria-hidden="true"></span>
+  </summary>
+  <div className="learn-topic-content">
+    <h2>10. Qué es dato y qué es aproximación</h2>
         <div className="learn-table-wrap">
           <table className="learn-table">
             <thead><tr><th>Parte</th><th>Qué calcula o usa</th><th>Límite que conviene conocer</th></tr></thead>
@@ -489,7 +565,10 @@ inclinación nueva = clamp(inclinación anterior − 0,004 × desplazamiento ver
           se puede disfrutar de una escena cinematográfica sin confundir un efecto visual con una
           medición lunar.
         </p>
-      </section>
+
+  </div>
+</details>
+      </div>
     </div>
   );
 }
