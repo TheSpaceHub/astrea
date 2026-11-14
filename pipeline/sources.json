@@ -1,9 +1,83 @@
 {
-  "_note": "Landing pages, not direct file links. Pick the files you need from each page and add direct URLs here.",
+  "_note": "Top-level keys are landing pages, not direct file links. Direct files go in \"downloads\" (fetched by steps/01_download.py).",
   "lola_polar_dem_south": "https://imbrium.mit.edu/BROWSE/LOLA_GDR/POLAR/SOUTH_POLE",
   "pgda_5m_site_dems": "https://pgda.gsfc.nasa.gov/products/78",
   "pgda_87s_5m_mosaic": "https://pgda.gsfc.nasa.gov/products/81",
   "pgda_polar_illumination": "https://pgda.gsfc.nasa.gov/products/69",
   "svs_cgi_moon_kit": "https://svs.gsfc.nasa.gov/4720",
-  "moon_trek_wmts": "https://trek.nasa.gov/tiles/apidoc/trekAPI.html?body=moon"
+  "moon_trek_wmts": "https://trek.nasa.gov/tiles/apidoc/trekAPI.html?body=moon",
+  "lroc_wac_cshade": "https://data.lroc.im-ldi.com/lroc/view_rdr/WAC_CSHADE",
+  "downloads": [
+    {
+      "id": "wac_cshade_e300n0450",
+      "group": "wac_cshade",
+      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300N0450_100M.TIF",
+      "dest": "wac_cshade/WAC_CSHADE_E300N0450_100M.TIF",
+      "covers": "0-60N, 0-90E"
+    },
+    {
+      "id": "wac_cshade_e300n1350",
+      "group": "wac_cshade",
+      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300N1350_100M.TIF",
+      "dest": "wac_cshade/WAC_CSHADE_E300N1350_100M.TIF",
+      "covers": "0-60N, 90-180E"
+    },
+    {
+      "id": "wac_cshade_e300n2250",
+      "group": "wac_cshade",
+      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300N2250_100M.TIF",
+      "dest": "wac_cshade/WAC_CSHADE_E300N2250_100M.TIF",
+      "covers": "0-60N, 180-270E"
+    },
+    {
+      "id": "wac_cshade_e300n3150",
+      "group": "wac_cshade",
+      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300N3150_100M.TIF",
+      "dest": "wac_cshade/WAC_CSHADE_E300N3150_100M.TIF",
+      "covers": "0-60N, 270-360E"
+    },
+    {
+      "id": "wac_cshade_e300s0450",
+      "group": "wac_cshade",
+      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300S0450_100M.TIF",
+      "dest": "wac_cshade/WAC_CSHADE_E300S0450_100M.TIF",
+      "covers": "0-60S, 0-90E"
+    },
+    {
+      "id": "wac_cshade_e300s1350",
+      "group": "wac_cshade",
+      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300S1350_100M.TIF",
+      "dest": "wac_cshade/WAC_CSHADE_E300S1350_100M.TIF",
+      "covers": "0-60S, 90-180E"
+    },
+    {
+      "id": "wac_cshade_e300s2250",
+      "group": "wac_cshade",
+      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300S2250_100M.TIF",
+      "dest": "wac_cshade/WAC_CSHADE_E300S2250_100M.TIF",
+      "covers": "0-60S, 180-270E"
+    },
+    {
+      "id": "wac_cshade_e300s3150",
+      "group": "wac_cshade",
+      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300S3150_100M.TIF",
+      "dest": "wac_cshade/WAC_CSHADE_E300S3150_100M.TIF",
+      "covers": "0-60S, 270-360E"
+    },
+    {
+      "id": "wac_cshade_p900n0000",
+      "group": "wac_cshade",
+      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_P900N0000_100M.TIF",
+      "dest": "wac_cshade/WAC_CSHADE_P900N0000_100M.TIF",
+      "covers": "60-90N, polar stereographic"
+    },
+    {
+      "id": "wac_cshade_p900s0000",
+      "group": "wac_cshade",
+      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_P900S0000_100M.TIF",
+      "dest": "wac_cshade/WAC_CSHADE_P900S0000_100M.TIF",
+      "covers": "60-90S, polar stereographic"
+    }
+  ],
+  "_downloads_note": "Direct files fetched by steps/01_download.py into raw/<dest>. wac_cshade = LROC WAC colour shaded relief (topographic map), 100 m/px, whole Moon in 10 GeoTIFF tiles, about 14 GB."
 }
