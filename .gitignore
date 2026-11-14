@@ -32,3 +32,6 @@ apps/web/certificates/
 data/visualizacion de la luna/
 # 8k relief map is ~40 MB and the site only loads the 4k one
 apps/web/public/moon/moon_slope_8k.png
+
+# Local AI-assistant output, not part of the app
+Claude outputs/

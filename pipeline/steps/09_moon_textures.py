@@ -12,7 +12,8 @@ Both are simple cylindrical: row 0 = 90N, column 0 = 180W, longitude 0 in the mi
 
 Outputs (small enough for git; the frontend loads them from /moon/...):
     apps/web/public/moon/moon_color_8k.jpg, moon_color_4k.jpg
-    apps/web/public/moon/moon_slope_8k.png, moon_slope_4k.png
+    apps/web/public/moon/moon_slope_4k.png (the 8k one is also written but stays local:
+        ~40 MB, gitignored, and the site only loads the 4k one)
         R = 128 + 127 * clip(dh/d_east / S), G = same for dh/d_north, B = 128, S = SLOPE_SCALE.
         The shader turns it back into a surface normal: no tangent frame needed.
     apps/web/public/moon/moon_textures.json   provenance + encoding
@@ -106,7 +107,7 @@ def main():
     if a.only in (None, "slope"):
         s = slope(a.dem, a.dem_scale)
         meta["slope"] = {"source": a.dem.name, "metresPerDn": s, "slopeScale": SLOPE_SCALE,
-                         "files": ["moon_slope_8k.png", "moon_slope_4k.png"],
+                         "files": ["moon_slope_4k.png"],
                          "encoding": "R,G = 128 + 127*clip(dh/dEast, dh/dNorth / slopeScale)"}
     meta["projection"] = "simple cylindrical, row 0 = 90N, column 0 = 180W"
     meta_path.write_text(json.dumps(meta, indent=2))

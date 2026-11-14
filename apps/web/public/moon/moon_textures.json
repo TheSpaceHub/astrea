@@ -12,7 +12,6 @@
     "metresPerDn": 0.5,
     "slopeScale": 0.8,
     "files": [
-      "moon_slope_8k.png",
       "moon_slope_4k.png"
     ],
     "encoding": "R,G = 128 + 127*clip(dh/dEast, dh/dNorth / slopeScale)"
