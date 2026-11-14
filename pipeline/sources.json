@@ -614,6 +614,27 @@
       "dest": "dem/lola_polar/LDEM_75S_30M.LBL",
       "covers": "75-90S, polar stereographic, 30 m (same extent as the slope map)",
       "units": "int16 DN; height m = DN * 0.5 above 1737.4 km sphere"
+    },
+    {
+      "id": "pgda_avgvisib_75s_120m_201608",
+      "group": "pgda_illumination_75s",
+      "url": "https://pgda.gsfc.nasa.gov/data/MoonIllumination/AVGVISIB_75S_120M_201608.TIF",
+      "dest": "pgda/AVGVISIB_75S_120M_201608.TIF",
+      "covers": "average solar illumination, 75-90S, 120 m (Mazarico et al. 2011)"
+    },
+    {
+      "id": "pgda_avgvisib_75s_120m_201608_earth",
+      "group": "pgda_illumination_75s",
+      "url": "https://pgda.gsfc.nasa.gov/data/MoonIllumination/AVGVISIB_75S_120M_201608_EARTH.TIF",
+      "dest": "pgda/AVGVISIB_75S_120M_201608_EARTH.TIF",
+      "covers": "average Earth visibility (any part of disc), 75-90S, 120 m"
+    },
+    {
+      "id": "pgda_lpsr_75s_120m_201608",
+      "group": "pgda_illumination_75s",
+      "url": "https://pgda.gsfc.nasa.gov/data/MoonIllumination/LPSR_75S_120M_201608.TIF",
+      "dest": "pgda/LPSR_75S_120M_201608.TIF",
+      "covers": "permanently shadowed regions, 75-90S, 120 m"
     }
   ],
   "_downloads_note": "Direct files fetched by steps/01_download.py into raw/<dest>. Each DEM is a PDS .IMG plus its .LBL label (GDAL needs both; open the .LBL). dem_global = SLDEM2015 (LOLA + Kaguya TC) 60S-60N at 512 px/deg plus LOLA polar 60 m caps, about 49 GB. dem_south_pole = nested LOLA south pole DEMs at 20, 10 and 5 m, about 5.5 GB. Units differ between datasets: see each entry's 'units'.",
