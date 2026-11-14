@@ -1,0 +1,23 @@
+# Texture sources
+
+- `moon-color-4k.webp`: NASA Scientific Visualization Studio CGI Moon Kit,
+  2019 LROC WAC global color map (`lroc_color_poles_4k.tif`), converted from
+  TIFF to WebP for the browser. Source and credits:
+  <https://svs.gsfc.nasa.gov/4720/>.
+- `moon-elevation-16.png`: the same NASA CGI Moon Kit's 16-pixel-per-degree
+  LOLA elevation raster (`ldem_16_uint.tif`), converted to an 8-bit grayscale
+  browser bump map. The source is half-meter integer data; the browser texture
+  conversion reduces its height precision and the global grid is far too coarse
+  to model rocks or footprints near the camera.
+- `earth-clouds-nasa.jpg`: NASA/Goddard Scientific Visualization Studio's
+  equirectangular Earth image for *LARGEST*, using Blue Marble Next Generation
+  and a global cloud composite. NASA notes the cloud image was art-directed for
+  that production: <https://svs.gsfc.nasa.gov/3615/>.
+- `earth-blue-marble.jpg`: NASA Blue Marble Next Generation January cloud-free
+  Earth base map. Source:
+  <https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/>.
+
+The `/explore` scene currently uses the clouded Earth composite. Gaia is not a
+texture image: `@lunar/firstperson` plots the checked-in Gaia DR3-derived star
+catalog as colored 3D points. The per-site lunar relief in the scene is still
+procedural until W4 publishes local DEM tiles.

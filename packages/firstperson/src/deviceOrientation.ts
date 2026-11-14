@@ -14,11 +14,22 @@ export function createDeviceOrientationSource(eyeHeightM = 1.7): PoseSource {
   const euler = new Euler();
   const zee = new Vector3(0, 0, 1);
   const q0 = new Quaternion();
-  const delta = new Quaternion();
+  const currentDelta = new Quaternion();
+  const targetQuaternion = new Quaternion();
+  const viewOffset = new Quaternion();
+  const poseQuaternion = new Quaternion();
   const q1 = new Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // camera looks out the back of the phone
   let pose: Pose = { ...IDENTITY_POSE, position: [0, eyeHeightM, 0] };
   let reference: Quaternion | null = null;
   let started = false;
+
+  const updatePose = () => {
+    poseQuaternion.copy(viewOffset).multiply(currentDelta).normalize();
+    pose = {
+      position: [0, eyeHeightM, 0],
+      quaternion: [poseQuaternion.x, poseQuaternion.y, poseQuaternion.z, poseQuaternion.w],
+    };
+  };
 
   const onOrientation = (e: DeviceOrientationEvent) => {
     if (e.alpha == null || e.beta == null || e.gamma == null) return;
@@ -28,16 +39,20 @@ export function createDeviceOrientationSource(eyeHeightM = 1.7): PoseSource {
 
     if (!reference) {
       reference = q.clone();
+      currentDelta.identity();
+      updatePose();
       return;
     }
 
-    delta.copy(reference).invert().multiply(q).normalize();
-    pose = { position: [0, eyeHeightM, 0], quaternion: [delta.x, delta.y, delta.z, delta.w] };
+    currentDelta.copy(reference).invert().multiply(q).normalize();
+    updatePose();
   };
 
   const onScreenOrientationChange = () => {
     reference = null;
-    pose = { position: [0, eyeHeightM, 0], quaternion: [0, 0, 0, 1] };
+    currentDelta.identity();
+    viewOffset.copy(targetQuaternion);
+    updatePose();
   };
 
   return {
@@ -70,9 +85,18 @@ export function createDeviceOrientationSource(eyeHeightM = 1.7): PoseSource {
       window.removeEventListener("deviceorientation", onOrientation);
       window.screen.orientation?.removeEventListener?.("change", onScreenOrientationChange);
       reference = null;
-      pose = { position: [0, eyeHeightM, 0], quaternion: [0, 0, 0, 1] };
+      currentDelta.identity();
+      targetQuaternion.identity();
+      viewOffset.identity();
+      updatePose();
       started = false;
     },
     read: () => pose,
+    lookAt(azDeg, elDeg) {
+      euler.set(Math.max(-1.5, Math.min(1.5, elDeg * Math.PI / 180)), -azDeg * Math.PI / 180, 0, "YXZ");
+      targetQuaternion.setFromEuler(euler);
+      viewOffset.copy(targetQuaternion).multiply(currentDelta.clone().invert()).normalize();
+      updatePose();
+    },
   };
 }

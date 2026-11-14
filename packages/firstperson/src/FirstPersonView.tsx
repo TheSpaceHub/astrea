@@ -18,7 +18,7 @@ function PoseCamera({ source }: { source: PoseSource }) {
  */
 export function FirstPersonView({ source, children }: { source: PoseSource; children: ReactNode }) {
   return (
-    <Canvas camera={{ fov: 70, near: 0.05, far: 20000, position: [0, 1.7, 0] }}>
+    <Canvas camera={{ fov: 82, near: 0.05, far: 20000, position: [0, 1.7, 0] }}>
       <PoseCamera source={source} />
       {children}
     </Canvas>

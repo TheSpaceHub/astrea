@@ -14,6 +14,18 @@ export default function ExplorePage() {
   const site = siteById(siteId) ?? sites[0];
   const stage = useRef<HTMLDivElement>(null);
   const [eph, setEph] = useState<EphemerisResponse | null>(null);
+  // Prefer a time where both Sun and Earth are above the local horizon.
+  const skySample = eph?.samples.length
+    ? eph.samples.reduce((best, current) => {
+        const visibility = (sample: typeof current) =>
+          (sample.sun.elDeg > 0 ? 10_000 : 0) +
+          (sample.earth.elDeg > 0 ? 10_000 : 0) +
+          Math.max(0, sample.sun.elDeg) + Math.max(0, sample.earth.elDeg);
+        return visibility(current) > visibility(best) ? current : best;
+      })
+    : null;
+  const sunAngles = skySample?.sun ?? { azDeg: 42, elDeg: 27 };
+  const earthAngles = skySample?.earth ?? { azDeg: -13, elDeg: 26 };
   const [source, setSource] = useState<PoseSource | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isTouch, setIsTouch] = useState(false);
@@ -24,14 +36,18 @@ export default function ExplorePage() {
   }, []);
   useEffect(() => {
     api
-      .ephemeris({ site: { latDeg: site.latDeg, lonDeg: site.lonDeg }, startUtc: "2027-03-01T00:00:00Z", endUtc: "2027-03-02T00:00:00Z", stepMinutes: 720 })
+      .ephemeris({ site: { latDeg: site.latDeg, lonDeg: site.lonDeg }, startUtc: "2027-03-01T00:00:00Z", endUtc: "2027-03-02T00:00:00Z", stepMinutes: 60 })
       .then(setEph)
       .catch(console.error);
   }, [site.latDeg, site.lonDeg]);
   useEffect(() => () => source?.stop(), [source]);
 
   async function start(useMotion: boolean) {
-    const s = useMotion ? createDeviceOrientationSource() : createPointerSource(() => stage.current);
+    const initialElevation = Math.max(-5, Math.min(20, sunAngles.elDeg));
+    const s = useMotion
+      ? createDeviceOrientationSource()
+      : createPointerSource(() => stage.current, 1.7, sunAngles.azDeg, initialElevation);
+    if (useMotion) s.lookAt?.(sunAngles.azDeg, initialElevation);
     setError(null);
     setIsStarting(true);
     try {
@@ -60,7 +76,7 @@ export default function ExplorePage() {
   }
 
   async function useTouchControl() {
-    const pointerSource = createPointerSource(() => stage.current);
+    const pointerSource = createPointerSource(() => stage.current, 1.7, sunAngles.azDeg, Math.max(-5, Math.min(20, sunAngles.elDeg)));
     await pointerSource.start();
     source?.stop();
     setSource(pointerSource);
@@ -72,7 +88,7 @@ export default function ExplorePage() {
         <>
           <FirstPersonView source={source}>
             <Starfield />
-            <SurfaceWorld sample={eph?.samples[0] ?? null} />
+            <SurfaceWorld sample={skySample} siteLatDeg={site.latDeg} siteLonDeg={site.lonDeg} />
           </FirstPersonView>
           <div className={styles.activeControls}>
             <span className={styles.activeStatus} role="status" aria-live="polite">
@@ -86,6 +102,11 @@ export default function ExplorePage() {
               )}
               <button className={styles.stopButton} onClick={stop}>Salir de la vista</button>
             </div>
+          </div>
+          <div className={styles.targetControls} aria-label="Centrar la vista">
+            <button className={styles.secondaryButton} onClick={() => source.lookAt?.(0, -45)}>Suelo lunar</button>
+            <button className={styles.secondaryButton} onClick={() => source.lookAt?.(sunAngles.azDeg, Math.max(2, sunAngles.elDeg))}>Sol</button>
+            <button className={styles.secondaryButton} onClick={() => source.lookAt?.(earthAngles.azDeg, Math.max(2, earthAngles.elDeg))}>Tierra</button>
           </div>
         </>
       ) : (

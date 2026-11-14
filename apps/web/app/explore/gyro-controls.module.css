@@ -97,6 +97,18 @@
   pointer-events: auto;
 }
 
+.targetControls {
+  position: absolute;
+  z-index: 1;
+  right: 16px;
+  bottom: 16px;
+  left: 16px;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
 .activeStatus,
 .stopButton {
   border: 1px solid #ffffff20;
@@ -129,6 +141,18 @@
 
   .activeStatus {
     max-width: 60%;
+    font-size: 12px;
+  }
+
+  .targetControls {
+    right: 10px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: 10px;
+  }
+
+  .targetControls button {
+    min-height: 40px;
+    padding: 8px 12px;
     font-size: 12px;
   }
 }
