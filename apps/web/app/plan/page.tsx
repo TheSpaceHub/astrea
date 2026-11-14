@@ -5,14 +5,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sites, siteById, spacecraftById } from "@lunar/catalog";
 import type { SpaceCameraFocus } from "@lunar/scene3d";
-import type { BodiesResponse, TrajectoryResponse } from "@lunar/contracts";
+import { bodiesTrackUtcs, type BodiesResponse, type TrajectoryResponse } from "@lunar/contracts";
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import { SpaceScene } from "@/components/scenes";
 import { architectureById } from "@/data/lunarArchitectures";
 import { liftoffTWR } from "@/data/rocketsData";
 import {
-  BODIES_QUERY_UTCS,
+  stayBodiesUtcs,
   FIXED_LAUNCH_SITE,
   computeStayWindowMetrics,
 } from "@/lib/mission-data";
@@ -31,9 +31,6 @@ export default function PlanPage() {
     stayStartDate,
     stayEndDate,
     advanced,
-    setLandingPending,
-    setArrivalUtc,
-    setSurfaceMode,
   } = useAppState();
 
   const site = siteById(siteId) ?? sites[0];
@@ -66,8 +63,6 @@ export default function PlanPage() {
   const [hoveringLaunch, setHoveringLaunch] = useState(false);
   const [cameraOverride, setCameraOverride] = useState<SpaceCameraFocus | null>(null);
   const hoverTimeoutRef = useRef<number | null>(null);
-  /** True once a launched flight has played to the end (not when the scrubber is dragged). */
-  const [arrived, setArrived] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -76,8 +71,36 @@ export default function PlanPage() {
   }, []);
 
   useEffect(() => {
-    api.bodies({ utc: BODIES_QUERY_UTCS }).then(setBodies).catch(console.error);
-  }, []);
+    let alive = true;
+    api
+      .bodies({ utc: stayBodiesUtcs(stayMetrics) })
+      .then((r) => {
+        if (alive) setBodies(r);
+      })
+      .catch(console.error);
+    return () => {
+      alive = false;
+    };
+  }, [stayMetrics.departureUtc, stayMetrics.surfaceEndUtc]);
+
+  // Dense DE440 samples (hourly) across the flight, so the 3D Moon is exact at every instant.
+  const [moonTrack, setMoonTrack] = useState<BodiesResponse | null>(null);
+  useEffect(() => {
+    if (!traj) {
+      setMoonTrack(null);
+      return;
+    }
+    let alive = true;
+    api
+      .bodies({ utc: bodiesTrackUtcs(traj.departureUtc, traj.arrivalUtc) })
+      .then((r) => {
+        if (alive) setMoonTrack(r);
+      })
+      .catch(console.error);
+    return () => {
+      alive = false;
+    };
+  }, [traj?.departureUtc, traj?.arrivalUtc]);
 
   useEffect(() => {
     let cancelled = false;
@@ -157,7 +180,6 @@ export default function PlanPage() {
         const next = prev + dt * 0.058;
         if (next >= 1) {
           setPlaying(false);
-          setArrived(true);
           return 1;
         }
         return next;
@@ -167,20 +189,6 @@ export default function PlanPage() {
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
   }, [playing]);
-
-  // Touchdown: hand over to Stand on the Moon at the same site and arrival time.
-  function goToSurface() {
-    if (traj) setArrivalUtc(traj.arrivalUtc);
-    setLandingPending(true);
-    setSurfaceMode("full");
-  }
-
-  useEffect(() => {
-    if (!arrived || !launched || !traj) return;
-    const id = window.setTimeout(goToSurface, 1200);
-    return () => window.clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [arrived, launched, traj]);
 
   function handleLaunchMouseEnter() {
     if (hoverTimeoutRef.current !== null) {
@@ -211,7 +219,6 @@ export default function PlanPage() {
     if (progress >= 1) setProgress(0);
     setCameraOverride(null);
     setHoveringLaunch(false);
-    setArrived(false);
     setLaunched(true);
     setPlaying(true);
   }
@@ -230,7 +237,8 @@ export default function PlanPage() {
       <div className="stage fullbleed-stage">
         <SpaceScene
           bodies={bodies}
-          timeIndex={stayMetrics.timeIndex}
+          moonTrack={moonTrack}
+          timeIndex={0}
           trajectory={traj}
           trajectoryProgress={progress}
           sites={sites}
@@ -262,6 +270,11 @@ export default function PlanPage() {
             onClick={() => setVehicleModalOpen(true)}
           >
             {hasSelectedVehicle ? activeVehicleName : "Select Spacecraft"}
+            {hasSelectedVehicle && !isCustomVehicle && activePreset && !activePreset.verified && (
+              <span className="tag" title="Lander mass and thrust in the catalog are placeholders, not checked against sources">
+                unverified specs
+              </span>
+            )}
           </button>
 
           <label className="field">
@@ -323,7 +336,6 @@ export default function PlanPage() {
                       hoverTimeoutRef.current = null;
                     }
                     setPlaying(false);
-                    setArrived(false);
                     setLaunched(false);
                     setHoveringLaunch(false);
                     setCameraOverride(null);
@@ -348,10 +360,6 @@ export default function PlanPage() {
                   }}
                 />
               </div>
-
-              <button type="button" className="text-action-btn" onClick={goToSurface}>
-                {arrived ? `Touchdown · ${site.name} — landing…` : `Land at ${site.name} \u2192`}
-              </button>
 
               <details className="details-dropdown">
                 <summary>Telemetry</summary>

@@ -37,24 +37,22 @@ export const FIXED_LAUNCH_SITE: LatLon & {
   lonDeg: -80.649,
 };
 
-/** Multi-day UTC grid so both mock fixtures and live ephemeris API provide lunar orbit points. */
-export const BODIES_QUERY_UTCS: string[] = [
-  "2027-03-01T00:00:00Z",
-  "2027-03-04T00:00:00Z",
-  "2027-03-07T00:00:00Z",
-  "2027-03-10T00:00:00Z",
-  "2027-03-14T00:00:00Z",
-  "2027-03-18T00:00:00Z",
-  "2027-03-22T00:00:00Z",
-  "2027-03-26T00:00:00Z",
-];
+/** /bodies sample times from departure to the end of the stay (at most ~120 samples, >= 12 h apart). */
+export function stayBodiesUtcs(m: { departureUtc: string; surfaceEndUtc: string }): string[] {
+  const spanMin = (Date.parse(m.surfaceEndUtc) - Date.parse(m.departureUtc)) / 60_000;
+  const step = Math.max(720, Math.ceil(spanMin / 120 / 60) * 60);
+  const out: string[] = [];
+  for (let t = Date.parse(m.departureUtc); t <= Date.parse(m.surfaceEndUtc); t += step * 60_000) {
+    out.push(new Date(t).toISOString().replace(/\.\d{3}Z$/, "Z"));
+  }
+  return out;
+}
 
 export const DEFAULT_DEPARTURE_UTC = "2027-03-01T00:00:00Z";
 export const DEFAULT_STAY_START_DATE = "2027-03-04";
 export const DEFAULT_STAY_END_DATE = "2027-03-14";
 
 const MS_PER_DAY = 86_400_000;
-const REF_ORBIT_MS = Date.parse("2027-03-01T00:00:00Z");
 
 export interface StayWindowMetrics {
   startDate: string;
@@ -63,7 +61,6 @@ export interface StayWindowMetrics {
   departureUtc: string;
   arrivalUtc: string;
   surfaceEndUtc: string;
-  timeIndex: number;
   phaseLabel: string;
   shortLabel: string;
   illuminationBonus: number;
@@ -104,11 +101,6 @@ export function computeStayWindowMetrics(startDate: string, endDate: string): St
   const arrivalUtc = new Date(start.ms).toISOString().replace(".000Z", "Z");
   const surfaceEndUtc = new Date(surfaceEndMs).toISOString().replace(".000Z", "Z");
 
-  // Map transit departure onto the lunar orbital sample grid (spaced 3 days apart)
-  const daysFromRef = (departureMs - REF_ORBIT_MS) / MS_PER_DAY;
-  const mod12 = ((daysFromRef % 12) + 12) % 12;
-  const timeIndex = Math.min(3, Math.floor(mod12 / 3));
-
   // Evaluate astronomical lunar ephemeris at arrival and sample across the stay window
   const arrState = computeSystemState(daysSinceJ2000(new Date(start.ms)));
   const phaseName = PHASE_LABELS[arrState.phase];
@@ -147,7 +139,6 @@ export function computeStayWindowMetrics(startDate: string, endDate: string): St
     departureUtc,
     arrivalUtc,
     surfaceEndUtc,
-    timeIndex,
     phaseLabel: `${stayDays}d stay · ${phaseName}`,
     shortLabel: `${formatShortDate(start.ms)} → ${formatShortDate(endMs)} (${stayDays}d)`,
     illuminationBonus,
@@ -235,97 +226,6 @@ export const DEFAULT_CUSTOM_VEHICLE: CustomVehicleSpec = {
   ispS: 345,
   maxThrustN: 58000,
   payloadMassKg: 650,
-};
-
-export interface VehicleMetrics {
-  wetMassKg: number;
-  finalMassKg: number;
-  propellantFraction: number;
-  deltaVKmS: number;
-  lunarTwr: number | null;
-}
-
-const G0 = 9.80665;
-const G_MOON = 1.625;
-
-/** Compute ideal rocket-equation performance for UI feedback (PLACEHOLDER until W3 solver). */
-export function computeVehicleMetrics(
-  vehicle: Pick<Spacecraft, "dryMassKg" | "propellantMassKg" | "ispS" | "maxThrustN">,
-  payloadMassKg = 0,
-): VehicleMetrics {
-  const finalMassKg = Math.max(1, vehicle.dryMassKg + Math.max(0, payloadMassKg));
-  const wetMassKg = finalMassKg + Math.max(0, vehicle.propellantMassKg);
-  const propellantFraction = wetMassKg > 0 ? vehicle.propellantMassKg / wetMassKg : 0;
-  const deltaVKmS = (vehicle.ispS * G0 * Math.log(wetMassKg / finalMassKg)) / 1000;
-  const lunarTwr = vehicle.maxThrustN ? vehicle.maxThrustN / (wetMassKg * G_MOON) : null;
-  return { wetMassKg, finalMassKg, propellantFraction, deltaVKmS, lunarTwr };
-}
-
-export interface VehicleMeta {
-  agency: string;
-  missionType: string;
-  era: string;
-  highlight: string;
-  accent: string;
-}
-
-export const VEHICLE_META: Record<string, VehicleMeta> = {
-  "starship-hls": {
-    agency: "SpaceX · NASA Artemis",
-    missionType: "Heavy crewed lander",
-    era: "Artemis III+",
-    highlight: "Massive payload capacity and cryogenic orbital propellant transfer.",
-    accent: "#38f2ff",
-  },
-  "apollo-lm-eagle": {
-    agency: "NASA · Grumman",
-    missionType: "Crewed lunar module",
-    era: "1969",
-    highlight: "Classic two-stage architecture that achieved the first human lunar landing.",
-    accent: "#fbbf24",
-  },
-  "blue-moon-mk2": {
-    agency: "Blue Origin · NASA",
-    missionType: "Sustainable lander",
-    era: "Artemis V",
-    highlight: "High specific impulse LOX/LH2 propulsion (450 s).",
-    accent: "#60a5fa",
-  },
-  "nova-c-odysseus": {
-    agency: "Intuitive Machines",
-    missionType: "CLPS robotic lander",
-    era: "2024",
-    highlight: "Agile delivery lander for scientific payloads to polar regions.",
-    accent: "#a78bfa",
-  },
-  "chandrayaan-vikram": {
-    agency: "ISRO",
-    missionType: "Polar robotic lander",
-    era: "2023",
-    highlight: "First successful soft landing in high southern lunar latitudes.",
-    accent: "#fb923c",
-  },
-  "lanyue-lander": {
-    agency: "CNSA",
-    missionType: "Crewed lander",
-    era: "Lunar Program",
-    highlight: "Modular architecture featuring dedicated descent and lunar ascent stages.",
-    accent: "#f87171",
-  },
-  "placeholder-lander": {
-    agency: "PLACEHOLDER",
-    missionType: "Standard reference profile",
-    era: "Mock",
-    highlight: "Generic baseline parameters for UI and API testing.",
-    accent: "#94a3b8",
-  },
-  "placeholder-small-lander": {
-    agency: "PLACEHOLDER",
-    missionType: "Lightweight reference profile",
-    era: "Mock",
-    highlight: "Generic low-mass parameters for feasibility testing.",
-    accent: "#94a3b8",
-  },
 };
 
 export interface RiskWeights {
@@ -641,37 +541,37 @@ export const RISK_LAYER_OPTIONS: RiskLayerMeta[] = [
   {
     id: "risk",
     title: "Composite Global Risk",
-    description: "Combined index of LOLA 4K terrain slope, instantaneous solar illumination, optical libration DTE visibility, and Δv cost.",
+    description: "Weighted blend of the slope, solar and Earth-visibility layers below (no Δv term). Not a validated risk model.",
     units: "0.00 (optimal) → 1.00 (critical)",
     legendLow: "0.0 Optimal",
     legendHigh: "1.0 Critical",
     gradientCss: "linear-gradient(90deg, #22c55e 0%, #eab308 50%, #ef4444 100%)",
-    isPlaceholder: false,
+    isPlaceholder: true,
   },
   {
     id: "illumination",
     title: "Solar Illumination",
-    description: "Real-time solar irradiance & terminator illumination from astronomical sub-solar geometry and polar PSR relief.",
-    units: "% sunlit hours",
-    legendLow: "0% Shadow (PSR)",
-    legendHigh: "100% Continuous sun",
+    description: "Snapshot at the stay start: day/night from the sub-solar point on a smooth sphere, with synthetic polar shadow pockets. Not terrain-shadowed and not a time average.",
+    units: "sunlit now (relative)",
+    legendLow: "Night / shadow",
+    legendHigh: "Full sun",
     gradientCss: "linear-gradient(90deg, #0f172a 0%, #f59e0b 55%, #fef08a 100%)",
-    isPlaceholder: false,
+    isPlaceholder: true,
   },
   {
     id: "earth_visibility",
     title: "Direct Earth Visibility",
-    description: "Direct-to-Earth (DTE) line-of-sight coverage modeled with lunar optical libration from sub-Earth ephemeris.",
-    units: "% visible window",
-    legendLow: "0% Occluded",
-    legendHigh: "100% DTE link",
+    description: "Earth above the horizon at the stay start, from the sub-Earth point (libration included) on a smooth sphere. Terrain is ignored, so polar craters and ridges are not modelled.",
+    units: "Earth up now (smooth sphere)",
+    legendLow: "Below horizon",
+    legendHigh: "Earth up",
     gradientCss: "linear-gradient(90deg, #1e1b4b 0%, #2563eb 55%, #38bdf8 100%)",
     isPlaceholder: false,
   },
   {
     id: "slope",
     title: "Topographic Slope",
-    description: "Mean terrain inclination decoded directly from the global LRO LOLA 4K slope gradient map.",
+    description: "Slope from the LOLA 4K gradient texture, resampled to the map grid (≈1° cells), so local steep slopes are smoothed out.",
     units: "degrees (°)",
     legendLow: "0° Flat",
     legendHigh: ">20° Steep",
@@ -680,13 +580,13 @@ export const RISK_LAYER_OPTIONS: RiskLayerMeta[] = [
   },
   {
     id: "elevation",
-    title: "LOLA Topographic Elevation",
-    description: "Selenographic height relative to the 1737.4 km lunar reference sphere.",
-    units: "meters (m)",
-    legendLow: "-6000 m",
-    legendHigh: "+6000 m",
+    title: "Elevation (synthetic)",
+    description: "Synthetic relief (maria and South Pole–Aitken basin blobs plus noise), not LOLA heights.",
+    units: "relative (synthetic)",
+    legendLow: "Low",
+    legendHigh: "High",
     gradientCss: "linear-gradient(90deg, #312e81 0%, #0ea5e9 45%, #fde047 80%, #ffffff 100%)",
-    isPlaceholder: false,
+    isPlaceholder: true,
   },
 ];
 
