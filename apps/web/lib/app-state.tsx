@@ -1,10 +1,19 @@
 "use client";
 /**
  * App-wide state every page may read: Advanced Mode, the selected site, the selected
- * spacecraft. Page-local state stays in the page. Do not add a state library without
- * telling the team.
+ * spacecraft and the configured launch vehicle. Page-local state stays in the page. Do
+ * not add a state library without telling the team.
  */
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { rocketById, type RocketId } from "@/data/rocketsData";
+
+/** Launch vehicle chosen in the "NAVE" selector, with the user's lift-off mass. */
+export interface LaunchVehicleConfig {
+  id: RocketId;
+  massT: number;
+}
+
+const LV_STORAGE_KEY = "lunar-planner.launchVehicle.v1";
 
 interface AppState {
   advanced: boolean;
@@ -13,16 +22,47 @@ interface AppState {
   setSiteId(id: string): void;
   spacecraftId: string;
   setSpacecraftId(id: string): void;
+  launchVehicle: LaunchVehicleConfig | null;
+  setLaunchVehicle(v: LaunchVehicleConfig | null): void;
 }
 const Ctx = createContext<AppState | null>(null);
+
+function readStoredVehicle(): LaunchVehicleConfig | null {
+  try {
+    const raw = window.localStorage.getItem(LV_STORAGE_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as Partial<LaunchVehicleConfig>;
+    if (typeof v.id !== "string" || typeof v.massT !== "number" || !Number.isFinite(v.massT)) return null;
+    return rocketById(v.id) ? { id: v.id as RocketId, massT: v.massT } : null;
+  } catch {
+    return null;
+  }
+}
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [advanced, setAdvanced] = useState(false);
   const [siteId, setSiteId] = useState("shackleton-ridge");
   const [spacecraftId, setSpacecraftId] = useState("placeholder-lander");
+  const [launchVehicle, setLaunchVehicleState] = useState<LaunchVehicleConfig | null>(null);
+
+  // Read the saved vehicle after mount so server and client render the same HTML.
+  useEffect(() => {
+    setLaunchVehicleState(readStoredVehicle());
+  }, []);
+
+  const setLaunchVehicle = useCallback((v: LaunchVehicleConfig | null) => {
+    setLaunchVehicleState(v);
+    try {
+      if (v) window.localStorage.setItem(LV_STORAGE_KEY, JSON.stringify(v));
+      else window.localStorage.removeItem(LV_STORAGE_KEY);
+    } catch {
+      // Storage can be unavailable (private mode, blocked cookies); state still works.
+    }
+  }, []);
+
   const value = useMemo(
-    () => ({ advanced, setAdvanced, siteId, setSiteId, spacecraftId, setSpacecraftId }),
-    [advanced, siteId, spacecraftId],
+    () => ({ advanced, setAdvanced, siteId, setSiteId, spacecraftId, setSpacecraftId, launchVehicle, setLaunchVehicle }),
+    [advanced, siteId, spacecraftId, launchVehicle, setLaunchVehicle],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

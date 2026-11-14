@@ -6,6 +6,7 @@ import type { BodiesResponse, EphemerisResponse } from "@lunar/contracts";
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import { SpaceScene } from "@/components/scenes";
+import { VehicleSelectorTrigger } from "@/components/VehicleSelectorModal";
 
 const START = "2027-03-01T00:00:00Z";
 const END = "2027-03-30T00:00:00Z";
@@ -34,6 +35,7 @@ export default function HomePage() {
         <SpaceScene bodies={bodies} sites={sites} selectedSiteId={site.id} onSelectSite={setSiteId} focus="moon" />
       </div>
       <aside className="panel">
+        <VehicleSelectorTrigger />
         <h2>Landing site</h2>
         <select value={site.id} onChange={(e) => setSiteId(e.target.value)} style={{ width: "100%", marginBottom: 12 }}>
           {sites.map((s) => (
