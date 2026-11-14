@@ -400,7 +400,10 @@ function bodyPath(samples: EphemerisSample[], index: number, key: "sun" | "earth
   for (const s of samples) {
     const dt = Date.parse(s.utc) - t0;
     if (Math.abs(dt) > halfSpanMs) { prev = null; continue; }
-    const cur = { az: prev ? unwrapAz(prev.az, s[key].azDeg) : s[key].azDeg, el: s[key].elDeg };
+    const cur: { az: number; el: number } = {
+      az: prev ? unwrapAz(prev.az, s[key].azDeg) : s[key].azDeg,
+      el: s[key].elDeg,
+    };
     if (prev) {
       for (let k = 1; k <= 4; k += 1) {
         const f = k / 4;
