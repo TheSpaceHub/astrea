@@ -1,0 +1,33 @@
+{
+ "landingUtc": "2027-03-05T00:00:00Z",
+ "arrivalUtc": "2027-03-04T00:00:00Z",
+ "nominalTliUtc": "2027-03-01T00:00:00Z",
+ "moonRaDeg": 296.252,
+ "moonDecDeg": -23.606,
+ "moonRangeKm": 404896.6,
+ "tliDeltaVKmS": 3.14,
+ "lunarOrbitInclinationMinDeg": 89.45,
+ "freeReturnPossible": false,
+ "windows": [
+  {
+   "openUtc": "2027-02-28T16:48:00Z",
+   "closeUtc": "2027-03-01T01:58:00Z",
+   "bestUtc": "2027-03-01T00:09:00Z",
+   "azimuthDeg": 90.02,
+   "inclinationDeg": 28.41,
+   "tliUtc": "2027-03-01T01:53:30Z",
+   "parkingCoastH": 1.5419,
+   "transferH": 70.11
+  },
+  {
+   "openUtc": "2027-03-01T02:48:00Z",
+   "closeUtc": "2027-03-01T02:57:00Z",
+   "bestUtc": "2027-03-01T02:57:00Z",
+   "azimuthDeg": 49.87,
+   "inclinationDeg": 47.74,
+   "tliUtc": "2027-03-01T05:59:55Z",
+   "parkingCoastH": 2.8489,
+   "transferH": 66.0
+  }
+ ]
+}

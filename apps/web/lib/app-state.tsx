@@ -38,6 +38,8 @@ export interface LaunchVehicleConfig {
 
 const LV_STORAGE_KEY = "lunar-planner.launchVehicle.v1";
 
+export type SurfaceMode = "pip" | "full" | null;
+
 function mapRocketToCatalogId(id: RocketId): string {
   switch (id) {
     case "starship-hls":
@@ -99,6 +101,12 @@ interface AppState {
   setStayEndDate(date: string): void;
   showRiskOverlay3D: boolean;
   setShowRiskOverlay3D(show: boolean): void;
+  surfaceMode: SurfaceMode;
+  setSurfaceMode(mode: SurfaceMode): void;
+  landingPending: boolean;
+  setLandingPending(pending: boolean): void;
+  arrivalUtc: string | null;
+  setArrivalUtc(utc: string | null): void;
   timeIndex: number;
   setTimeIndex(i: number): void;
   startUtc: string;
@@ -106,17 +114,9 @@ interface AppState {
   stepMinutes: number;
   setTimeWindow(startUtc: string, endUtc: string, stepMinutes: number): void;
   applyPreset(presetId: (typeof RANGE_PRESETS)[number]["id"]): void;
-  /** Set by Plan a launch when the flight animation lands; /explore plays the touchdown. */
-  landingPending: boolean;
-  /** Surface view of the selected site: floating preview, full screen, or closed. */
-  surfaceMode: "pip" | "full" | null;
-  setSurfaceMode(mode: "pip" | "full" | null): void;
-  setLandingPending(v: boolean): void;
-  /** Arrival time of the last computed trajectory (TrajectoryResponse.arrivalUtc). */
-  arrivalUtc: string | null;
-  setArrivalUtc(utc: string | null): void;
   homeResetCount: number;
   resetToHome(): void;
+  resetView(): void;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -136,15 +136,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [stayStartDate, setStayStartDateRaw] = useState(DEFAULT_STAY_START_DATE);
   const [stayEndDate, setStayEndDateRaw] = useState(DEFAULT_STAY_END_DATE);
   const [timeIndex, setTimeIndex] = useState(0);
-  const [landingPending, setLandingPending] = useState(false);
-  const [surfaceMode, setSurfaceMode] = useState<"pip" | "full" | null>(null);
-  const [arrivalUtc, setArrivalUtc] = useState<string | null>(null);
   const [stepMinutes, setStepMinutes] = useState<number>(RANGE_PRESETS[0].stepMinutes);
   const [showRiskOverlay3D, setShowRiskOverlay3D] = useState(false);
+  const [surfaceMode, setSurfaceMode] = useState<SurfaceMode>(null);
+  const [landingPending, setLandingPending] = useState(false);
+  const [arrivalUtc, setArrivalUtc] = useState<string | null>(null);
   const [homeResetCount, setHomeResetCount] = useState(0);
 
-  const startUtc = `${stayStartDate}T00:00:00Z`;
-  const endUtc = `${stayEndDate}T00:00:00Z`;
+  // The /explore window is its own state (full ISO times), independent of the home stay dates.
+  const [startUtc, setStartUtc] = useState(`${DEFAULT_STAY_START_DATE}T00:00:00Z`);
+  const [endUtc, setEndUtc] = useState(
+    toUtcIso(new Date(Date.parse(`${DEFAULT_STAY_START_DATE}T00:00:00Z`) + RANGE_PRESETS[0].days * 86_400_000)),
+  );
 
   const setStayStartDate = useCallback(
     (date: string) => {
@@ -164,10 +167,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   );
 
   const setTimeWindow = useCallback((nextStart: string, nextEnd: string, nextStep: number) => {
-    const sDate = nextStart.slice(0, 10);
-    const eDate = nextEnd.slice(0, 10);
-    if (sDate) setStayStartDateRaw(sDate);
-    if (eDate) setStayEndDateRaw(sDate && eDate < sDate ? sDate : eDate);
+    setStartUtc(nextStart);
+    setEndUtc(Date.parse(nextEnd) < Date.parse(nextStart) ? nextStart : nextEnd);
     setStepMinutes(nextStep);
     setTimeIndex(0);
   }, []);
@@ -175,12 +176,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const applyPreset = useCallback(
     (presetId: (typeof RANGE_PRESETS)[number]["id"]) => {
       const p = RANGE_PRESETS.find((x) => x.id === presetId) ?? RANGE_PRESETS[0];
-      const baseMs = Date.parse(`${stayStartDate}T00:00:00Z`);
+      const baseMs = Date.parse(startUtc);
       const start = Number.isFinite(baseMs) ? new Date(baseMs) : new Date(Date.UTC(2027, 2, 1));
       const end = new Date(start.getTime() + p.days * 86_400_000);
       setTimeWindow(toUtcIso(start), toUtcIso(end), p.stepMinutes);
     },
-    [stayStartDate, setTimeWindow],
+    [startUtc, setTimeWindow],
   );
 
   // Hydrate saved launch vehicle configuration after mount so server and client HTML match.
@@ -209,16 +210,28 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  /** Brand / "Moon" nav: return the home view to its start without clearing the mission setup. */
+  const resetView = useCallback(() => {
+    setShowRiskOverlay3D(false);
+    setVehicleModalOpen(false);
+    setSurfaceMode(null);
+    setLandingPending(false);
+    setHomeResetCount((c) => c + 1);
+  }, []);
+
+  /** Explicit "Home" button: clear the vehicle and stay dates too. */
   const resetToHome = useCallback(() => {
     setLaunchVehicle(null);
     setShowRiskOverlay3D(false);
     setVehicleModalOpen(false);
+    setSurfaceMode(null);
+    setLandingPending(false);
+    setArrivalUtc(null);
     setStayStartDateRaw(DEFAULT_STAY_START_DATE);
     setStayEndDateRaw(DEFAULT_STAY_END_DATE);
     setStepMinutes(RANGE_PRESETS[0].stepMinutes);
     setTimeIndex(0);
     setHomeResetCount((c) => c + 1);
-    setSurfaceMode(null);
   }, [setLaunchVehicle]);
 
   const value = useMemo(
@@ -251,6 +264,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setStayEndDate,
       showRiskOverlay3D,
       setShowRiskOverlay3D,
+      surfaceMode,
+      setSurfaceMode,
+      landingPending,
+      setLandingPending,
+      arrivalUtc,
+      setArrivalUtc,
       timeIndex,
       setTimeIndex,
       startUtc,
@@ -260,12 +279,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       applyPreset,
       homeResetCount,
       resetToHome,
-      landingPending,
-      setLandingPending,
-      surfaceMode,
-      setSurfaceMode,
-      arrivalUtc,
-      setArrivalUtc,
+      resetView,
     }),
     [
       advanced,
@@ -285,6 +299,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       stayEndDate,
       setStayEndDate,
       showRiskOverlay3D,
+      surfaceMode,
+      landingPending,
+      arrivalUtc,
       timeIndex,
       startUtc,
       endUtc,
@@ -293,9 +310,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       applyPreset,
       homeResetCount,
       resetToHome,
-      landingPending,
-      arrivalUtc,
-      surfaceMode,
+      resetView,
     ],
   );
 

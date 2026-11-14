@@ -9,20 +9,21 @@
  */
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Line, OrbitControls, Stars } from "@react-three/drei";
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as THREE from "three";
 import {
   EARTH_RADIUS_KM,
   MOON_RADIUS_KM,
   SPACE_SCENE_KM_PER_UNIT,
+  bodiesTrack,
   earthSiteEciKm,
   eciToScene,
-  evalMoonAtUtc,
-  evalMoonAtUtcMs,
   gmstRad,
+  moonAtUtcMs,
   latLonToMoonFixed,
   type BodiesResponse,
   type LatLon,
+  type MoonState,
   type Site,
   type TrajectoryResponse,
   type Vec3,
@@ -43,6 +44,9 @@ export type SpaceLayerOverlay = "none" | "risk" | "illumination" | "earth_visibi
 export interface SpaceSceneProps {
   /** One sample = one instant. The scene shows `bodies.samples[timeIndex]`. */
   bodies: BodiesResponse | null;
+  /** Dense /bodies samples (e.g. hourly) spanning the trajectory, from the API. The Moon's position
+   * and orientation at any instant are interpolated from these (or from `bodies` if absent). */
+  moonTrack?: BodiesResponse | null;
   timeIndex?: number;
   trajectory?: TrajectoryResponse | null;
   /** 0..1 along the trajectory, driven by the app's timeline. */
@@ -50,8 +54,6 @@ export interface SpaceSceneProps {
   sites?: Site[];
   selectedSiteId?: string | null;
   onSelectSite?: (id: string) => void;
-  /** Double-click on a site marker (opens the surface view for that site). */
-  onOpenSite?: (id: string) => void;
   /** "moon" for real Moon view, "earth" for transfer orbit view, "arrival" for translucent landing view. */
   focus?: SpaceCameraFocus;
   /** Fixed Earth launch pad coordinates (defaults to Kennedy Space Center LC-39A). */
@@ -149,6 +151,7 @@ function buildTrajectoryCurveData(
   windowRotQuat: THREE.Quaternion,
   exactLandingWorldPos: THREE.Vector3 | null,
   departureMoonPos: Vec3,
+  moonAt: (tMs: number) => MoonState | null,
 ): TrajectoryCurveData {
   const pts = trajectory.points;
   if (!isDynamicSolver) {
@@ -231,7 +234,11 @@ function buildTrajectoryCurveData(
   const loiMoonPos = slerpOrbitPosition(departureMoonPos, arrMoonTuple, computeMoonMoveAlpha(U_LOI));
   const loiMoonVec = new THREE.Vector3(loiMoonPos[0], loiMoonPos[1], loiMoonPos[2]);
 
-  const moonAtLoiState = evalMoonAtUtcMs(depMs + tLoi * 1000);
+  const moonAtLoiState: MoonState = moonAt(depMs + tLoi * 1000) ?? {
+    moonPosKm: [...arrMoonKm] as Vec3,
+    moonVelKmS: [0, 0, 0],
+    moonQuat: [0, 0, 0, 1],
+  };
   const moonAtLoiKm = moonAtLoiState.moonPosKm;
   const moonAtLoiScene = new THREE.Vector3(...eciToScene(moonAtLoiKm));
   const dLoiScene = loiMoonVec.clone().sub(moonAtLoiScene);
@@ -1523,7 +1530,6 @@ interface RealisticBodiesProps {
   sites: Site[];
   selectedSiteId?: string | null;
   onSelectSite?: (id: string) => void;
-  onOpenSite?: (id: string) => void;
 }
 
 const J2000_UTC_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
@@ -1655,7 +1661,6 @@ function RealisticBodies({
   sites,
   selectedSiteId,
   onSelectSite,
-  onOpenSite,
 }: RealisticBodiesProps) {
   const { gl } = useThree();
 
@@ -1858,26 +1863,14 @@ function RealisticBodies({
           const pos = moonFixedToGroup(latLonToMoonFixed(s.latDeg, s.lonDeg, isSelected ? 0 : 8000));
           return (
             <group key={s.id} position={pos}>
-              <mesh>
-                <sphereGeometry args={[isSelected ? 0.058 : 0.032, 14, 14]} />
-                <meshBasicMaterial color={isSelected ? "#ffffff" : "#fbbf24"} toneMapped={false} />
-              </mesh>
-              {/* Invisible, larger hit target: click selects, double-click opens the surface view. */}
               <mesh
                 onClick={(e: ThreeEvent<MouseEvent>) => {
                   e.stopPropagation();
                   onSelectSite?.(s.id);
                 }}
-                onDoubleClick={(e: ThreeEvent<MouseEvent>) => {
-                  e.stopPropagation();
-                  onSelectSite?.(s.id);
-                  onOpenSite?.(s.id);
-                }}
-                onPointerOver={() => { if (onOpenSite) document.body.style.cursor = "pointer"; }}
-                onPointerOut={() => { document.body.style.cursor = ""; }}
               >
-                <sphereGeometry args={[0.085, 10, 10]} />
-                <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+                <sphereGeometry args={[isSelected ? 0.058 : 0.032, 14, 14]} />
+                <meshBasicMaterial color={isSelected ? "#ffffff" : "#fbbf24"} toneMapped={false} />
               </mesh>
               {isSelected && (
                 <mesh>
@@ -1895,13 +1888,13 @@ function RealisticBodies({
 
 export function SpaceScene({
   bodies,
+  moonTrack,
   timeIndex = 0,
   trajectory,
   trajectoryProgress = 0,
   sites = [],
   selectedSiteId,
   onSelectSite,
-  onOpenSite,
   focus = "moon",
   launchSite = DEFAULT_LAUNCH_SITE,
   isLaunching = false,
@@ -1910,6 +1903,9 @@ export function SpaceScene({
   subSolar = null,
   subEarth = null,
 }: SpaceSceneProps) {
+  // The Moon at any instant, interpolated from the API's /bodies samples (DE440). No physics here.
+  const track = useMemo(() => bodiesTrack(moonTrack && moonTrack.samples.length > 0 ? moonTrack : bodies), [moonTrack, bodies]);
+  const moonAt = useCallback((tMs: number): MoonState | null => (track ? moonAtUtcMs(track, tMs) : null), [track]);
   const samples = bodies?.samples ?? [];
   const safeIndex = samples.length > 0 ? Math.min(Math.max(0, timeIndex), samples.length - 1) : 0;
   const sample = samples[safeIndex];
@@ -1934,13 +1930,13 @@ export function SpaceScene({
   const isDynamicSolver = Boolean(trajectory && trajectory.solver !== "placeholder");
 
   const depMoonState = useMemo(
-    () => (isDynamicSolver && trajectory ? evalMoonAtUtc(trajectory.departureUtc) : null),
-    [isDynamicSolver, trajectory],
+    () => (isDynamicSolver && trajectory ? moonAt(Date.parse(trajectory.departureUtc)) : null),
+    [isDynamicSolver, trajectory, moonAt],
   );
 
   const arrMoonState = useMemo(
-    () => (isDynamicSolver && trajectory ? evalMoonAtUtc(trajectory.arrivalUtc) : null),
-    [isDynamicSolver, trajectory],
+    () => (isDynamicSolver && trajectory ? moonAt(Date.parse(trajectory.arrivalUtc)) : null),
+    [isDynamicSolver, trajectory, moonAt],
   );
 
   const windowRotQuat = useMemo(() => {
@@ -2031,7 +2027,8 @@ export function SpaceScene({
       : sample
         ? Date.parse(sample.utc)
         : Date.parse("2027-03-01T00:00:00Z");
-    const fallbackNext = evalMoonAtUtcMs(depMs + 3.5 * 86_400_000).moonPosKm;
+    const fallbackNext: Vec3 =
+      moonAt(depMs + 3.5 * 86_400_000)?.moonPosKm ?? (trajectory ? [...trajectory.moonPosAtArrivalKm] as Vec3 : [384_400, 0, 0]);
     let pB = arrivalMoonPos ? new THREE.Vector3(...arrivalMoonPos) : new THREE.Vector3(...eciToScene(fallbackNext));
 
     const ra = Math.max(1e-3, pA.length());
@@ -2067,7 +2064,7 @@ export function SpaceScene({
       ]);
     }
     return { orbitPoints: pts, orbitNormal: [n.x, n.y, n.z] as Vec3 };
-  }, [departureMoonPos, arrivalMoonPos, trajectory, sample]);
+  }, [departureMoonPos, arrivalMoonPos, trajectory, sample, moonAt]);
 
   const arrivalSitePos = useMemo(() => {
     if (!selectedSiteId) return null;
@@ -2131,6 +2128,7 @@ export function SpaceScene({
       windowRotQuat,
       exactLandingWorldPos,
       departureMoonPos,
+      moonAt,
     );
     const dense = curveData.points;
     const dashLine = buildVelocityDashLine(curveData);
@@ -2151,7 +2149,7 @@ export function SpaceScene({
       velocityDashLineObj: dashLine,
       traveledLineObj: line,
     };
-  }, [trajectory, isDynamicSolver, windowRotQuat, exactLandingWorldPos, departureMoonPos]);
+  }, [trajectory, isDynamicSolver, windowRotQuat, exactLandingWorldPos, departureMoonPos, moonAt]);
 
   useEffect(() => {
     const clamped = THREE.MathUtils.clamp(trajectoryProgress, 0, 1);
@@ -2252,7 +2250,7 @@ export function SpaceScene({
         const dhE = ((rgba[i * 4] - 128) / 127) * 0.8;
         const dhN = ((rgba[i * 4 + 1] - 128) / 127) * 0.8;
         const slopeDeg = Math.atan(Math.hypot(dhE, dhN)) * (180 / Math.PI);
-        grid[i] = THREE.MathUtils.clamp(slopeDeg / 12, 0.04, 0.98);
+        grid[i] = THREE.MathUtils.clamp(slopeDeg / 20, 0.04, 0.98);
       }
       setSlopeGrid(grid);
     };
@@ -2341,7 +2339,6 @@ export function SpaceScene({
         sites={sites}
         selectedSiteId={selectedSiteId}
         onSelectSite={onSelectSite}
-        onOpenSite={onOpenSite}
       />
 
       {/* Distance-scaled "LUNA ▼" pointer tracking the real Moon in Earth/Arrival views */}

@@ -4,8 +4,6 @@
  * edition with reference-sheet styling. Owner: W1.
  *
  * - <VehicleSelectorModal>   full-screen selector; controlled through props.
- * - <VehicleSelectorTrigger> summary box + "Vehicle" button for the main screen; wires
- *                            the modal to the app state (and through it to localStorage).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
@@ -697,67 +695,5 @@ export function VehicleSelectorModal({ open, initial, onClose, onConfirm }: Vehi
       </div>
     </div>,
     document.body,
-  );
-}
-
-/* ------------------------------------------------------------------------------------ */
-/* Main-screen trigger                                                                   */
-/* ------------------------------------------------------------------------------------ */
-
-export function VehicleSelectorTrigger() {
-  const { launchVehicle, setLaunchVehicle } = useAppState();
-  const [open, setOpen] = useState(false);
-  const active = launchVehicle ? rocketByIdEn(launchVehicle.id) : undefined;
-  const close = useCallback(() => setOpen(false), []);
-  const confirm = useCallback(
-    (cfg: LaunchVehicleConfig) => {
-      setLaunchVehicle(cfg);
-      setOpen(false);
-    },
-    [setLaunchVehicle],
-  );
-
-  return (
-    <div className={s.trigger}>
-      <div className={s.triggerTitle}>Lunar mission architecture</div>
-      <dl className={s.triggerRows}>
-        {active && launchVehicle ? (
-          <>
-            <div>
-              <dt>Architecture:</dt>
-              <dd>{active.name}</dd>
-            </div>
-            <div>
-              <dt>Lift-off mass:</dt>
-              <dd>{fmtEn(launchVehicle.massT, launchVehicle.massT < 100 ? 1 : 0)} t</dd>
-            </div>
-            <div>
-              <dt>Lift-off TWR:</dt>
-              <dd>{fmtEn(liftoffTWR(active.thrustKN, launchVehicle.massT), 2)}</dd>
-            </div>
-            <div>
-              <dt>Lunar margin:</dt>
-              <dd>
-                {fmtEn(Math.max(0, lunarMargin(active, launchVehicle.massT).marginT), active.lunarBasisT < 20 ? 2 : 1)} t (
-                {active.lunarBasisLabel})
-              </dd>
-            </div>
-            <div>
-              <dt>Max. slope:</dt>
-              <dd>{active.slopeLabel}</dd>
-            </div>
-          </>
-        ) : (
-          <div>
-            <dt>Architecture:</dt>
-            <dd>not configured</dd>
-          </div>
-        )}
-      </dl>
-      <button type="button" className={s.triggerBtn} onClick={() => setOpen(true)}>
-        Vehicle · configure architecture
-      </button>
-      <VehicleSelectorModal open={open} initial={launchVehicle} onClose={close} onConfirm={confirm} />
-    </div>
   );
 }

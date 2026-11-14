@@ -1,35 +1,44 @@
 /** Guía didáctica de los cálculos que aparecen en Lunar Planner. */
+import styles from "./learn.module.css";
+
 export default function LearnPage() {
   return (
-    <div className="prose learn-guide" lang="es">
+    <div className={styles.page} lang="es">
       <header className="learn-header">
-        <p className="learn-eyebrow">GUÍA DIDÁCTICA · FÍSICA Y MATEMÁTICAS</p>
-        <h1>Cómo calcula la web lo que ves</h1>
+        <p className="learn-eyebrow"><span aria-hidden="true" /> DETRÁS DE LA ESCENA · GUÍA INTERACTIVA</p>
+        <h1>Una visita guiada por la ciencia lunar</h1>
         <p className="learn-lead">
-          De una fecha y un lugar a una vista 3D, un mapa de riesgo o una ruta lunar.
+          Elige una fecha y un lugar; la web calcula dónde están los astros, cómo es el terreno y qué ruta podría llevarte hasta allí.
         </p>
         <aside className="learn-note">
-          <strong>Elige una tarjeta</strong> para ver su explicación y sus fórmulas. Las
-          aproximaciones y los efectos visuales están señalados.
+          <span className="learn-note-icon" aria-hidden="true">✦</span>
+          <span><strong>No hace falta saber matemáticas para empezar.</strong> Abre el tema que te dé curiosidad: primero va la idea, y dentro encontrarás las cuentas y sus límites.</span>
         </aside>
       </header>
 
       <div className="learn-overview" aria-label="Flujo general de cálculos">
-        <p className="learn-overview-title">DEL DATO A LA ESCENA</p>
+        <div className="learn-overview-heading">
+          <p className="learn-overview-title">DE TU PREGUNTA A LA ESCENA</p>
+          <span>Un paso cada vez</span>
+        </div>
         <ol className="learn-flow">
-          <li><span className="learn-flow-icon">01</span><strong>Fecha + lugar</strong><small>Entradas</small></li>
-          <li><span className="learn-flow-icon">02</span><strong>Posiciones</strong><small>Sol · Luna · Tierra</small></li>
-          <li><span className="learn-flow-icon">03</span><strong>Geometría</strong><small>Vectores · DEM</small></li>
-          <li><span className="learn-flow-icon">04</span><strong>Resultados</strong><small>Riesgo · ruta · vista</small></li>
+          <li><span className="learn-flow-icon">01</span><span><strong>Elegimos</strong><small>Un momento y un lugar</small></span></li>
+          <li><span className="learn-flow-icon">02</span><span><strong>Situamos</strong><small>Sol, Luna y Tierra</small></span></li>
+          <li><span className="learn-flow-icon">03</span><span><strong>Construimos</strong><small>Relieve y movimiento</small></span></li>
+          <li><span className="learn-flow-icon">04</span><span><strong>Lo exploramos</strong><small>Rutas, luz y paisaje</small></span></li>
         </ol>
       </div>
 
+      <div className="learn-topics-heading">
+        <div><p className="learn-eyebrow">TÚ MARCAS EL RITMO</p><h2>¿Por dónde quieres empezar?</h2></div>
+        <span>10 temas · fórmulas opcionales</span>
+      </div>
       <div className="learn-topic-grid">
       <details id="coordinates" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">01</span>
-    <span className="learn-topic-label"><strong>Coordenadas 3D</strong><small>La posición de cada sitio en el espacio</small></span>
-    <span className="learn-topic-equation">(φ, λ, h) → (x, y, z)</span>
+    <span className="learn-topic-label"><strong>¿Dónde está cada cosa?</strong><small>Del punto en el mapa a una posición 3D</small></span>
+    <span className="learn-topic-equation">posición en 3D</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
@@ -69,8 +78,8 @@ Norte   = (−sinφ cosλ, −sinφ sinλ, cosφ)</code></pre>
       <details id="sky" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">02</span>
-    <span className="learn-topic-label"><strong>Órbitas, fases y eclipses</strong><small>Dónde están los astros y qué parte vemos</small></span>
-    <span className="learn-topic-equation">(1 + cos θ) / 2</span>
+    <span className="learn-topic-label"><strong>¿Qué están haciendo los astros?</strong><small>Órbitas, fases y eclipses</small></span>
+    <span className="learn-topic-equation">órbitas · luz</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
@@ -154,8 +163,8 @@ g Sol = 357,529° + 0,98560028° × días J2000
       <details id="local-sky" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">03</span>
-    <span className="learn-topic-label"><strong>El cielo desde el suelo lunar</strong><small>Dirección y visibilidad de cada astro</small></span>
-    <span className="learn-topic-equation">azimut · elevación</span>
+    <span className="learn-topic-label"><strong>¿Qué verías desde allí?</strong><small>La dirección del Sol y la Tierra desde el suelo</small></span>
+    <span className="learn-topic-equation">cielo local</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
@@ -209,8 +218,8 @@ luz local = fracción sobre horizonte × (1 − fracción solar eclipsada)</code
       <details id="terrain" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">04</span>
-    <span className="learn-topic-label"><strong>Relieve y pendientes</strong><small>Del DEM a una superficie 3D</small></span>
-    <span className="learn-topic-equation">pendiente = atan(|∇h|)</span>
+    <span className="learn-topic-label"><strong>¿Cómo se vuelve paisaje un mapa?</strong><small>Alturas, cráteres y pendientes</small></span>
+    <span className="learn-topic-equation">relieve · inclinación</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
@@ -269,8 +278,8 @@ pendiente en grados = pendiente en radianes × 180 / π</code></pre>
       <details id="scores" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">05</span>
-    <span className="learn-topic-label"><strong>Idoneidad y mapa de riesgo</strong><small>Qué combina cada índice</small></span>
-    <span className="learn-topic-equation">luz · Tierra · pendiente · Δv</span>
+    <span className="learn-topic-label"><strong>¿Qué lugar conviene más?</strong><small>Luz, comunicación, pendiente y coste</small></span>
+    <span className="learn-topic-equation">comparar lugares</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
@@ -350,8 +359,8 @@ pendiente normalizada = clamp(pendiente en grados / 12, 0,04, 0,98)</code></pre>
       <details id="trajectory" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">06</span>
-    <span className="learn-topic-label"><strong>Trayectoria Tierra–Luna</strong><small>Cinco tramos hasta el lugar elegido</small></span>
-    <span className="learn-topic-equation">gravedad + ajuste orbital</span>
+    <span className="learn-topic-label"><strong>¿Cómo sería el viaje?</strong><small>Del despegue al descenso lunar</small></span>
+    <span className="learn-topic-equation">viaje por etapas</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
@@ -417,8 +426,8 @@ pendiente normalizada = clamp(pendiente en grados / 12, 0,04, 0,98)</code></pre>
       <details id="vehicle" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">07</span>
-    <span className="learn-topic-label"><strong>Combustible y capacidad</strong><small>Empuje, Δv y carga útil</small></span>
-    <span className="learn-topic-equation">TWR · Tsiolkovski</span>
+    <span className="learn-topic-label"><strong>¿Qué puede llevar la nave?</strong><small>Empuje, combustible y carga útil</small></span>
+    <span className="learn-topic-equation">masa · empuje</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
@@ -457,8 +466,8 @@ combustible usado = m₀ − mf
       <details id="rendering" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">08</span>
-    <span className="learn-topic-label"><strong>La escena 3D</strong><small>Gaia, escalas y animación</small></span>
-    <span className="learn-topic-equation">vectores · cuaterniones</span>
+    <span className="learn-topic-label"><strong>¿Cómo cobra vida la escena?</strong><small>Estrellas, escalas y animación</small></span>
+    <span className="learn-topic-equation">datos → imagen</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
@@ -502,8 +511,8 @@ combustible usado = m₀ − mf
       <details id="gyro" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">09</span>
-    <span className="learn-topic-label"><strong>Mirar alrededor con el móvil</strong><small>Sensor de orientación o gesto táctil</small></span>
-    <span className="learn-topic-equation">q₀⁻¹ × q actual</span>
+    <span className="learn-topic-label"><strong>Mira alrededor con tu móvil</strong><small>Giroscopio o movimiento del dedo</small></span>
+    <span className="learn-topic-equation">móvil → mirada</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
@@ -539,8 +548,8 @@ inclinación nueva = clamp(inclinación anterior − 0,004 × desplazamiento ver
       <details id="limits" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">10</span>
-    <span className="learn-topic-label"><strong>Datos frente a aproximaciones</strong><small>Qué es física y qué es efecto visual</small></span>
-    <span className="learn-topic-equation">fuente · método · límite</span>
+    <span className="learn-topic-label"><strong>¿Qué es un dato y qué es una aproximación?</strong><small>Lo medido, lo calculado y lo visual</small></span>
+    <span className="learn-topic-equation">fuentes · límites</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
