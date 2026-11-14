@@ -1,0 +1,19 @@
+{
+  "color": {
+    "source": "lroc_color_poles_16k.tif",
+    "files": [
+      "moon_color_8k.jpg",
+      "moon_color_4k.jpg"
+    ]
+  },
+  "projection": "simple cylindrical, row 0 = 90N, column 0 = 180W",
+  "slope": {
+    "source": "ldem_64_uint.tif",
+    "metresPerDn": 0.5,
+    "slopeScale": 0.8,
+    "files": [
+      "moon_slope_4k.png"
+    ],
+    "encoding": "R,G = 128 + 127*clip(dh/dEast, dh/dNorth / slopeScale)"
+  }
+}

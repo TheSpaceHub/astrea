@@ -10,6 +10,7 @@ export function Nav() {
       <strong>Lunar Planner</strong>
       <Link href="/">Sites</Link>
       <Link href="/plan">Plan a launch</Link>
+      <Link href="/moon">Moon view</Link>
       <Link href="/explore">Stand on the Moon</Link>
       <Link href="/learn">How it works</Link>
       <span className="spacer" />
