@@ -5,3 +5,4 @@ import dynamic from "next/dynamic";
 export const SpaceScene = dynamic(() => import("@lunar/scene3d").then((m) => m.SpaceScene), { ssr: false });
 export const SurfaceWorld = dynamic(() => import("@lunar/scene3d").then((m) => m.SurfaceWorld), { ssr: false });
 export const FirstPersonView = dynamic(() => import("@lunar/firstperson").then((m) => m.FirstPersonView), { ssr: false });
+export const Starfield = dynamic(() => import("@lunar/firstperson").then((m) => m.Starfield), { ssr: false });

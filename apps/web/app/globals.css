@@ -13,4 +13,17 @@ main { height: calc(100vh - 45px); display: flex; }
 .tag { font-size: 12px; padding: 2px 8px; border: 1px solid #5a4a1a; color: #ffd24a; border-radius: 10px; }
 button, select { background: #151a28; color: inherit; border: 1px solid #2a3350; border-radius: 6px; padding: 6px 10px; font: inherit; }
 .prose { max-width: 720px; margin: 0 auto; padding: 24px; overflow: auto; }
+.explore-welcome { min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 14px; padding: clamp(24px, 7vw, 72px); background: radial-gradient(ellipse at 72% 30%, #172242 0, #090d1b 34%, #05060a 72%); }
+.explore-welcome h2 { margin: 0; max-width: 560px; font-size: clamp(32px, 7vw, 60px); line-height: 1.04; letter-spacing: -.04em; }
+.explore-welcome p { max-width: 520px; margin: 0 0 8px; color: #b7bfd3; font-size: 16px; line-height: 1.6; }
+.explore-eyebrow { color: #93b8ee; font-size: 11px; font-weight: 700; letter-spacing: .16em; }
+.explore-primary, .explore-secondary, .explore-stop { min-height: 44px; padding: 10px 16px; border-radius: 999px; }
+.explore-primary { color: #080b13; background: #d9e6ff; border-color: #d9e6ff; font-weight: 700; }
+.explore-secondary { background: #151a28cc; border-color: #46516f; }
+.explore-error { max-width: 520px; margin: 4px 0 0; color: #ffc4be; font-size: 14px; }
+.explore-hud { position: absolute; left: 16px; bottom: 16px; z-index: 1; display: grid; gap: 5px; padding: 12px 15px; border: 1px solid #ffffff20; border-radius: 12px; background: #080b13b8; backdrop-filter: blur(12px); pointer-events: none; }
+.explore-hud strong { font-size: 14px; }
+.explore-hud > span:last-child { color: #b7bfd3; font-size: 12px; }
+.explore-stop { position: absolute; top: 16px; right: 16px; z-index: 1; background: #080b13b8; backdrop-filter: blur(12px); }
+@media (max-width: 700px) { .explore-hud { left: 12px; bottom: 12px; right: 12px; } .explore-stop { top: 12px; right: 12px; } }
 @media (max-width: 700px) { main { flex-direction: column; } .panel { width: auto; border-left: 0; border-top: 1px solid #1c2030; max-height: 40vh; } }

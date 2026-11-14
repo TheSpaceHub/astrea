@@ -4,13 +4,22 @@ import type { Pose, PoseSource } from "./pose";
 /** Drag to look around. The desktop fallback, and handy for developing without a phone. */
 export function createPointerSource(target: () => HTMLElement | null, eyeHeightM = 1.7): PoseSource {
   let yaw = 0, pitch = 0, down = false;
+  let lastX = 0, lastY = 0;
   const q = new Quaternion();
   const move = (e: PointerEvent) => {
     if (!down) return;
-    yaw -= e.movementX * 0.004;
-    pitch = Math.max(-1.5, Math.min(1.5, pitch - e.movementY * 0.004));
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    yaw -= dx * 0.004;
+    pitch = Math.max(-1.5, Math.min(1.5, pitch - dy * 0.004));
   };
-  const onDown = () => (down = true);
+  const onDown = (e: PointerEvent) => {
+    down = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+  };
   const onUp = () => (down = false);
   return {
     kind: "pointer",
@@ -19,12 +28,15 @@ export function createPointerSource(target: () => HTMLElement | null, eyeHeightM
       const el = target();
       el?.addEventListener("pointerdown", onDown);
       window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
       window.addEventListener("pointermove", move);
     },
     stop() {
       target()?.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
       window.removeEventListener("pointermove", move);
+      down = false;
     },
     read(): Pose {
       q.setFromEuler(new Euler(pitch, yaw, 0, "YXZ"));
