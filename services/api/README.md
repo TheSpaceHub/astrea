@@ -1,12 +1,12 @@
 # services/api (W3)
 
-FastAPI service. `/ephemeris` is real (Skyfield DE440 / Horizons fallback). `/bodies` and
-`/trajectory` are still PLACEHOLDER physics behind the final signatures.
+FastAPI service. `/ephemeris` and `/bodies` are real (Skyfield DE440). `/trajectory` is still
+PLACEHOLDER physics behind the final signature.
 
 | Endpoint | Code to replace | Real implementation |
 |---|---|---|
 | `POST /ephemeris` | `app/core/ephemeris.py` | SPICE or Skyfield with kernels in `kernels/`; skyline from W4's horizon files |
-| `POST /bodies` | `app/core/bodies.py` | Same kernels: Moon and Sun state in J2000, Moon orientation quaternion |
+| `POST /bodies` | `app/core/bodies.py` | Same DE440 kernels: Moon/Sun in ECI J2000 + `moonQuat` (MOON_ME→J2000) |
 | `POST /trajectory` | `app/core/trajectory.py` | Lambert / patched conics first, then numerical refinement, then rocket-equation feasibility |
 
 ```bash
