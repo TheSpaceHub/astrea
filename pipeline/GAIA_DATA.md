@@ -36,9 +36,18 @@ to the north celestial pole. The input Gaia Sky axes are remapped and internal u
 to light-years. Use `--limit 100000` for a small preview.
 
 The existing `apps/web/public/layers/manifest.json` is for static PNG map layers only. It
-cannot describe 3D star data. This commit places the prepared data in W4's versioned
-`pipeline/data/gaia/` folder. W2/W1 still need to agree on consumption and wire it into the
-scene and deployment.
+cannot describe 3D star data. The original tiny conversion remains under
+`pipeline/data/gaia/`; the larger best catalog is published separately under
+`apps/web/public/gaia/` for the live Explore starfield.
+
+## Gaia DR3 best catalog
+
+The additional `raw/catalog-gaia-dr3-best/` data pack contains 646,400 Gaia DR3/Hipparcos
+stars at epoch 2016. Convert it with the same versioned LPST decoder, using
+`--output-prefix gaia-dr3-best-v1`, then publish it with
+`pipeline/steps/11_publish_gaia_best.mjs`. `/explore` loads this browser binary and draws
+stars through apparent magnitude 9; the smaller checked-in visible catalog is the loading
+fallback. Keep the Gaia Sky/ESA/Gaia/DPAC attribution with redistributed data.
 
 ## Reproducibility
 
