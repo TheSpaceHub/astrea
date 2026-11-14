@@ -1,12 +1,14 @@
 # services/api (W3)
 
-FastAPI service. Three endpoints, all currently PLACEHOLDER physics with the final signatures.
+FastAPI service. Three endpoints with their final signatures. `/ephemeris` and `/bodies` are still
+PLACEHOLDER physics; `/trajectory` is real, but it uses the Moon from `/bodies`, so its dates and
+positions are only as real as that.
 
 | Endpoint | Code to replace | Real implementation |
 |---|---|---|
 | `POST /ephemeris` | `app/core/ephemeris.py` | SPICE or Skyfield with kernels in `kernels/`; skyline from W4's horizon files |
 | `POST /bodies` | `app/core/bodies.py` | Same kernels: Moon and Sun state in J2000, Moon orientation quaternion |
-| `POST /trajectory` | `app/core/trajectory.py` | Lambert / patched conics first, then numerical refinement, then rocket-equation feasibility |
+| `POST /trajectory` | `app/core/trajectory.py` | Done except the vehicle check: `app/core/targeting.py` integrates Earth + Moon gravity and targets TLI so the lunar orbit passes over the site, then LOI and a guided descent onto the exact coordinates (1-4 s). TODO: rocket-equation feasibility against the spacecraft catalog |
 
 Launch windows (not an endpoint yet, see below): `app/core/launch_windows.py` works backwards from a
 lunar landing site and time to Earth launch windows (lunar arrival -> Moon direction -> TLI point ->

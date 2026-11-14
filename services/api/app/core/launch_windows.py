@@ -149,6 +149,45 @@ def tli_delta_v_kms(parking_alt_km: float, apogee_km: float) -> float:
     return v_peri - v_circ
 
 
+@dataclass
+class LaunchState:
+    """Geometry of one launch minute: parking-orbit plane, insertion point and coast to TLI."""
+    site_u: tuple
+    normal: tuple
+    azimuth_deg: float
+    inclination_deg: float
+    insertion_u: tuple
+    coast_s: float
+    tli_t: datetime
+    tli_u: tuple
+
+
+def launch_state(launch: tuple[float, float], moon_u, t: datetime, o: Options) -> LaunchState | None:
+    """Launch at `t` into the plane containing the Moon direction `moon_u`, or None if not allowed.
+
+    None when the azimuth is outside the range-safety limits or no whole number of parking laps
+    fits the coast limits. TLI happens opposite `moon_u`.
+    """
+    site_u = site_eci_unit(launch[0], launch[1], t)
+    p = plane_through(site_u, moon_u)
+    if not p:
+        return None
+    n, az, inc = p
+    if not o.azimuthMinDeg <= az <= o.azimuthMaxDeg:
+        return None
+    tli_dir = (-moon_u[0], -moon_u[1], -moon_u[2])
+    omega = math.sqrt(MU_EARTH / (R_EARTH + o.parkingAltitudeKm) ** 3)
+    insertion = _rotate(site_u, n, math.radians(o.ascentDownrangeDeg))
+    theta = math.atan2(_dot(n, _cross(insertion, tli_dir)), _dot(insertion, tli_dir)) % (2 * math.pi)
+    coast = theta / omega
+    while coast < o.coastMinH * 3600:
+        coast += 2 * math.pi / omega
+    if coast > o.coastMaxH * 3600:
+        return None
+    tli_t = t + timedelta(minutes=o.ascentMin) + timedelta(seconds=coast)
+    return LaunchState(site_u, n, az, inc, insertion, coast, tli_t, _rotate(insertion, n, omega * coast))
+
+
 def windows_for_landing(launch: tuple[float, float], landing: tuple[float, float],
                         landing_t: datetime, o: Options) -> Opportunity:
     arrival = landing_t - timedelta(hours=o.lunarOrbitStayH)
@@ -156,10 +195,7 @@ def windows_for_landing(launch: tuple[float, float], landing: tuple[float, float
     moon = moon_position(days_since_j2000(arrival))
     moon_r = math.sqrt(_dot(moon, moon))
     mu = _norm(moon)
-    tli_dir = (-mu[0], -mu[1], -mu[2])
 
-    r_park = R_EARTH + o.parkingAltitudeKm
-    omega = math.sqrt(MU_EARTH / r_park ** 3)
     tol = timedelta(hours=o.transferToleranceH)
     ascent = timedelta(minutes=o.ascentMin)
     t0 = nominal_tli - tol - ascent - timedelta(hours=o.coastMaxH)
@@ -169,21 +205,9 @@ def windows_for_landing(launch: tuple[float, float], landing: tuple[float, float
     t = t0
     step = timedelta(minutes=o.scanStepMinutes)
     while t <= t1:
-        site_u = site_eci_unit(launch[0], launch[1], t)
-        p = plane_through(site_u, mu)
-        if p:
-            n, az, inc = p
-            if o.azimuthMinDeg <= az <= o.azimuthMaxDeg:
-                insertion = _rotate(site_u, n, math.radians(o.ascentDownrangeDeg))
-                theta = math.atan2(_dot(n, _cross(insertion, tli_dir)), _dot(insertion, tli_dir)) % (2 * math.pi)
-                lap = 2 * math.pi / omega
-                coast = theta / omega
-                while coast < o.coastMinH * 3600:
-                    coast += lap
-                if coast <= o.coastMaxH * 3600:
-                    tli = t + ascent + timedelta(seconds=coast)
-                    if abs(tli - nominal_tli) <= tol:
-                        valid.append((t, az, inc, tli, coast))
+        st = launch_state(launch, mu, t, o)
+        if st and abs(st.tli_t - nominal_tli) <= tol:
+            valid.append((t, st.azimuth_deg, st.inclination_deg, st.tli_t, st.coast_s))
         t += step
 
     windows: list[Window] = []
