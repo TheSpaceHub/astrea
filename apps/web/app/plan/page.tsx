@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sites, siteById, spacecraftById } from "@lunar/catalog";
 import type { SpaceCameraFocus } from "@lunar/scene3d";
-import type { BodiesResponse, TrajectoryResponse } from "@lunar/contracts";
+import { bodiesTrackUtcs, type BodiesResponse, type TrajectoryResponse } from "@lunar/contracts";
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import { SpaceScene } from "@/components/scenes";
@@ -73,6 +73,25 @@ export default function PlanPage() {
   useEffect(() => {
     api.bodies({ utc: BODIES_QUERY_UTCS }).then(setBodies).catch(console.error);
   }, []);
+
+  // Dense DE440 samples (hourly) across the flight, so the 3D Moon is exact at every instant.
+  const [moonTrack, setMoonTrack] = useState<BodiesResponse | null>(null);
+  useEffect(() => {
+    if (!traj) {
+      setMoonTrack(null);
+      return;
+    }
+    let alive = true;
+    api
+      .bodies({ utc: bodiesTrackUtcs(traj.departureUtc, traj.arrivalUtc) })
+      .then((r) => {
+        if (alive) setMoonTrack(r);
+      })
+      .catch(console.error);
+    return () => {
+      alive = false;
+    };
+  }, [traj?.departureUtc, traj?.arrivalUtc]);
 
   useEffect(() => {
     let cancelled = false;
@@ -209,6 +228,7 @@ export default function PlanPage() {
       <div className="stage fullbleed-stage">
         <SpaceScene
           bodies={bodies}
+          moonTrack={moonTrack}
           timeIndex={stayMetrics.timeIndex}
           trajectory={traj}
           trajectoryProgress={progress}
