@@ -8,6 +8,15 @@ FastAPI service. Three endpoints, all currently PLACEHOLDER physics with the fin
 | `POST /bodies` | `app/core/bodies.py` | Same kernels: Moon and Sun state in J2000, Moon orientation quaternion |
 | `POST /trajectory` | `app/core/trajectory.py` | Lambert / patched conics first, then numerical refinement, then rocket-equation feasibility |
 
+Launch windows (not an endpoint yet, see below): `app/core/launch_windows.py` works backwards from a
+lunar landing site and time to Earth launch windows (lunar arrival -> Moon direction -> TLI point ->
+parking-orbit plane -> launch times and azimuths). No lunar constraints: any site, any time; choosing
+a sensible site and time happens elsewhere. It uses `bodies.moon_position`, so it becomes accurate
+when that does. Try it:
+`python -m app.core.launch_windows --landing=-89.45,-137 --time 2027-03-15T12:00:00Z`.
+Physics checks: `tests/test_launch_windows.py`. Exposing it as `POST /launch-windows` is a contract
+change (CONTRIBUTING.md rule 2) and waits for team approval.
+
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
