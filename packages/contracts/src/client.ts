@@ -75,7 +75,7 @@ function mockRiskMap(req: S.RiskMapRequest): S.RiskMapResponse {
   const grid = buildParametricRiskMap(
     limits,
     { landingUtc: req.landingUtc, surfaceStayHours: req.surfaceStayHours },
-    { resolutionM: req.resolutionM ?? 1600 }, // ~380² cells; fine enough to look like a map
+    { resolutionM: req.resolutionM ?? 400 }, // ~1520² cells; sharp when zoomed to a local site
   );
   return S.RiskMapResponse.parse({
     projection: "SOUTH_POLAR_STEREO",

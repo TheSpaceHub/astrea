@@ -5,19 +5,21 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { Layer, Site } from "@lunar/contracts";
 import { MAP_BG_RGB, parseRgba, scoreToColor, UNSUITABLE_RGB } from "@/lib/risk-palette";
+import type { PolarLandmark } from "@/lib/south-polar-landmarks";
 
 export interface RiskMap2DProps {
   layer: Layer | null;
   imageUrl?: string | null;
   layersBaseUrl?: string;
   sites?: Site[];
+  landmarks?: PolarLandmark[];
   selectedSiteId?: string | null;
   diskRadiusM?: number;
   onSelectSite?: (id: string) => void;
 }
 
 const R_MOON_M = 1_737_400;
-const VIEW = 720;
+const VIEW_FALLBACK = 900;
 
 function latLonToStereoM(latDeg: number, lonDeg: number): { x: number; y: number } {
   const lat = (latDeg * Math.PI) / 180;
@@ -26,9 +28,9 @@ function latLonToStereoM(latDeg: number, lonDeg: number): { x: number; y: number
   return { x: rho * Math.sin(lon), y: rho * Math.cos(lon) };
 }
 
-/** Half-width of the local view (m): large enough to read the accuracy disk. */
+/** Half-width of the local view (m): wide enough for nearby landmarks + accuracy disk. */
 function viewHalfSpanM(diskRadiusM: number): number {
-  return Math.max(40_000, (diskRadiusM || 100) * 50, 25_000);
+  return Math.max(80_000, (diskRadiusM || 100) * 50, 50_000);
 }
 
 function drawAccuracyDisk(ctx: CanvasRenderingContext2D, cx: number, cy: number, rPx: number) {
@@ -118,6 +120,7 @@ export function RiskMap2D({
   imageUrl = null,
   layersBaseUrl = "/layers",
   sites = [],
+  landmarks = [],
   selectedSiteId,
   diskRadiusM = 0,
   onSelectSite,
@@ -125,6 +128,20 @@ export function RiskMap2D({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef({ xmin: 0, ymin: 0, xmax: 0, ymax: 0, pad: 0, box: 0, S: 0 });
   const [status, setStatus] = useState("Loading map…");
+  const [layoutPx, setLayoutPx] = useState(VIEW_FALLBACK);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const measure = () => {
+      const w = canvas.getBoundingClientRect().width;
+      if (w > 0) setLayoutPx(w);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -139,10 +156,10 @@ export function RiskMap2D({
     const focus = latLonToStereoM(selected.latDeg, selected.lonDeg);
     const half = viewHalfSpanM(diskRadiusM);
     // Local window centred on the selected site
-    let vx0 = focus.x - half;
-    let vx1 = focus.x + half;
-    let vy0 = focus.y - half;
-    let vy1 = focus.y + half;
+    const vx0 = focus.x - half;
+    const vx1 = focus.x + half;
+    const vy0 = focus.y - half;
+    const vy1 = focus.y + half;
 
     const url = imageUrl ?? `${layersBaseUrl.replace(/\/$/, "")}/${layer.url}`;
     let cancelled = false;
@@ -152,8 +169,8 @@ export function RiskMap2D({
     img.onload = () => {
       if (cancelled) return;
       const data = ensureColourised(img, layer);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const S = Math.round(VIEW * dpr);
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const S = Math.round(Math.max(layoutPx, VIEW_FALLBACK) * dpr);
       canvas.width = S;
       canvas.height = S;
       const ctx = canvas.getContext("2d")!;
@@ -209,17 +226,50 @@ export function RiskMap2D({
         return cut.length <= 22 ? cut : `${cut.slice(0, 20)}…`;
       };
 
+      const inView = (x: number, y: number) =>
+        x >= vx0 - half * 0.05 && x <= vx1 + half * 0.05 && y >= vy0 - half * 0.05 && y <= vy1 + half * 0.05;
+
+      // Geographic landmarks (orientation); skip if a catalog site already sits there
+      ctx.font = `${Math.round(11 * dpr)}px system-ui, sans-serif`;
+      ctx.textBaseline = "middle";
+      for (const lm of landmarks) {
+        const { x, y } = latLonToStereoM(lm.latDeg, lm.lonDeg);
+        if (!inView(x, y)) continue;
+        const onSite = sites.some((s) => {
+          const p = latLonToStereoM(s.latDeg, s.lonDeg);
+          return Math.hypot(p.x - x, p.y - y) < 5_000;
+        });
+        if (onSite) continue;
+        const { px, py } = toPx(x, y);
+        const s = 3.5 * dpr;
+        ctx.beginPath();
+        ctx.moveTo(px, py - s);
+        ctx.lineTo(px + s, py);
+        ctx.lineTo(px, py + s);
+        ctx.lineTo(px - s, py);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(210, 230, 245, 0.85)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(5,8,14,0.55)";
+        ctx.lineWidth = 1 * dpr;
+        ctx.stroke();
+        ctx.lineWidth = 2.5 * dpr;
+        ctx.strokeStyle = "rgba(5,8,14,0.7)";
+        ctx.fillStyle = "rgba(190, 210, 230, 0.88)";
+        ctx.strokeText(lm.name, px + 8 * dpr, py);
+        ctx.fillText(lm.name, px + 8 * dpr, py);
+      }
+
       for (const site of sites) {
         const { x, y } = latLonToStereoM(site.latDeg, site.lonDeg);
-        // only draw sites inside (or near) the local window
-        if (x < vx0 - half * 0.05 || x > vx1 + half * 0.05 || y < vy0 - half * 0.05 || y > vy1 + half * 0.05) continue;
+        if (!inView(x, y)) continue;
         const { px, py } = toPx(x, y);
         const isSel = site.id === selectedSiteId;
         if (isSel && diskRadiusM > 0) {
           drawAccuracyDisk(ctx, px, py, diskRadiusM / metresPerPx);
         }
         ctx.beginPath();
-        ctx.arc(px, py, isSel ? 7 * dpr : 4 * dpr, 0, Math.PI * 2);
+        ctx.arc(px, py, isSel ? 7 * dpr : 4.5 * dpr, 0, Math.PI * 2);
         ctx.fillStyle = isSel ? "#ffe6a8" : "#a8d0ff";
         ctx.fill();
         ctx.strokeStyle = "rgba(0,0,0,0.45)";
@@ -230,7 +280,7 @@ export function RiskMap2D({
         ctx.textBaseline = "middle";
         ctx.lineWidth = 3 * dpr;
         ctx.strokeStyle = "rgba(5,8,14,0.75)";
-        ctx.fillStyle = isSel ? "#ffe6a8" : "rgba(200,220,240,0.92)";
+        ctx.fillStyle = isSel ? "#ffe6a8" : "rgba(200,220,240,0.95)";
         ctx.strokeText(shortLabel(site.name), px + 10 * dpr, py);
         ctx.fillText(shortLabel(site.name), px + 10 * dpr, py);
       }
@@ -243,7 +293,7 @@ export function RiskMap2D({
     return () => {
       cancelled = true;
     };
-  }, [layer, imageUrl, layersBaseUrl, sites, selectedSiteId, diskRadiusM]);
+  }, [layer, imageUrl, layersBaseUrl, sites, landmarks, selectedSiteId, diskRadiusM, layoutPx]);
 
   function onClick(e: MouseEvent<HTMLCanvasElement>) {
     if (!onSelectSite) return;
@@ -273,13 +323,13 @@ export function RiskMap2D({
   }
 
   return (
-    <div style={{ position: "relative", width: "100%", height: "100%", background: "#05060a", display: "grid", placeItems: "center" }}>
+    <div className="risk-map-stage">
       <canvas
         ref={canvasRef}
+        className="risk-map-stage-canvas"
         onClick={onClick}
-        style={{ width: "min(100%, calc(100vh - 48px))", aspectRatio: "1", maxHeight: "100%", cursor: "crosshair" }}
       />
-      <div style={{ position: "absolute", left: 12, bottom: 12, fontSize: 12, opacity: 0.65 }}>{status}</div>
+      <div className="risk-map-stage-status">{status}</div>
     </div>
   );
 }

@@ -17,6 +17,7 @@ import { RiskMap2D } from "@/components/RiskMap2D";
 import { PolarRiskMap3D } from "@/components/scenes";
 import { viabilityColor, viabilityLegendStops, UNSUITABLE_RGB } from "@/lib/risk-palette";
 import { riskMapToDisplay } from "@/lib/risk-map-raster";
+import { SOUTH_POLAR_LANDMARKS } from "@/lib/south-polar-landmarks";
 
 type ViewMode = "2d" | "3d";
 
@@ -103,7 +104,7 @@ export default function RiskPage() {
         surfaceStayHours,
         spacecraftId: craft.id,
         overrides,
-        resolutionM: 1600,
+        resolutionM: 400,
       })
       .then((map) => {
         if (cancelled) return;
@@ -130,6 +131,7 @@ export default function RiskPage() {
             layer={riskLayer}
             imageUrl={mapImageUrl}
             sites={polarSites}
+            landmarks={SOUTH_POLAR_LANDMARKS}
             selectedSiteId={site.id}
             diskRadiusM={result?.diskRadiusM ?? landingAccuracyM}
             onSelectSite={setSiteId}
@@ -139,6 +141,7 @@ export default function RiskPage() {
             layer={riskLayer}
             imageUrl={mapImageUrl}
             sites={polarSites}
+            landmarks={SOUTH_POLAR_LANDMARKS}
             selectedSiteId={site.id}
             diskRadiusM={result?.diskRadiusM ?? landingAccuracyM}
             onSelectSite={setSiteId}
@@ -153,7 +156,7 @@ export default function RiskPage() {
       <aside className="panel">
         <h2>Landing risk</h2>
         <p style={{ fontSize: 12, opacity: 0.7, margin: "0 0 10px", lineHeight: 1.35 }}>
-          Map is centred on the selected site. Yellow = selection; ring = landing accuracy; other blue dots = nearby catalog sites.
+          Map is centred on the selected site. Yellow = selection; ring = landing accuracy; blue = catalog sites; diamonds = landmarks (Shackleton, Malapert…).
         </p>
         <div className="row">
           <button type="button" onClick={() => setView("2d")} disabled={view === "2d"}>2D</button>

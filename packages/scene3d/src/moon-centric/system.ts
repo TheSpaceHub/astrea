@@ -13,6 +13,7 @@ import {
 import {
   atmosphereFragment, earthFragment, earthVertex, moonFragment, moonVertex, starsFragment, starsVertex,
 } from "./shaders";
+import { createSunSprite, SUN_CORE_FRACTION, sunSpriteScaleForAngularSize } from "../sunAppearance";
 
 export const MOON_R = MOON_RADIUS_KM / KM_PER_UNIT;
 export const EARTH_R = EARTH_RADIUS_KM / KM_PER_UNIT;
@@ -61,27 +62,6 @@ function discTexture(inner: string, outer: string, ring = false) {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-
-function sunTexture() {
-  const s = 512, c = document.createElement("canvas");
-  c.width = c.height = s;
-  const g = c.getContext("2d")!;
-  const r = s / 2;
-  const grad = g.createRadialGradient(r, r, 0, r, r, r);
-  // the photosphere is the inner 1/12 of the sprite; the rest is glare
-  grad.addColorStop(0, "rgba(255,255,255,1)");
-  grad.addColorStop(0.075, "rgba(255,253,245,1)");
-  grad.addColorStop(0.085, "rgba(255,240,210,0.55)");
-  grad.addColorStop(0.2, "rgba(255,210,150,0.16)");
-  grad.addColorStop(0.5, "rgba(255,190,120,0.04)");
-  grad.addColorStop(1, "rgba(0,0,0,0)");
-  g.fillStyle = grad;
-  g.fillRect(0, 0, s, s);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-const SUN_CORE_FRACTION = 0.08; // radius of the photosphere / half-size of the sprite
 
 function makeStars(count = 9000) {
   // Deterministic PRNG so the sky is the same every time
@@ -200,12 +180,8 @@ export function createMoonCentricSystem() {
   earthGroup.add(earth, atmosphere);
   root.add(earthGroup);
 
-  // ---- Sun ----
-  const sun = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: sunTexture(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false,
-  }));
-  sun.name = "sun";
-  sun.raycast = () => {};
+  // ---- Sun (shared high-res procedural photosphere + glare) ----
+  const sun = createSunSprite();
   root.add(sun);
 
   // ---- Sky ----
@@ -241,9 +217,8 @@ export function createMoonCentricSystem() {
     earth.quaternion.copy(qEarth);
     stars.quaternion.set(...q.sky);
 
-    const sunAng = Math.asin(SUN_RADIUS_KM / KM_PER_UNIT / sunDist);
     sun.position.copy(sunDirW).multiplyScalar(SUN_DRAW_DIST);
-    sun.scale.setScalar((2 * SUN_DRAW_DIST * Math.tan(sunAng)) / SUN_CORE_FRACTION);
+    sun.scale.setScalar(sunSpriteScaleForAngularSize(sunDist, SUN_DRAW_DIST, KM_PER_UNIT, SUN_CORE_FRACTION));
 
     // Moon uniforms (object space)
     const mu = moonUniforms;

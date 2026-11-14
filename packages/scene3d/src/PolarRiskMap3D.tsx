@@ -1,18 +1,27 @@
 "use client";
 /**
  * 3D local risk patch centred on the selected site (same framing idea as RiskMap2D).
+ * Labels use canvas sprites (not drei Html) — Html + React 19 / R3F 9.8 races multiple portals.
  */
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { Layer, Site } from "@lunar/contracts";
+
+export interface PolarLandmark {
+  id: string;
+  name: string;
+  latDeg: number;
+  lonDeg: number;
+}
 
 export interface PolarRiskMap3DProps {
   layer: Layer | null;
   imageUrl?: string | null;
   layersBaseUrl?: string;
   sites?: Site[];
+  landmarks?: PolarLandmark[];
   selectedSiteId?: string | null;
   diskRadiusM?: number;
   onSelectSite?: (id: string) => void;
@@ -29,7 +38,98 @@ function latLonToStereoKm(latDeg: number, lonDeg: number): [number, number] {
 }
 
 function viewHalfSpanKm(diskRadiusM: number): number {
-  return Math.max(40, ((diskRadiusM || 100) * 50) / 1000, 25);
+  return Math.max(80, ((diskRadiusM || 100) * 50) / 1000, 50);
+}
+
+function shortLabel(name: string) {
+  const cut = name.split(",")[0] ?? name;
+  return cut.length <= 22 ? cut : `${cut.slice(0, 20)}…`;
+}
+
+function makeLabelTexture(text: string, selected: boolean, landmark: boolean): THREE.CanvasTexture {
+  const padX = 14;
+  const padY = 8;
+  const font = landmark ? "600 20px system-ui,sans-serif" : "600 22px system-ui,sans-serif";
+  const measure = document.createElement("canvas").getContext("2d")!;
+  measure.font = font;
+  const tw = Math.ceil(measure.measureText(text).width);
+  const w = tw + padX * 2;
+  const h = (landmark ? 28 : 32) + padY;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d")!;
+  ctx.font = font;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const r = 10;
+  ctx.beginPath();
+  ctx.moveTo(r, 0);
+  ctx.arcTo(w, 0, w, h, r);
+  ctx.arcTo(w, h, 0, h, r);
+  ctx.arcTo(0, h, 0, 0, r);
+  ctx.arcTo(0, 0, w, 0, r);
+  ctx.closePath();
+  ctx.fillStyle = landmark ? "rgba(5,8,16,0.55)" : "rgba(5,8,16,0.72)";
+  ctx.fill();
+  ctx.strokeStyle = selected
+    ? "rgba(255,230,168,0.75)"
+    : landmark
+      ? "rgba(200,220,235,0.3)"
+      : "rgba(168,208,255,0.4)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = selected ? "#ffe6a8" : landmark ? "rgba(210,225,240,0.9)" : "#d7e8ff";
+  ctx.fillText(text, w / 2, h / 2 + 1);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
+function LabelSprite({
+  text,
+  selected = false,
+  landmark = false,
+  scale = 6,
+}: {
+  text: string;
+  selected?: boolean;
+  landmark?: boolean;
+  scale?: number;
+}) {
+  const mat = useMemo(() => {
+    const map = makeLabelTexture(text, selected, landmark);
+    const m = new THREE.SpriteMaterial({
+      map,
+      transparent: true,
+      // alphaTest avoids transparent-sort flicker that hides labels at some camera angles
+      alphaTest: 0.15,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      sizeAttenuation: true,
+    });
+    return m;
+  }, [text, selected, landmark]);
+
+  useEffect(() => () => {
+    mat.map?.dispose();
+    mat.dispose();
+  }, [mat]);
+
+  const img = mat.map?.image as { width: number; height: number } | undefined;
+  const aspect = img ? img.width / img.height : 4;
+  return (
+    <sprite
+      position={[0, 3.5, 0]}
+      scale={[scale * aspect, scale, 1]}
+      material={mat}
+      renderOrder={1000}
+      frustumCulled={false}
+    />
+  );
 }
 
 function AccuracyDisk({ radiusKm }: { radiusKm: number }) {
@@ -66,6 +166,7 @@ function FrameCamera({ target, spanKm }: { target: [number, number]; spanKm: num
     target: THREE.Vector3;
     update: () => void;
   } | null;
+  const ready = useRef(false);
   useEffect(() => {
     const [x, y] = target;
     const h = spanKm * 1.35;
@@ -76,13 +177,22 @@ function FrameCamera({ target, spanKm }: { target: [number, number]; spanKm: num
     if (controls) {
       controls.target.set(x, 0, -y);
       controls.update();
+      ready.current = true;
     }
   }, [camera, controls, target, spanKm]);
+  // OrbitControls may mount one frame after makeDefault — nudge once it appears
+  useFrame(() => {
+    if (ready.current || !controls) return;
+    const [x, y] = target;
+    controls.target.set(x, 0, -y);
+    controls.update();
+    ready.current = true;
+  });
   return null;
 }
 
 function RiskScene({
-  layer, imageUrl, layersBaseUrl, sites, selectedSiteId, diskRadiusM, onSelectSite,
+  layer, imageUrl, layersBaseUrl, sites, landmarks, selectedSiteId, diskRadiusM, onSelectSite,
 }: PolarRiskMap3DProps) {
   const selected = sites?.find((s) => s.id === selectedSiteId) ?? sites?.[0];
   const focus = useMemo(
@@ -103,7 +213,6 @@ function RiskScene({
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.magFilter = THREE.LinearFilter;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
-    // UV window into the full polar texture, centred on the site
     const [fx, fy] = focus;
     const u0 = (fx * KM - halfKm * KM - lxmin) / (lxmax - lxmin);
     const u1 = (fx * KM + halfKm * KM - lxmin) / (lxmax - lxmin);
@@ -114,33 +223,65 @@ function RiskScene({
     return tex;
   }, [url, focus, halfKm, lxmin, lymin, lxmax, lymax]);
 
+  useEffect(() => () => {
+    texture?.dispose();
+  }, [texture]);
+
+  // Drop landmarks that sit on top of a catalog site (same place → “double” labels)
+  const visibleLandmarks = useMemo(() => {
+    const list = landmarks ?? [];
+    const sitePts = (sites ?? []).map((s) => latLonToStereoKm(s.latDeg, s.lonDeg));
+    return list.filter((lm) => {
+      const [x, y] = latLonToStereoKm(lm.latDeg, lm.lonDeg);
+      if (Math.hypot(x - focus[0], y - focus[1]) > halfKm * 1.05) return false;
+      return !sitePts.some(([sx, sy]) => Math.hypot(x - sx, y - sy) < 5);
+    });
+  }, [landmarks, sites, focus, halfKm]);
+
   return (
     <>
       <FrameCamera target={focus} spanKm={halfKm * 2} />
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[focus[0], 0, -focus[1]]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[focus[0], 0, -focus[1]]} renderOrder={0}>
         <circleGeometry args={[halfKm, 96]} />
         <meshBasicMaterial
           map={texture}
-          transparent
-          opacity={1}
           side={THREE.DoubleSide}
           toneMapped={false}
-          depthWrite={false}
+          depthWrite
+          depthTest
         />
       </mesh>
+
+      {visibleLandmarks.map((lm) => {
+        const [x, y] = latLonToStereoKm(lm.latDeg, lm.lonDeg);
+        return (
+          <group key={lm.id} position={[x, 0.35, -y]}>
+            <mesh rotation={[0, Math.PI / 4, 0]} renderOrder={2}>
+              <octahedronGeometry args={[0.55, 0]} />
+              <meshBasicMaterial color="#d2e6f5" depthTest depthWrite />
+            </mesh>
+            <LabelSprite text={lm.name} landmark scale={5.5} />
+          </group>
+        );
+      })}
+
       {sites?.map((s) => {
         const [x, y] = latLonToStereoKm(s.latDeg, s.lonDeg);
         if (Math.hypot(x - focus[0], y - focus[1]) > halfKm * 1.05) return null;
         const isSel = s.id === selectedSiteId;
         return (
-          <group key={s.id} position={[x, 0.15, -y]}>
-            <mesh onClick={(e) => { e.stopPropagation(); onSelectSite?.(s.id); }}>
-              <sphereGeometry args={[isSel ? 0.9 : 0.55, 16, 12]} />
-              <meshBasicMaterial color={isSel ? "#ffe6a0" : "#9ec9ff"} />
+          <group key={s.id} position={[x, 0.4, -y]}>
+            <mesh
+              renderOrder={3}
+              onClick={(e) => { e.stopPropagation(); onSelectSite?.(s.id); }}
+            >
+              <sphereGeometry args={[isSel ? 1.1 : 0.7, 16, 12]} />
+              <meshBasicMaterial color={isSel ? "#ffe6a0" : "#9ec9ff"} depthTest depthWrite />
             </mesh>
             {isSel && diskRadiusM && diskRadiusM > 0 && (
               <AccuracyDisk radiusKm={diskRadiusM / KM} />
             )}
+            <LabelSprite text={shortLabel(s.name)} selected={isSel} scale={6.5} />
           </group>
         );
       })}
@@ -150,11 +291,16 @@ function RiskScene({
 
 export function PolarRiskMap3D(props: PolarRiskMap3DProps) {
   return (
-    <Canvas camera={{ position: [0, 80, 80], near: 0.05, far: 5000, fov: 45 }}>
-      <color attach="background" args={["#05060a"]} />
-      <ambientLight intensity={0.65} />
-      <RiskScene {...props} />
-      <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI / 2.05} minDistance={5} maxDistance={400} />
-    </Canvas>
+    <div style={{ width: "100%", height: "100%" }}>
+      <Canvas
+        style={{ width: "100%", height: "100%" }}
+        camera={{ position: [0, 80, 80], near: 0.05, far: 5000, fov: 45 }}
+      >
+        <color attach="background" args={["#05060a"]} />
+        <ambientLight intensity={0.65} />
+        <RiskScene {...props} />
+        <OrbitControls makeDefault enableDamping maxPolarAngle={Math.PI / 2.05} minDistance={5} maxDistance={400} />
+      </Canvas>
+    </div>
   );
 }

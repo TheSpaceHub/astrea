@@ -37,6 +37,10 @@ import {
   moonVertex,
 } from "./moon-centric/shaders";
 import { moonTextureUrls } from "./moon-centric/system";
+import { createSunSprite, sunSpriteScaleForAngularSize } from "./sunAppearance";
+
+/** Draw the Sun closer than 1 AU so it stays in view; angular size uses the true distance. */
+const SUN_DRAW_DIST_SCENE = 3_200;
 
 export type SpaceCameraFocus = "earth" | "moon" | "arrival";
 export type SpaceLayerOverlay = "none" | "risk" | "illumination" | "earth_visibility" | "slope" | "elevation";
@@ -766,28 +770,6 @@ function createLunarLayerTexture(
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
-  return tex;
-}
-
-/** Soft radial glow texture for the Sun corona & beacons. */
-function createGlowTexture(): THREE.CanvasTexture | null {
-  if (typeof document === "undefined") return null;
-  const size = 256;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  const half = size / 2;
-  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
-  grad.addColorStop(0, "rgba(255, 252, 232, 1)");
-  grad.addColorStop(0.18, "rgba(255, 230, 160, 0.85)");
-  grad.addColorStop(0.45, "rgba(255, 180, 90, 0.25)");
-  grad.addColorStop(1, "rgba(255, 140, 40, 0)");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
@@ -1919,13 +1901,18 @@ export function SpaceScene({
     [sample],
   );
 
-  // Place visible Sun beacon along exact ECI sun direction at an unclipped celestial distance
+  // Visible Sun along ECI direction at a draw distance; scale matches true angular size.
+  const sunTrueDist = useMemo(() => Math.hypot(sunDirRaw[0], sunDirRaw[1], sunDirRaw[2]) || 149_597, [sunDirRaw]);
   const sunVisualPos: Vec3 = useMemo(() => {
     const v = new THREE.Vector3(...sunDirRaw);
-    if (v.lengthSq() < 1e-6) return [3200, 200, 0];
-    v.normalize().multiplyScalar(3200);
+    if (v.lengthSq() < 1e-6) return [SUN_DRAW_DIST_SCENE, 200, 0];
+    v.normalize().multiplyScalar(SUN_DRAW_DIST_SCENE);
     return [v.x, v.y, v.z];
   }, [sunDirRaw]);
+  const sunSpriteScale = useMemo(
+    () => sunSpriteScaleForAngularSize(sunTrueDist, SUN_DRAW_DIST_SCENE, SPACE_SCENE_KM_PER_UNIT),
+    [sunTrueDist],
+  );
 
   const isDynamicSolver = Boolean(trajectory && trajectory.solver !== "placeholder");
 
@@ -2220,8 +2207,8 @@ export function SpaceScene({
     return eciToScene(earthSiteEciKm(launchSite.latDeg, launchSite.lonDeg, earthEpochUtc));
   }, [trajectory, launchSite.latDeg, launchSite.lonDeg, earthEpochUtc]);
 
-  // Procedural pointer/corona textures + LOLA 4K slope grid for physical heatmap layers
-  const glowTex = useMemo(() => createGlowTexture(), []);
+  // Shared high-res Sun sprite + Moon pointer + LOLA slope grid for heatmap layers
+  const sunSprite = useMemo(() => createSunSprite(), []);
   const moonPointerTex = useMemo(() => createMoonPointerTexture(), []);
   const [slopeGrid, setSlopeGrid] = useState<Float32Array | null>(null);
   const layerTex = useMemo(
@@ -2261,11 +2248,16 @@ export function SpaceScene({
   }, []);
 
   useEffect(() => {
+    sunSprite.position.set(sunVisualPos[0], sunVisualPos[1], sunVisualPos[2]);
+    sunSprite.scale.setScalar(sunSpriteScale);
+  }, [sunSprite, sunVisualPos, sunSpriteScale]);
+
+  useEffect(() => {
     return () => {
-      glowTex?.dispose();
+      // Shared sun map is cached — only dispose the Moon pointer texture.
       moonPointerTex?.dispose();
     };
-  }, [glowTex, moonPointerTex]);
+  }, [moonPointerTex]);
 
   useEffect(() => {
     return () => {
@@ -2303,22 +2295,8 @@ export function SpaceScene({
       <hemisphereLight args={["#b6c8e0", "#080b12", 0.18]} />
       <directionalLight position={sunDirRaw} intensity={3.4} color="#fff8eb" />
 
-      {/* Visible Sun with glowing corona along exact ECI sun vector */}
-      <group position={sunVisualPos}>
-        <mesh>
-          <sphereGeometry args={[88, 32, 32]} />
-          <meshBasicMaterial color="#fffbe8" toneMapped={false} />
-        </mesh>
-        <mesh>
-          <sphereGeometry args={[145, 24, 24]} />
-          <meshBasicMaterial color="#ffd480" transparent opacity={0.22} depthWrite={false} toneMapped={false} />
-        </mesh>
-        {glowTex && (
-          <sprite scale={[780, 780, 1]}>
-            <spriteMaterial map={glowTex} transparent opacity={0.85} depthWrite={false} blending={THREE.AdditiveBlending} />
-          </sprite>
-        )}
-      </group>
+      {/* Shared procedural Sun (photosphere + glare), angular size = true solar disc */}
+      <primitive object={sunSprite} />
 
       {/* Moon Orbital Path around Earth */}
       {orbitPoints.length > 1 && (
