@@ -21,6 +21,10 @@ FIXTURES = [
     ("trajectory.response.json", models.TrajectoryResponse),
     ("launch-windows.request.json", models.LaunchWindowsRequest),
     ("launch-windows.response.json", models.LaunchWindowsResponse),
+    ("mission-site.request.json", models.MissionSiteRequest),
+    ("mission-site.response.json", models.MissionSiteResponse),
+    ("mission-map.request.json", models.MissionMapRequest),
+    ("mission-map.response.json", models.MissionMapResponse),
     ("layers.manifest.json", models.LayerManifest),
 ]
 

@@ -153,6 +153,117 @@ class LaunchWindowsResponse(Model):
     windows: list[LaunchWindow]
 
 
+# ---- /mission/site and /mission/map (services/api/app/core/mission_window.py, pipeline step 14)
+class MissionConstraints(Model):
+    minSunFraction: Optional[float] = Field(None, ge=0, le=1)
+    maxDarkHours: Optional[float] = Field(None, ge=0)
+    minEarthFraction: Optional[float] = Field(None, ge=0, le=1)
+    maxBlackoutHours: Optional[float] = Field(None, ge=0)
+    maxSlopeDeg: Optional[float] = Field(None, gt=0, le=90)  # maps only: skip cells with no flatter 60 m pixel
+
+
+class MissionSiteRequest(Model):
+    site: LatLon
+    startUtc: str
+    days: float = Field(gt=0, le=400)
+    constraints: Optional[MissionConstraints] = None
+
+
+class RiseSet(Model):
+    utc: str
+    kind: Literal["rise", "set"]
+
+
+class BodyWindow(Model):
+    visibleFraction: float     # centre of the disc above the skyline (= at least half the disc)
+    longestHiddenHours: float  # longest darkness (Sun) / comms blackout (Earth)
+    hiddenPeriods: int
+    events: list[RiseSet]
+
+
+class SkylineInfo(Model):
+    source: Literal["stored", "live"]
+    maxDeg: float
+    minDeg: float
+
+
+class LandableAt(Model):
+    maxSlopeDeg: float
+    landablePct: float  # share of the cell's 59/60 m pixels at or below maxSlopeDeg
+
+
+class MissionSiteResponse(Model):
+    site: LatLon  # centre of the 1 km grid cell used
+    heightM: float
+    startUtc: str
+    endUtc: str
+    skyline: SkylineInfo
+    sun: BodyWindow
+    earth: BodyWindow
+    landable: Optional[list[LandableAt]] = None
+    meetsConstraints: Optional[bool] = None  # null when no constraints were given
+
+
+class MapRegion(Model):
+    latMinDeg: float = Field(ge=-90, le=90)
+    latMaxDeg: float = Field(ge=-90, le=90)
+    lonMinDeg: float = Field(ge=-180, le=180)
+    lonMaxDeg: float = Field(ge=-180, le=180)
+
+
+MapLayer = Literal["pass", "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours"]
+
+
+class MissionMapRequest(Model):
+    startUtc: str
+    days: float = Field(gt=0, le=400)
+    constraints: Optional[MissionConstraints] = None
+    region: Optional[MapRegion] = None  # default: the whole Moon
+    layer: MapLayer = "pass"
+    top: int = Field(20, ge=0, le=200)
+    spacingKm: float = Field(10, gt=0)
+    maxImageWidth: int = Field(2048, ge=64, le=11520)
+
+
+class MapLegend(Model):
+    description: str
+    min: Optional[float] = None
+    max: Optional[float] = None
+    note: Optional[str] = None
+    colors: Optional[dict[str, str]] = None
+
+
+class MapCells(Model):
+    total: int
+    passing: int
+    excludedBySlope: int
+    decidedWithoutSkylines: int
+    fullySolved: int
+
+
+class TopSite(Model):
+    site: LatLon
+    sunLitFraction: float
+    sunLongestDarkHours: float
+    earthVisibleFraction: float
+    earthLongestBlackoutHours: float
+
+
+class MissionMapResponse(Model):
+    startUtc: str
+    endUtc: str
+    layer: MapLayer
+    region: MapRegion  # exact bounds of the image (equirectangular, north up)
+    imageUrl: str      # relative to the API base URL
+    imageWidth: int
+    imageHeight: int
+    legend: MapLegend
+    cells: MapCells
+    backend: str
+    seconds: float
+    topSites: list[TopSite]
+
+
 # ---- static layer manifest (written by pipeline/)
 class Layer(Model):
     id: Literal["risk", "illumination", "earth_visibility", "slope", "elevation"]

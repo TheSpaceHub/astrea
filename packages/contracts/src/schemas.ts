@@ -134,6 +134,89 @@ export const LaunchWindowsResponse = z.object({
   windows: z.array(LaunchWindow),
 });
 
+/* ---------- POST /mission/site and /mission/map : power (Sun) and comms (Earth) during a window ---------- */
+export const MissionConstraints = z.object({
+  minSunFraction: z.number().min(0).max(1).nullish(),
+  maxDarkHours: z.number().min(0).nullish(),
+  minEarthFraction: z.number().min(0).max(1).nullish(),
+  maxBlackoutHours: z.number().min(0).nullish(),
+  maxSlopeDeg: z.number().gt(0).max(90).nullish(), // maps only: skip cells with no flatter 60 m pixel
+});
+export const MissionSiteRequest = z.object({
+  site: LatLon,
+  startUtc: Utc,
+  days: z.number().gt(0).max(400),
+  constraints: MissionConstraints.nullish(),
+});
+export const RiseSet = z.object({ utc: Utc, kind: z.enum(["rise", "set"]) });
+export const BodyWindow = z.object({
+  visibleFraction: z.number(), // centre of the disc above the skyline (= at least half the disc)
+  longestHiddenHours: z.number(), // longest darkness (Sun) / comms blackout (Earth)
+  hiddenPeriods: z.number().int(),
+  events: z.array(RiseSet),
+});
+export const MissionSiteResponse = z.object({
+  site: LatLon, // centre of the 1 km grid cell used
+  heightM: z.number(),
+  startUtc: Utc,
+  endUtc: Utc,
+  skyline: z.object({ source: z.enum(["stored", "live"]), maxDeg: z.number(), minDeg: z.number() }),
+  sun: BodyWindow,
+  earth: BodyWindow,
+  landable: z.array(z.object({ maxSlopeDeg: z.number(), landablePct: z.number() })).nullish(),
+  meetsConstraints: z.boolean().nullish(), // null when no constraints were given
+});
+export const MapRegion = z.object({
+  latMinDeg: z.number().min(-90).max(90),
+  latMaxDeg: z.number().min(-90).max(90),
+  lonMinDeg: z.number().min(-180).max(180),
+  lonMaxDeg: z.number().min(-180).max(180),
+});
+export const MapLayer = z.enum(["pass", "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours"]);
+export const MissionMapRequest = z.object({
+  startUtc: Utc,
+  days: z.number().gt(0).max(400),
+  constraints: MissionConstraints.nullish(),
+  region: MapRegion.nullish(), // default: the whole Moon
+  layer: MapLayer.default("pass"),
+  top: z.number().int().min(0).max(200).default(20),
+  spacingKm: z.number().gt(0).default(10),
+  maxImageWidth: z.number().int().min(64).max(11520).default(2048),
+});
+export const TopSite = z.object({
+  site: LatLon,
+  sunLitFraction: z.number(),
+  sunLongestDarkHours: z.number(),
+  earthVisibleFraction: z.number(),
+  earthLongestBlackoutHours: z.number(),
+});
+export const MissionMapResponse = z.object({
+  startUtc: Utc,
+  endUtc: Utc,
+  layer: MapLayer,
+  region: MapRegion, // exact bounds of the image (equirectangular, north up)
+  imageUrl: z.string(), // relative to the API base URL
+  imageWidth: z.number().int(),
+  imageHeight: z.number().int(),
+  legend: z.object({
+    description: z.string(),
+    min: z.number().nullish(),
+    max: z.number().nullish(),
+    note: z.string().nullish(),
+    colors: z.record(z.string(), z.string()).nullish(),
+  }),
+  cells: z.object({
+    total: z.number().int(),
+    passing: z.number().int(),
+    excludedBySlope: z.number().int(),
+    decidedWithoutSkylines: z.number().int(),
+    fullySolved: z.number().int(),
+  }),
+  backend: z.string(),
+  seconds: z.number(),
+  topSites: z.array(TopSite),
+});
+
 /* ---------- static map layers (written by pipeline/, read by the web app) ---------- */
 export const LayerId = z.enum(["risk", "illumination", "earth_visibility", "slope", "elevation"]);
 export const Layer = z.object({
@@ -165,5 +248,12 @@ export type TrajectoryResponse = z.infer<typeof TrajectoryResponse>;
 export type LaunchWindowsRequest = z.infer<typeof LaunchWindowsRequest>;
 export type LaunchWindow = z.infer<typeof LaunchWindow>;
 export type LaunchWindowsResponse = z.infer<typeof LaunchWindowsResponse>;
+export type MissionConstraints = z.infer<typeof MissionConstraints>;
+export type MissionSiteRequest = z.input<typeof MissionSiteRequest>;
+export type MissionSiteResponse = z.infer<typeof MissionSiteResponse>;
+export type MissionMapRequest = z.input<typeof MissionMapRequest>;
+export type MissionMapResponse = z.infer<typeof MissionMapResponse>;
+export type MapLayer = z.infer<typeof MapLayer>;
+export type TopSite = z.infer<typeof TopSite>;
 export type Layer = z.infer<typeof Layer>;
 export type LayerManifest = z.infer<typeof LayerManifest>;

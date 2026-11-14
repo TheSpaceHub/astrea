@@ -43,3 +43,16 @@ lw_res = client.post("/launch-windows", json=lw_req)
 lw_res.raise_for_status()
 (FIX / "launch-windows.response.json").write_text(json.dumps(lw_res.json(), indent=1) + "\n")
 print("wrote launch-windows", len(lw_res.json()["windows"]), "windows")
+
+# Mission window (pipeline step 14). Needs the pipeline packages (numba, rasterio, pillow) and data:
+# the site fixture computes its skyline on the spot; the map fixture needs prepared skylines for
+# its region (MISSION_SKYLINES_DIR, e.g. pipeline/out/horizons_prepared). Skipped when unavailable.
+for name in ("mission-site", "mission-map"):
+    req = json.loads((FIX / f"{name}.request.json").read_text())
+    res = client.post(f"/{name.replace('-', '/')}", json=req)
+    if res.status_code == 503:
+        print(f"skipped {name}: {res.json()['detail']}")
+        continue
+    res.raise_for_status()
+    (FIX / f"{name}.response.json").write_text(json.dumps(res.json(), indent=1) + "\n")
+    print("wrote", name)

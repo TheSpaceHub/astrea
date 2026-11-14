@@ -1,0 +1,6 @@
+{
+ "site": {"latDeg": -89.45, "lonDeg": -137.0},
+ "startUtc": "2027-03-05T00:00:00Z",
+ "days": 14,
+ "constraints": {"minSunFraction": 0.7, "maxDarkHours": 72, "minEarthFraction": 0.4}
+}
