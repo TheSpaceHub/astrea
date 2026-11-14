@@ -107,6 +107,15 @@ def post_mission_map(req: MissionMapRequest) -> MissionMapResponse:
     return MissionMapResponse(**mission_window.map_query(req))
 
 
+@app.get("/mission/data/{data_id}.tif")
+def get_mission_map_data(data_id: str) -> Response:
+    data = mission_window.data_file(data_id)
+    if data is None:
+        raise HTTPException(404, "data file expired or unknown (kept for the last 32 maps)")
+    return Response(content=data, media_type="image/tiff",
+                    headers={"Content-Disposition": f'attachment; filename="mission-map-{data_id[:8]}.tif"'})
+
+
 @app.get("/mission/map/{image_id}.png")
 def get_mission_map_image(image_id: str) -> Response:
     data = mission_window.image(image_id)
