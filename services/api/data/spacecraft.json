@@ -1,0 +1,21 @@
+[
+ {
+  "id": "placeholder-lander",
+  "name": "Placeholder lander (replace me)",
+  "dryMassKg": 2000,
+  "propellantMassKg": 6000,
+  "ispS": 320,
+  "maxThrustN": 45000,
+  "notes": "Invented round numbers so the UI has something to show. Not a real vehicle.",
+  "verified": false
+ },
+ {
+  "id": "placeholder-small-lander",
+  "name": "Placeholder small lander (replace me)",
+  "dryMassKg": 700,
+  "propellantMassKg": 1200,
+  "ispS": 310,
+  "notes": "Invented round numbers. Not a real vehicle.",
+  "verified": false
+ }
+]

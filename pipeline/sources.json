@@ -6,78 +6,601 @@
   "pgda_polar_illumination": "https://pgda.gsfc.nasa.gov/products/69",
   "svs_cgi_moon_kit": "https://svs.gsfc.nasa.gov/4720",
   "moon_trek_wmts": "https://trek.nasa.gov/tiles/apidoc/trekAPI.html?body=moon",
-  "lroc_wac_cshade": "https://data.lroc.im-ldi.com/lroc/view_rdr/WAC_CSHADE",
   "downloads": [
     {
-      "id": "wac_cshade_e300n0450",
-      "group": "wac_cshade",
-      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300N0450_100M.TIF",
-      "dest": "wac_cshade/WAC_CSHADE_E300N0450_100M.TIF",
-      "covers": "0-60N, 0-90E"
+      "id": "sldem2015_512_60s_30s_000_045_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_000_045_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_000_045_FLOAT.IMG",
+      "covers": "30-60S, 0-45E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
     },
     {
-      "id": "wac_cshade_e300n1350",
-      "group": "wac_cshade",
-      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300N1350_100M.TIF",
-      "dest": "wac_cshade/WAC_CSHADE_E300N1350_100M.TIF",
-      "covers": "0-60N, 90-180E"
+      "id": "sldem2015_512_60s_30s_000_045_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_000_045_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_000_045_FLOAT.LBL",
+      "covers": "30-60S, 0-45E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
     },
     {
-      "id": "wac_cshade_e300n2250",
-      "group": "wac_cshade",
-      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300N2250_100M.TIF",
-      "dest": "wac_cshade/WAC_CSHADE_E300N2250_100M.TIF",
-      "covers": "0-60N, 180-270E"
+      "id": "sldem2015_512_60s_30s_045_090_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_045_090_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_045_090_FLOAT.IMG",
+      "covers": "30-60S, 45-90E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
     },
     {
-      "id": "wac_cshade_e300n3150",
-      "group": "wac_cshade",
-      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300N3150_100M.TIF",
-      "dest": "wac_cshade/WAC_CSHADE_E300N3150_100M.TIF",
-      "covers": "0-60N, 270-360E"
+      "id": "sldem2015_512_60s_30s_045_090_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_045_090_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_045_090_FLOAT.LBL",
+      "covers": "30-60S, 45-90E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
     },
     {
-      "id": "wac_cshade_e300s0450",
-      "group": "wac_cshade",
-      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300S0450_100M.TIF",
-      "dest": "wac_cshade/WAC_CSHADE_E300S0450_100M.TIF",
-      "covers": "0-60S, 0-90E"
+      "id": "sldem2015_512_60s_30s_090_135_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_090_135_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_090_135_FLOAT.IMG",
+      "covers": "30-60S, 90-135E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
     },
     {
-      "id": "wac_cshade_e300s1350",
-      "group": "wac_cshade",
-      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300S1350_100M.TIF",
-      "dest": "wac_cshade/WAC_CSHADE_E300S1350_100M.TIF",
-      "covers": "0-60S, 90-180E"
+      "id": "sldem2015_512_60s_30s_090_135_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_090_135_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_090_135_FLOAT.LBL",
+      "covers": "30-60S, 90-135E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
     },
     {
-      "id": "wac_cshade_e300s2250",
-      "group": "wac_cshade",
-      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300S2250_100M.TIF",
-      "dest": "wac_cshade/WAC_CSHADE_E300S2250_100M.TIF",
-      "covers": "0-60S, 180-270E"
+      "id": "sldem2015_512_60s_30s_135_180_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_135_180_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_135_180_FLOAT.IMG",
+      "covers": "30-60S, 135-180E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
     },
     {
-      "id": "wac_cshade_e300s3150",
-      "group": "wac_cshade",
-      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_E300S3150_100M.TIF",
-      "dest": "wac_cshade/WAC_CSHADE_E300S3150_100M.TIF",
-      "covers": "0-60S, 270-360E"
+      "id": "sldem2015_512_60s_30s_135_180_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_135_180_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_135_180_FLOAT.LBL",
+      "covers": "30-60S, 135-180E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
     },
     {
-      "id": "wac_cshade_p900n0000",
-      "group": "wac_cshade",
-      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_P900N0000_100M.TIF",
-      "dest": "wac_cshade/WAC_CSHADE_P900N0000_100M.TIF",
-      "covers": "60-90N, polar stereographic"
+      "id": "sldem2015_512_60s_30s_180_225_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_180_225_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_180_225_FLOAT.IMG",
+      "covers": "30-60S, 180-225E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
     },
     {
-      "id": "wac_cshade_p900s0000",
-      "group": "wac_cshade",
-      "url": "https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/WAC_CSHADE/WAC_CSHADE_P900S0000_100M.TIF",
-      "dest": "wac_cshade/WAC_CSHADE_P900S0000_100M.TIF",
-      "covers": "60-90S, polar stereographic"
+      "id": "sldem2015_512_60s_30s_180_225_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_180_225_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_180_225_FLOAT.LBL",
+      "covers": "30-60S, 180-225E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_60s_30s_225_270_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_225_270_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_225_270_FLOAT.IMG",
+      "covers": "30-60S, 225-270E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_60s_30s_225_270_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_225_270_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_225_270_FLOAT.LBL",
+      "covers": "30-60S, 225-270E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_60s_30s_270_315_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_270_315_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_270_315_FLOAT.IMG",
+      "covers": "30-60S, 270-315E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_60s_30s_270_315_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_270_315_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_270_315_FLOAT.LBL",
+      "covers": "30-60S, 270-315E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_60s_30s_315_360_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_315_360_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_315_360_FLOAT.IMG",
+      "covers": "30-60S, 315-360E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_60s_30s_315_360_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_60S_30S_315_360_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_60S_30S_315_360_FLOAT.LBL",
+      "covers": "30-60S, 315-360E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_000_045_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_000_045_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_000_045_FLOAT.IMG",
+      "covers": "0-30S, 0-45E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_000_045_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_000_045_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_000_045_FLOAT.LBL",
+      "covers": "0-30S, 0-45E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_045_090_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_045_090_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_045_090_FLOAT.IMG",
+      "covers": "0-30S, 45-90E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_045_090_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_045_090_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_045_090_FLOAT.LBL",
+      "covers": "0-30S, 45-90E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_090_135_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_090_135_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_090_135_FLOAT.IMG",
+      "covers": "0-30S, 90-135E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_090_135_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_090_135_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_090_135_FLOAT.LBL",
+      "covers": "0-30S, 90-135E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_135_180_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_135_180_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_135_180_FLOAT.IMG",
+      "covers": "0-30S, 135-180E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_135_180_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_135_180_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_135_180_FLOAT.LBL",
+      "covers": "0-30S, 135-180E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_180_225_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_180_225_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_180_225_FLOAT.IMG",
+      "covers": "0-30S, 180-225E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_180_225_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_180_225_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_180_225_FLOAT.LBL",
+      "covers": "0-30S, 180-225E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_225_270_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_225_270_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_225_270_FLOAT.IMG",
+      "covers": "0-30S, 225-270E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_225_270_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_225_270_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_225_270_FLOAT.LBL",
+      "covers": "0-30S, 225-270E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_270_315_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_270_315_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_270_315_FLOAT.IMG",
+      "covers": "0-30S, 270-315E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_270_315_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_270_315_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_270_315_FLOAT.LBL",
+      "covers": "0-30S, 270-315E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_315_360_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_315_360_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_315_360_FLOAT.IMG",
+      "covers": "0-30S, 315-360E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30s_00s_315_360_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30S_00S_315_360_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30S_00S_315_360_FLOAT.LBL",
+      "covers": "0-30S, 315-360E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_000_045_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_000_045_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_000_045_FLOAT.IMG",
+      "covers": "0-30N, 0-45E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_000_045_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_000_045_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_000_045_FLOAT.LBL",
+      "covers": "0-30N, 0-45E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_045_090_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_045_090_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_045_090_FLOAT.IMG",
+      "covers": "0-30N, 45-90E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_045_090_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_045_090_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_045_090_FLOAT.LBL",
+      "covers": "0-30N, 45-90E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_090_135_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_090_135_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_090_135_FLOAT.IMG",
+      "covers": "0-30N, 90-135E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_090_135_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_090_135_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_090_135_FLOAT.LBL",
+      "covers": "0-30N, 90-135E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_135_180_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_135_180_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_135_180_FLOAT.IMG",
+      "covers": "0-30N, 135-180E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_135_180_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_135_180_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_135_180_FLOAT.LBL",
+      "covers": "0-30N, 135-180E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_180_225_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_180_225_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_180_225_FLOAT.IMG",
+      "covers": "0-30N, 180-225E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_180_225_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_180_225_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_180_225_FLOAT.LBL",
+      "covers": "0-30N, 180-225E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_225_270_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_225_270_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_225_270_FLOAT.IMG",
+      "covers": "0-30N, 225-270E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_225_270_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_225_270_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_225_270_FLOAT.LBL",
+      "covers": "0-30N, 225-270E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_270_315_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_270_315_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_270_315_FLOAT.IMG",
+      "covers": "0-30N, 270-315E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_270_315_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_270_315_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_270_315_FLOAT.LBL",
+      "covers": "0-30N, 270-315E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_315_360_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_315_360_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_315_360_FLOAT.IMG",
+      "covers": "0-30N, 315-360E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_00n_30n_315_360_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_00N_30N_315_360_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_00N_30N_315_360_FLOAT.LBL",
+      "covers": "0-30N, 315-360E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_000_045_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_000_045_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_000_045_FLOAT.IMG",
+      "covers": "30-60N, 0-45E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_000_045_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_000_045_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_000_045_FLOAT.LBL",
+      "covers": "30-60N, 0-45E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_045_090_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_045_090_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_045_090_FLOAT.IMG",
+      "covers": "30-60N, 45-90E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_045_090_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_045_090_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_045_090_FLOAT.LBL",
+      "covers": "30-60N, 45-90E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_090_135_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_090_135_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_090_135_FLOAT.IMG",
+      "covers": "30-60N, 90-135E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_090_135_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_090_135_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_090_135_FLOAT.LBL",
+      "covers": "30-60N, 90-135E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_135_180_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_135_180_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_135_180_FLOAT.IMG",
+      "covers": "30-60N, 135-180E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_135_180_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_135_180_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_135_180_FLOAT.LBL",
+      "covers": "30-60N, 135-180E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_180_225_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_180_225_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_180_225_FLOAT.IMG",
+      "covers": "30-60N, 180-225E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_180_225_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_180_225_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_180_225_FLOAT.LBL",
+      "covers": "30-60N, 180-225E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_225_270_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_225_270_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_225_270_FLOAT.IMG",
+      "covers": "30-60N, 225-270E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_225_270_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_225_270_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_225_270_FLOAT.LBL",
+      "covers": "30-60N, 225-270E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_270_315_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_270_315_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_270_315_FLOAT.IMG",
+      "covers": "30-60N, 270-315E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_270_315_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_270_315_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_270_315_FLOAT.LBL",
+      "covers": "30-60N, 270-315E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_315_360_float",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_315_360_FLOAT.IMG",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_315_360_FLOAT.IMG",
+      "covers": "30-60N, 315-360E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "sldem2015_512_30n_60n_315_360_float_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/SLDEM2015/TILES/FLOAT_IMG/SLDEM2015_512_30N_60N_315_360_FLOAT.LBL",
+      "dest": "dem/sldem2015/SLDEM2015_512_30N_60N_315_360_FLOAT.LBL",
+      "covers": "30-60N, 315-360E, 512 px/deg (~59 m)",
+      "units": "km above 1737.4 km sphere, float32"
+    },
+    {
+      "id": "ldem_60n_60m",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/LOLA_GDR/POLAR/IMG/LDEM_60N_60M.IMG",
+      "dest": "dem/lola_polar/LDEM_60N_60M.IMG",
+      "covers": "60-90N, polar stereographic, 60 m",
+      "units": "int16 DN; height m = DN * 0.5 above 1737.4 km sphere"
+    },
+    {
+      "id": "ldem_60n_60m_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/LOLA_GDR/POLAR/IMG/LDEM_60N_60M.LBL",
+      "dest": "dem/lola_polar/LDEM_60N_60M.LBL",
+      "covers": "60-90N, polar stereographic, 60 m",
+      "units": "int16 DN; height m = DN * 0.5 above 1737.4 km sphere"
+    },
+    {
+      "id": "ldem_60s_60m",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/LOLA_GDR/POLAR/IMG/LDEM_60S_60M.IMG",
+      "dest": "dem/lola_polar/LDEM_60S_60M.IMG",
+      "covers": "60-90S, polar stereographic, 60 m",
+      "units": "int16 DN; height m = DN * 0.5 above 1737.4 km sphere"
+    },
+    {
+      "id": "ldem_60s_60m_lbl",
+      "group": "dem_global",
+      "url": "https://imbrium.mit.edu/DATA/LOLA_GDR/POLAR/IMG/LDEM_60S_60M.LBL",
+      "dest": "dem/lola_polar/LDEM_60S_60M.LBL",
+      "covers": "60-90S, polar stereographic, 60 m",
+      "units": "int16 DN; height m = DN * 0.5 above 1737.4 km sphere"
+    },
+    {
+      "id": "ldem_80s_20m",
+      "group": "dem_south_pole",
+      "url": "https://imbrium.mit.edu/DATA/LOLA_GDR/POLAR/IMG/LDEM_80S_20M.IMG",
+      "dest": "dem/lola_polar/LDEM_80S_20M.IMG",
+      "covers": "80-90S, polar stereographic, 20 m",
+      "units": "int16 DN; height m = DN * 0.5 above 1737.4 km sphere"
+    },
+    {
+      "id": "ldem_80s_20m_lbl",
+      "group": "dem_south_pole",
+      "url": "https://imbrium.mit.edu/DATA/LOLA_GDR/POLAR/IMG/LDEM_80S_20M.LBL",
+      "dest": "dem/lola_polar/LDEM_80S_20M.LBL",
+      "covers": "80-90S, polar stereographic, 20 m",
+      "units": "int16 DN; height m = DN * 0.5 above 1737.4 km sphere"
+    },
+    {
+      "id": "ldem_85s_10m",
+      "group": "dem_south_pole",
+      "url": "https://imbrium.mit.edu/DATA/LOLA_GDR/POLAR/IMG/LDEM_85S_10M.IMG",
+      "dest": "dem/lola_polar/LDEM_85S_10M.IMG",
+      "covers": "85-90S, polar stereographic, 10 m",
+      "units": "int16 DN; height m = DN * 0.5 above 1737.4 km sphere"
+    },
+    {
+      "id": "ldem_85s_10m_lbl",
+      "group": "dem_south_pole",
+      "url": "https://imbrium.mit.edu/DATA/LOLA_GDR/POLAR/IMG/LDEM_85S_10M.LBL",
+      "dest": "dem/lola_polar/LDEM_85S_10M.LBL",
+      "covers": "85-90S, polar stereographic, 10 m",
+      "units": "int16 DN; height m = DN * 0.5 above 1737.4 km sphere"
+    },
+    {
+      "id": "ldem_875s_5m",
+      "group": "dem_south_pole",
+      "url": "https://imbrium.mit.edu/DATA/LOLA_GDR/POLAR/IMG/LDEM_875S_5M.IMG",
+      "dest": "dem/lola_polar/LDEM_875S_5M.IMG",
+      "covers": "87.5-90S, polar stereographic, 5 m",
+      "units": "int16 DN; height m = DN * 0.5 above 1737.4 km sphere"
+    },
+    {
+      "id": "ldem_875s_5m_lbl",
+      "group": "dem_south_pole",
+      "url": "https://imbrium.mit.edu/DATA/LOLA_GDR/POLAR/IMG/LDEM_875S_5M.LBL",
+      "dest": "dem/lola_polar/LDEM_875S_5M.LBL",
+      "covers": "87.5-90S, polar stereographic, 5 m",
+      "units": "int16 DN; height m = DN * 0.5 above 1737.4 km sphere"
     }
   ],
-  "_downloads_note": "Direct files fetched by steps/01_download.py into raw/<dest>. wac_cshade = LROC WAC colour shaded relief (topographic map), 100 m/px, whole Moon in 10 GeoTIFF tiles, about 14 GB."
+  "_downloads_note": "Direct files fetched by steps/01_download.py into raw/<dest>. Each DEM is a PDS .IMG plus its .LBL label (GDAL needs both; open the .LBL). dem_global = SLDEM2015 (LOLA + Kaguya TC) 60S-60N at 512 px/deg plus LOLA polar 60 m caps, about 49 GB. dem_south_pole = nested LOLA south pole DEMs at 20, 10 and 5 m, about 5.5 GB. Units differ between datasets: see each entry's 'units'.",
+  "sldem2015": "https://pgda.gsfc.nasa.gov/products/54",
+  "lola_gdr": "https://imbrium.mit.edu/LOLA_GDR.html"
 }

@@ -13,6 +13,25 @@ pipeline/raw/
 pipeline/out/
 services/api/kernels/*.bsp
 services/api/kernels/*.bpc
+services/api/kernels/*.tpc
+services/api/kernels/*.tf
+services/api/kernels/*.part
+# Skyfield timescale side-files
+services/api/kernels/delaunay*
+services/api/kernels/*.ut1
+services/api/kernels/Leap_Second.dat
+validation/reference/*_raw.txt
 
 # local HTTPS dev certificate (apps/web/scripts/dev-cert.sh)
 apps/web/certificates/
+
+# macOS Finder metadata
+.DS_Store
+
+# NASA SVS Moon Kit originals (hundreds of MB; GitHub rejects >100 MB). Web versions live in apps/web/public/moon
+data/visualizacion de la luna/
+# 8k relief map is ~40 MB and the site only loads the 4k one
+apps/web/public/moon/moon_slope_8k.png
+
+# Local AI-assistant output, not part of the app
+Claude outputs/
