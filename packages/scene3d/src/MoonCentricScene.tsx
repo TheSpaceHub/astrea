@@ -7,13 +7,14 @@
  */
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
-import { useEffect, useMemo, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { computeSystemState, type Frame, type LatLon } from "./moon-centric/model";
 import {
   MOON_R, createCameraRig, createMoonCentricSystem, defaultOptions, moonTextureUrls, type CameraPreset,
 } from "./moon-centric/system";
+import { GalaxySkybox } from "./GalaxySkybox";
 
 export interface MoonCentricSceneProps {
   /** Days since J2000 (2000-01-01T12:00Z). Use `daysSinceJ2000(date)`. */
@@ -139,7 +140,10 @@ export function MoonCentricScene(props: MoonCentricSceneProps) {
         (camera as THREE.PerspectiveCamera).position.setLength(MOON_R * 3);
       }}
     >
-      <color attach="background" args={["#000000"]} />
+      <color attach="background" args={["#020306"]} />
+      <Suspense fallback={null}>
+        <GalaxySkybox radius={300_000} />
+      </Suspense>
       <SystemContent {...props} />
     </Canvas>
   );

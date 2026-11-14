@@ -9,7 +9,7 @@
  */
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as THREE from "three";
 import {
   EARTH_RADIUS_KM,
@@ -2415,7 +2415,9 @@ export function SpaceScene({
       }}
     >
       <color attach="background" args={["#020306"]} />
-      <GalaxySkybox radius={550_000} />
+      <Suspense fallback={null}>
+        <GalaxySkybox radius={550_000} />
+      </Suspense>
       <ambientLight intensity={0.18} />
       <hemisphereLight args={["#b6c8e0", "#080b12", 0.18]} />
       <directionalLight position={sunDirRaw} intensity={3.4} color="#fff8eb" />

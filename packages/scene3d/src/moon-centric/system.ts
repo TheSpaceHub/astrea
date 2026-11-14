@@ -13,7 +13,6 @@ import {
 import {
   atmosphereFragment, earthFragment, earthVertex, moonFragment, moonVertex, starsFragment, starsVertex,
 } from "./shaders";
-import { createGaiaStarMaterial, ensureGaiaStars } from "../GalaxySkybox";
 
 export const MOON_R = MOON_RADIUS_KM / KM_PER_UNIT;
 export const EARTH_R = EARTH_RADIUS_KM / KM_PER_UNIT;
@@ -209,18 +208,8 @@ export function createMoonCentricSystem() {
   sun.raycast = () => {};
   root.add(sun);
 
-  // ---- Sky (Gaia DR3 + Hipparcos real stars when loaded, procedural fallback until ready) ----
+  // ---- Sky ----
   const stars = makeStars();
-  ensureGaiaStars((gaiaGeom) => {
-    const oldGeo = stars.geometry;
-    const oldMat = stars.material;
-    stars.geometry = gaiaGeom;
-    stars.material = createGaiaStarMaterial(typeof window !== "undefined" ? window.devicePixelRatio : 1);
-    stars.scale.setScalar(SKY_RADIUS);
-    oldGeo.dispose();
-    if (Array.isArray(oldMat)) oldMat.forEach((m) => m.dispose());
-    else oldMat.dispose();
-  });
   root.add(stars);
 
   // ---- Earth's path around the Moon ----
