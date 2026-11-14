@@ -1,0 +1,11 @@
+.venv
+**/__pycache__
+.pytest_cache
+tests
+kernels/*.bsp
+kernels/*.bpc
+kernels/*.tf
+kernels/*.tpc
+kernels/*.part
+Dockerfile
+.dockerignore
