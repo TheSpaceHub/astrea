@@ -1,81 +1,93 @@
 [
- {
-  "id": "starship-hls",
-  "name": "SpaceX Starship HLS (Artemis III)",
-  "dryMassKg": 85000,
-  "propellantMassKg": 1200000,
-  "ispS": 380,
-  "maxThrustN": 6900000,
-  "notes": "PLACEHOLDER preset figures for heavy crewed lunar landing system (Raptor Methalox).",
-  "verified": false
- },
- {
-  "id": "apollo-lm-eagle",
-  "name": "Apollo Lunar Module 'Eagle' (NASA)",
-  "dryMassKg": 4280,
-  "propellantMassKg": 10860,
-  "ispS": 311,
-  "maxThrustN": 45040,
-  "notes": "PLACEHOLDER preset figures inspired by the Apollo 11 Lunar Module (hypergolic descent/ascent).",
-  "verified": false
- },
- {
-  "id": "blue-moon-mk2",
-  "name": "Blue Origin Blue Moon MK2",
-  "dryMassKg": 16000,
-  "propellantMassKg": 29000,
-  "ispS": 450,
-  "maxThrustN": 133000,
-  "notes": "PLACEHOLDER preset figures for Artemis V sustainer lander (BE-7 LOX/LH2).",
-  "verified": false
- },
- {
-  "id": "nova-c-odysseus",
-  "name": "Intuitive Machines Nova-C 'Odysseus'",
-  "dryMassKg": 675,
-  "propellantMassKg": 1230,
-  "ispS": 316,
-  "maxThrustN": 3100,
-  "notes": "PLACEHOLDER preset figures for CLPS commercial robotic lander (VR900 Methalox).",
-  "verified": false
- },
- {
-  "id": "chandrayaan-vikram",
-  "name": "ISRO Vikram Lander (Chandrayaan-3)",
-  "dryMassKg": 626,
-  "propellantMassKg": 1126,
-  "ispS": 305,
-  "maxThrustN": 3200,
-  "notes": "PLACEHOLDER preset figures for south polar robotic lander.",
-  "verified": false
- },
- {
-  "id": "lanyue-lander",
-  "name": "CNSA Lanyue Crewed Lander",
-  "dryMassKg": 7000,
-  "propellantMassKg": 19000,
-  "ispS": 325,
-  "maxThrustN": 30000,
-  "notes": "PLACEHOLDER preset figures for crewed lunar surface lander.",
-  "verified": false
- },
- {
-  "id": "placeholder-lander",
-  "name": "Placeholder lander (replace me)",
-  "dryMassKg": 2000,
-  "propellantMassKg": 6000,
-  "ispS": 320,
-  "maxThrustN": 45000,
-  "notes": "Invented round numbers so the UI has something to show. Not a real vehicle.",
-  "verified": false
- },
- {
-  "id": "placeholder-small-lander",
-  "name": "Placeholder small lander (replace me)",
-  "dryMassKg": 700,
-  "propellantMassKg": 1200,
-  "ispS": 310,
-  "notes": "Invented round numbers. Not a real vehicle.",
-  "verified": false
- }
+  {
+    "id": "starship-hls",
+    "name": "SpaceX Starship HLS (Artemis III)",
+    "dryMassKg": 85000,
+    "propellantMassKg": 1200000,
+    "ispS": 380,
+    "maxThrustN": 6900000,
+    "notes": "PLACEHOLDER preset figures for heavy crewed lunar landing system (Raptor Methalox).",
+    "verified": false
+  },
+  {
+    "id": "apollo-lm-eagle",
+    "name": "Apollo Lunar Module 'Eagle' (NASA)",
+    "dryMassKg": 4280,
+    "propellantMassKg": 10860,
+    "ispS": 311,
+    "maxThrustN": 45040,
+    "notes": "PLACEHOLDER preset figures inspired by the Apollo 11 Lunar Module (hypergolic descent/ascent).",
+    "verified": false
+  },
+  {
+    "id": "blue-moon-mk2",
+    "name": "Blue Origin Blue Moon MK2",
+    "dryMassKg": 16000,
+    "propellantMassKg": 29000,
+    "ispS": 450,
+    "maxThrustN": 133000,
+    "notes": "PLACEHOLDER preset figures for Artemis V sustainer lander (BE-7 LOX/LH2).",
+    "verified": false
+  },
+  {
+    "id": "nova-c-odysseus",
+    "name": "Intuitive Machines Nova-C 'Odysseus'",
+    "dryMassKg": 675,
+    "propellantMassKg": 1230,
+    "ispS": 316,
+    "maxThrustN": 3100,
+    "notes": "PLACEHOLDER preset figures for CLPS commercial robotic lander (VR900 Methalox).",
+    "verified": false
+  },
+  {
+    "id": "chandrayaan-vikram",
+    "name": "ISRO Vikram Lander (Chandrayaan-3)",
+    "dryMassKg": 626,
+    "propellantMassKg": 1126,
+    "ispS": 305,
+    "maxThrustN": 3200,
+    "notes": "PLACEHOLDER preset figures for south polar robotic lander.",
+    "verified": false
+  },
+  {
+    "id": "lanyue-lander",
+    "name": "CNSA Lanyue Crewed Lander",
+    "dryMassKg": 7000,
+    "propellantMassKg": 19000,
+    "ispS": 325,
+    "maxThrustN": 30000,
+    "notes": "PLACEHOLDER preset figures for crewed lunar surface lander.",
+    "verified": false
+  },
+  {
+    "id": "placeholder-lander",
+    "name": "Placeholder lander (replace me)",
+    "dryMassKg": 2000,
+    "propellantMassKg": 6000,
+    "ispS": 320,
+    "maxThrustN": 45000,
+    "batteryAutonomyHours": 72,
+    "maxCommsOutageHours": 6,
+    "maxLandingSlopeDeg": 15,
+    "maxRoughnessM": 0.5,
+    "landingAccuracyM": 100,
+    "defaultSurfaceStayHours": 336,
+    "notes": "Invented round numbers so the UI has something to show. Not a real vehicle.",
+    "verified": false
+  },
+  {
+    "id": "placeholder-small-lander",
+    "name": "Placeholder small lander (replace me)",
+    "dryMassKg": 700,
+    "propellantMassKg": 1200,
+    "ispS": 310,
+    "batteryAutonomyHours": 48,
+    "maxCommsOutageHours": 6,
+    "maxLandingSlopeDeg": 12,
+    "maxRoughnessM": 0.3,
+    "landingAccuracyM": 50,
+    "defaultSurfaceStayHours": 168,
+    "notes": "Invented round numbers. Not a real vehicle.",
+    "verified": false
+  }
 ]

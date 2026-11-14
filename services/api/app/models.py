@@ -153,9 +153,197 @@ class LaunchWindowsResponse(Model):
     windows: list[LaunchWindow]
 
 
+# ---- /mission/site and /mission/map (services/api/app/core/mission_window.py, pipeline step 14)
+class MissionConstraints(Model):
+    minSunFraction: Optional[float] = Field(None, ge=0, le=1)
+    maxDarkHours: Optional[float] = Field(None, ge=0)
+    minEarthFraction: Optional[float] = Field(None, ge=0, le=1)
+    maxBlackoutHours: Optional[float] = Field(None, ge=0)
+    maxSlopeDeg: Optional[float] = Field(None, gt=0, le=90)  # maps only: skip cells with no flatter 60 m pixel
+
+
+class MissionSiteRequest(Model):
+    site: LatLon
+    startUtc: str
+    days: float = Field(gt=0, le=400)
+    constraints: Optional[MissionConstraints] = None
+
+
+class RiseSet(Model):
+    utc: str
+    kind: Literal["rise", "set"]
+
+
+class BodyWindow(Model):
+    visibleFraction: float     # centre of the disc above the skyline (= at least half the disc)
+    longestHiddenHours: float  # longest darkness (Sun) / comms blackout (Earth)
+    hiddenPeriods: int
+    events: list[RiseSet]
+
+
+class SkylineInfo(Model):
+    source: Literal["stored", "live"]
+    maxDeg: float
+    minDeg: float
+
+
+class LandableAt(Model):
+    maxSlopeDeg: float
+    landablePct: float  # share of the cell's 59/60 m pixels at or below maxSlopeDeg
+
+
+class MissionSiteResponse(Model):
+    site: LatLon  # centre of the 1 km grid cell used
+    heightM: float
+    startUtc: str
+    endUtc: str
+    skyline: SkylineInfo
+    sun: BodyWindow
+    earth: BodyWindow
+    landable: Optional[list[LandableAt]] = None
+    meetsConstraints: Optional[bool] = None  # null when no constraints were given
+
+
+class MapRegion(Model):
+    latMinDeg: float = Field(ge=-90, le=90)
+    latMaxDeg: float = Field(ge=-90, le=90)
+    lonMinDeg: float = Field(ge=-180, le=180)
+    lonMaxDeg: float = Field(ge=-180, le=180)
+
+
+MapLayer = Literal["pass", "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours"]
+
+
+class MissionMapRequest(Model):
+    startUtc: str
+    days: float = Field(gt=0, le=400)
+    constraints: Optional[MissionConstraints] = None
+    region: Optional[MapRegion] = None  # default: the whole Moon
+    layer: MapLayer = "pass"
+    top: int = Field(20, ge=0, le=200)
+    spacingKm: float = Field(10, gt=0)
+    maxImageWidth: int = Field(2048, ge=64, le=11520)
+
+
+class MapLegend(Model):
+    description: str
+    min: Optional[float] = None
+    max: Optional[float] = None
+    note: Optional[str] = None
+    colors: Optional[dict[str, str]] = None
+
+
+class MapCells(Model):
+    total: int
+    passing: int
+    excludedBySlope: int
+    decidedWithoutSkylines: int
+    fullySolved: int
+
+
+class TopSite(Model):
+    site: LatLon
+    sunLitFraction: float
+    sunLongestDarkHours: float
+    earthVisibleFraction: float
+    earthLongestBlackoutHours: float
+
+
+class MissionMapResponse(Model):
+    startUtc: str
+    endUtc: str
+    layer: MapLayer
+    region: MapRegion  # exact bounds of the image (equirectangular, north up)
+    imageUrl: str      # relative to the API base URL
+    imageWidth: int
+    imageHeight: int
+    legend: MapLegend
+    cells: MapCells
+    backend: str
+    seconds: float
+    topSites: list[TopSite]
+
+
+# ---- /risk
+RiskGateId = Literal["slope", "roughness", "power", "comms"]
+
+
+class RiskOverrides(Model):
+    batteryAutonomyHours: Optional[float] = Field(default=None, gt=0)
+    maxCommsOutageHours: Optional[float] = Field(default=None, gt=0)
+    maxLandingSlopeDeg: Optional[float] = Field(default=None, gt=0)
+    maxRoughnessM: Optional[float] = Field(default=None, ge=0)
+    landingAccuracyM: Optional[float] = Field(default=None, gt=0)
+
+
+class RiskEvaluateRequest(Model):
+    site: LatLon
+    landingUtc: str
+    surfaceStayHours: float = Field(gt=0)
+    spacecraftId: str
+    overrides: Optional[RiskOverrides] = None
+
+
+class RiskMapRequest(Model):
+    landingUtc: str
+    surfaceStayHours: float = Field(gt=0)
+    spacecraftId: str
+    overrides: Optional[RiskOverrides] = None
+    resolutionM: Optional[float] = Field(default=None, gt=0)
+
+
+class RiskMapResponse(Model):
+    projection: Literal["SOUTH_POLAR_STEREO"] = "SOUTH_POLAR_STEREO"
+    extentM: tuple[float, float, float, float]
+    resolutionM: float = Field(gt=0)
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+    valueMin: float
+    valueMax: float
+    units: str
+    url: Optional[str] = None
+    pngBase64: Optional[str] = None
+    values: Optional[list[float]] = None
+    placeholder: bool
+    notes: Optional[str] = None
+
+
+class RiskFactorResult(Model):
+    score: float = Field(ge=0, le=100)
+    gateFailed: bool
+    worst: float
+    limit: float
+
+
+class RiskWeights(Model):
+    slope: float
+    roughness: float
+    power: float
+    comms: float
+
+
+class RiskFactors(Model):
+    slope: RiskFactorResult
+    roughness: RiskFactorResult
+    power: RiskFactorResult
+    comms: RiskFactorResult
+
+
+class RiskEvaluateResponse(Model):
+    viability: float = Field(ge=0, le=100)
+    risk: float = Field(ge=0, le=100)
+    suitable: bool
+    failedGates: list[RiskGateId]
+    factors: RiskFactors
+    weights: RiskWeights
+    diskRadiusM: float = Field(ge=0)
+    placeholder: bool
+    notes: Optional[str] = None
+
+
 # ---- static layer manifest (written by pipeline/)
 class Layer(Model):
-    id: Literal["risk", "illumination", "earth_visibility", "slope", "elevation"]
+    id: Literal["risk", "illumination", "earth_visibility", "slope", "roughness", "elevation"]
     title: str
     url: str
     format: Literal["png8", "png16"]

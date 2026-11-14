@@ -1,0 +1,56 @@
+{
+ "startUtc": "2027-03-05T00:00:00Z",
+ "endUtc": "2027-03-09T00:00:00Z",
+ "layer": "pass",
+ "region": {
+  "latMinDeg": -90.0,
+  "latMaxDeg": -85.0,
+  "lonMinDeg": -180.0,
+  "lonMaxDeg": 180.0
+ },
+ "imageUrl": "/mission/map/a18706acedf6472497da9adc7d498db6.png",
+ "imageWidth": 1024,
+ "imageHeight": 160,
+ "legend": {
+  "description": "1 = all constraints met",
+  "min": null,
+  "max": null,
+  "note": null,
+  "colors": {
+   "pass": "#2ecc71",
+   "fail": "#282c34",
+   "tooSteep": "#787878"
+  }
+ },
+ "cells": {
+  "total": 1843200,
+  "passing": 182512,
+  "excludedBySlope": 217654,
+  "decidedWithoutSkylines": 948559,
+  "fullySolved": 676987
+ },
+ "backend": "cpu",
+ "seconds": 2.54,
+ "topSites": [
+  {
+   "site": {
+    "latDeg": -85.015625,
+    "lonDeg": -170.984375
+   },
+   "sunLitFraction": 1.0,
+   "sunLongestDarkHours": 0.0,
+   "earthVisibleFraction": 0.0,
+   "earthLongestBlackoutHours": 96.0
+  },
+  {
+   "site": {
+    "latDeg": -85.015625,
+    "lonDeg": -166.859375
+   },
+   "sunLitFraction": 1.0,
+   "sunLongestDarkHours": 0.0,
+   "earthVisibleFraction": 0.0,
+   "earthLongestBlackoutHours": 96.0
+  }
+ ]
+}

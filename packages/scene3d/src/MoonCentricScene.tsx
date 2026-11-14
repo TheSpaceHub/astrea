@@ -43,6 +43,7 @@ function SystemContent({
   tDays, timeRef, frame = "inertial", showGrid = false, showEclipses = true, showOrbit = true, showEarthshine = true,
   showLabels = true, textureBaseUrl = "/moon", brightness = defaultOptions.exposure, cameraPreset, followEarth = false, picked = null, onPickSurface,
 }: MoonCentricSceneProps) {
+  // Labels: Earth only — no floating "Sun" tag over the disc.
   const { camera, gl } = useThree();
   const setDpr = useThree((s) => s.setDpr);
   const system = useMemo(() => createMoonCentricSystem(), []);
@@ -96,7 +97,6 @@ function SystemContent({
   useEffect(() => system.setPicked(picked), [system, picked]);
 
   const earthLabel = useRef<THREE.Group>(null);
-  const sunLabel = useRef<THREE.Group>(null);
   useFrame(() => {
     if (timeRef && timeRef.current !== lastT.current) {
       lastT.current = timeRef.current;
@@ -105,7 +105,6 @@ function SystemContent({
     rig.update();
     system.update(stateRef.current, opts, camera);
     earthLabel.current?.position.copy(system.earthPosition).add(new THREE.Vector3(0, 9, 0));
-    sunLabel.current?.position.copy(system.sunPosition);
   });
 
   return (
@@ -119,10 +118,7 @@ function SystemContent({
         }}
       />
       {showLabels && (
-        <>
-          <group ref={earthLabel}><Html center className="mc-label mc-earth" zIndexRange={[10, 0]}>Earth</Html></group>
-          <group ref={sunLabel}><Html center className="mc-label mc-sun" zIndexRange={[10, 0]}>Sun</Html></group>
-        </>
+        <group ref={earthLabel}><Html center className="mc-label mc-earth" zIndexRange={[10, 0]}>Earth</Html></group>
       )}
     </>
   );
