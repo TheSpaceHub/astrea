@@ -44,7 +44,7 @@ export function Nav() {
           Surface
         </Link>
         <Link href="/learn" className={pathname === "/learn" ? "nav-link active" : "nav-link"}>
-          Learn
+          How to
         </Link>
       </div>
 
