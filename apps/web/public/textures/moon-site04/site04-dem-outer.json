@@ -1,0 +1,8 @@
+{
+  "format": "float32-le",
+  "width": 241,
+  "height": 241,
+  "stepM": 50,
+  "extentM": 12000,
+  "source": "Site04_final_adj_5mpp_surf.tif, sampled every 50 m"
+}

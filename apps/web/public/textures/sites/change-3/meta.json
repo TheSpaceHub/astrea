@@ -1,0 +1,25 @@
+{
+  "siteId": "change-3",
+  "latDeg": 44.12,
+  "lonDeg": -19.51,
+  "sourceDem": "NAC_DTM_CHANGE3.TIF",
+  "nativeResolutionM": 5,
+  "centerElevationM": -2630.366336356489,
+  "near": {
+    "width": 801,
+    "height": 801,
+    "extentM": 4000
+  },
+  "mid": {
+    "width": 401,
+    "height": 401,
+    "extentM": 40000
+  },
+  "horizon": {
+    "file": "horizon.bin",
+    "size": 128,
+    "extentM": 4000,
+    "sectors": 16
+  },
+  "wacColor": "wac-40km.jpg"
+}

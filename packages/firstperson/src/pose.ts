@@ -19,6 +19,8 @@ export interface PoseSource {
   stop(): void;
   /** Latest pose. Called every frame; must be cheap. */
   read(): Pose;
+  /** Reorient toward a local azimuth/elevation when the source supports it. */
+  lookAt?(azDeg: number, elDeg: number): void;
 }
 
 export const IDENTITY_POSE: Pose = { position: [0, 1.7, 0], quaternion: [0, 0, 0, 1] };

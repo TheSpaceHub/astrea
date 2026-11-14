@@ -73,6 +73,8 @@ def main() -> None:
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE, help="folder containing particles_*.bin")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="output folder (default: pipeline/out/gaia)")
     parser.add_argument("--limit", type=int, help="write at most this many stars, for a quick preview")
+    parser.add_argument("--output-prefix", default="gaia-dr3-tiny-v1", help="output basename without extension")
+    parser.add_argument("--source-label", default="Gaia Sky gaia-dr3-tiny v3 / Gaia DR3 plus Hipparcos", help="dataset name for metadata")
     args = parser.parse_args()
     files = sorted(args.source.glob("particles_*.bin"))
     if not files:
@@ -81,7 +83,7 @@ def main() -> None:
         parser.error("--limit must be positive")
 
     args.out.mkdir(parents=True, exist_ok=True)
-    binary_path = args.out / "gaia-dr3-tiny-v1.bin"
+    binary_path = args.out / f"{args.output_prefix}.bin"
     temp_path = binary_path.with_suffix(".bin.part")
     written = 0
     try:
@@ -101,12 +103,12 @@ def main() -> None:
         "recordLayout": ["xLy:f32", "yLy:f32", "zLy:f32", "apparentMagnitude:f32", "rgba:u8[4]", "sourceId:u64"],
         "count": written, "epoch": 2016,
         "coordinateFrame": "right-handed equatorial; +X RA=0 Dec=0, +Y RA=90 Dec=0, +Z north celestial pole",
-        "distanceUnit": "light-year", "source": "Gaia Sky gaia-dr3-tiny v3 / Gaia DR3 plus Hipparcos",
+        "distanceUnit": "light-year", "source": args.source_label,
         "sourceUrl": "https://gaiasky.space/resources/datasets/",
         "inputFiles": [p.name for p in files], "binaryFile": binary_path.name,
         "licenseNote": "Retain Gaia Sky/ESA/Gaia/DPAC attribution and confirm dataset redistribution terms before public hosting.",
     }
-    (args.out / "gaia-dr3-tiny-v1.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    (args.out / f"{args.output_prefix}.json").write_text(json.dumps(metadata, indent=2) + "\n")
     print(f"Wrote {written:,} stars ({binary_path.stat().st_size:,} bytes) to {binary_path}")
 
 
