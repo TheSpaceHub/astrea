@@ -19,9 +19,20 @@ from DE440 + the DE440 lunar frame kernels (same NAIF files as services/api/kern
 Output: out/visibility/visibility_<region>_<res>m.tif (float32 bands, see BANDS), same polar
 stereographic projection as the LOLA maps. Progress: progress_<...>.json, --status.
 
+Horizons (--save-horizons, or --horizons-only to skip the statistics): the skyline of every pixel
+is also written to out/visibility/horizons_<region>_<res>m.tif, so any mission window can later be
+evaluated per site or per map without ray marching again. Format: N_AZ int16 bands, band b =
+azimuth (b-1) * 360/N_AZ deg from local north through east, value = horizon elevation in units of
+0.01 deg (HORIZON_SCALE), nodata -32768; pixel-interleaved so one read returns a whole skyline.
+All 360 azimuths are kept: longest-darkness statistics change by hundreds of hours on some pixels
+at 2 deg azimuth spacing, while the 0.01 deg rounding changes them by about one time step.
+Read one skyline with --horizon-at LAT,LON (or read_horizon() from Python).
+
 Run (pipeline venv):
     python steps/12_visibility.py south --res 120 --start 2027-01-01 --years 18.6 --step-min 360
     python steps/12_visibility.py south --res 120 --bbox -20000,-20000,20000,20000 --years 1   # small test
+    python steps/12_visibility.py south --res 120 --horizons-only                     # skylines only
+    python steps/12_visibility.py --horizon-at -89.45,-137.0                          # print one skyline
 """
 from __future__ import annotations
 
@@ -49,6 +60,8 @@ SOLAR_CONST = 1361.0
 N_AZ = 360
 MAX_DIST_M = 150_000.0
 DARK_THRESHOLD = 0.5
+HORIZON_SCALE = 0.01  # degrees per stored int16 unit
+HORIZON_NODATA = -32768
 REGIONS = {"south": {"terrain": POLAR / "LDEM_60S_60M.LBL", "target_lat": -75.0},
            "north": {"terrain": POLAR / "LDEM_60N_60M.LBL", "target_lat": 75.0}}
 BANDS = ["sun_mean_fraction", "sun_any_fraction", "sun_dark_runs", "sun_dark_mean_h", "sun_dark_max_h",
@@ -498,7 +511,37 @@ def write_progress(tag, state, done, total, t0, extra=None):
     p.with_suffix(".tmp").replace(p)
 
 
-def run(region, res, start, years, step_min, bbox=None, tile=256, tag=None, backend="auto"):
+def horizons_to_int16(hor_rad: np.ndarray) -> np.ndarray:
+    """Radians (n, N_AZ) to stored int16 (0.01 deg); NaN to nodata."""
+    d = np.degrees(hor_rad) / HORIZON_SCALE
+    return np.where(np.isfinite(d), np.clip(np.rint(d), -32767, 32767), HORIZON_NODATA).astype(np.int16)
+
+
+def horizons_from_int16(stored: np.ndarray) -> np.ndarray:
+    """Stored int16 back to radians (float32); nodata to NaN."""
+    return np.where(stored == HORIZON_NODATA, np.nan, np.radians(stored * HORIZON_SCALE)).astype(np.float32)
+
+
+def read_horizon(path, lat_deg: float, lon_deg: float):
+    """Skyline at the pixel containing (lat, lon): (azimuths deg from north through east, elevations deg).
+    Returns None outside the map or where there is no data."""
+    from rasterio.crs import CRS
+    from rasterio.warp import transform as warp_transform
+    with rasterio.open(path) as ds:
+        geo = CRS.from_proj4("+proj=longlat +R=1737400 +no_defs")
+        x, y = warp_transform(geo, ds.crs, [lon_deg], [lat_deg])
+        row, col = ds.index(x[0], y[0])
+        if not (0 <= row < ds.height and 0 <= col < ds.width):
+            return None
+        v = ds.read(window=rasterio.windows.Window(col, row, 1, 1))[:, 0, 0]
+    if (v == HORIZON_NODATA).any():
+        return None
+    n = v.size
+    return np.arange(n) * 360.0 / n, v * HORIZON_SCALE
+
+
+def run(region, res, start, years, step_min, bbox=None, tile=256, tag=None, backend="auto",
+        save_horizons=False, horizons_only=False):
     from rasterio.crs import CRS
     from rasterio.warp import transform as warp_transform
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -512,27 +555,49 @@ def run(region, res, start, years, step_min, bbox=None, tile=256, tag=None, back
     r0, r1 = int(math.floor((y0 - ymax) / res)), int(math.ceil((y0 - ymin) / res))
     H, W = r1 - r0, c1 - c0
     tag = tag or f"{region}_{res:g}m" + ("_test" if bbox else "")
-    sun, earth, minutes = body_vectors(start, years, step_min)
+    save_horizons = save_horizons or horizons_only
+    if horizons_only:
+        sun = earth = np.zeros((1, 3))
+        minutes = np.zeros(0)
+    else:
+        sun, earth, minutes = body_vectors(start, years, step_min)
     step_h = step_min / 60.0
     if backend == "auto":
         backend = "cuda" if cuda.is_available() else "cpu"
     gpu = GpuRunner(z, x0, y0, res, sun, earth) if backend == "cuda" else None
     out_tr = rasterio.Affine(res, 0, x0 + c0 * res, 0, -res, y0 - r0 * res)
     out_path = OUT_DIR / f"visibility_{tag}.tif"
+    hz_path = OUT_DIR / f"horizons_{tag}.tif"
+    progress_tag = tag + ("_horizons" if horizons_only else "")
     tiles = [(a, b) for a in range(0, H, tile) for b in range(0, W, tile)]
-    extra = {"output": str(out_path), "grid": f"{W}x{H} at {res:g} m", "steps": int(len(minutes)), "backend": backend,
-             "step_min": step_min, "years": years, "start": start.strftime("%Y-%m-%d")}
-    write_progress(tag, "running", 0, len(tiles), t0, extra)
+    extra = {"output": str(hz_path if horizons_only else out_path), "grid": f"{W}x{H} at {res:g} m",
+             "steps": int(len(minutes)), "backend": backend, "step_min": step_min,
+             "years": 0 if horizons_only else years, "start": start.strftime("%Y-%m-%d")}
+    if save_horizons:
+        extra["horizons"] = str(hz_path)
+    write_progress(progress_tag, "running", 0, len(tiles), t0, extra)
     geo = CRS.from_proj4("+proj=longlat +R=1737400 +no_defs")
     profile = dict(driver="GTiff", width=W, height=H, count=len(BANDS), dtype="float32", crs=crs,
                    transform=out_tr, nodata=np.nan, tiled=True, blockxsize=tile, blockysize=tile,
                    compress="deflate", predictor=3, num_threads="all_cpus", bigtiff="yes")
-    with rasterio.open(out_path, "w", **profile) as dst:
-        for b, name in enumerate(BANDS, 1):
-            dst.set_band_description(b, name)
-        dst.update_tags(start=start.isoformat(), years=str(years), step_min=str(step_min),
-                        dark_threshold=str(DARK_THRESHOLD), n_azimuths=str(N_AZ), max_dist_m=str(MAX_DIST_M),
-                        observer_height_m="2", source="LOLA polar DEM + DE440 / MOON_ME")
+    hz_profile = dict(driver="GTiff", width=W, height=H, count=N_AZ, dtype="int16", crs=crs, transform=out_tr,
+                      nodata=HORIZON_NODATA, tiled=True, blockxsize=tile, blockysize=tile, interleave="pixel",
+                      compress="deflate", predictor=2, num_threads="all_cpus", bigtiff="yes")
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        dst = None if horizons_only else stack.enter_context(rasterio.open(out_path, "w", **profile))
+        hz = stack.enter_context(rasterio.open(hz_path, "w", **hz_profile)) if save_horizons else None
+        if dst is not None:
+            for b, name in enumerate(BANDS, 1):
+                dst.set_band_description(b, name)
+            dst.update_tags(start=start.isoformat(), years=str(years), step_min=str(step_min),
+                            dark_threshold=str(DARK_THRESHOLD), n_azimuths=str(N_AZ), max_dist_m=str(MAX_DIST_M),
+                            observer_height_m="2", source="LOLA polar DEM + DE440 / MOON_ME")
+        if hz is not None:
+            hz.update_tags(units=f"{HORIZON_SCALE} deg", azimuth="band b = (b-1)*360/N deg from local north through east",
+                           n_azimuths=str(N_AZ), max_dist_m=str(MAX_DIST_M), observer_height_m="2",
+                           curvature="included (spherical Moon)", region=region, res_m=str(res),
+                           source=f"{REGIONS[region]['terrain'].name} resampled to {res:g} m")
         for i, (ta, tb) in enumerate(tiles):
             hh, ww = min(tile, H - ta), min(tile, W - tb)
             rows = np.repeat(np.arange(r0 + ta, r0 + ta + hh), ww)
@@ -542,6 +607,7 @@ def run(region, res, start, years, step_min, bbox=None, tile=256, tag=None, back
             inside = (rows >= 1) & (cols >= 1) & (rows < z.shape[0] - 1) & (cols < z.shape[1] - 1)
             inside &= np.hypot(px, py) <= rho_t
             result = np.full((hh * ww, len(BANDS)), np.nan, dtype=np.float32)
+            hz_block = np.full((hh * ww, N_AZ), HORIZON_NODATA, dtype=np.int16) if hz is not None else None
             if inside.any():
                 ip = np.nonzero(inside)[0]
                 lon, lat = warp_transform(crs, geo, px[ip].tolist(), py[ip].tolist())
@@ -550,14 +616,24 @@ def run(region, res, start, years, step_min, bbox=None, tile=256, tag=None, back
                 pos, east, north, up, normal = pixel_frames(np.array(lon), np.array(lat), zz, ne)
                 if gpu:
                     hor = gpu.horizons(px[ip], py[ip], s_north, N_AZ, MAX_DIST_M)
-                    result[ip] = gpu.stats(hor, pos, east, north, up, normal, step_h, DARK_THRESHOLD)
+                    if not horizons_only:
+                        result[ip] = gpu.stats(hor, pos, east, north, up, normal, step_h, DARK_THRESHOLD)
+                    if hz is not None:
+                        hz_block[ip] = horizons_to_int16(hor.copy_to_host())
                 else:
                     hor = horizons(z, x0, y0, res, px[ip], py[ip], s_north, N_AZ, MAX_DIST_M)
-                    result[ip] = visibility_stats(hor, pos, east, north, up, normal, sun, earth, step_h, DARK_THRESHOLD)
-            dst.write(result.T.reshape(len(BANDS), hh, ww), window=rasterio.windows.Window(tb, ta, ww, hh))
-            write_progress(tag, "running", i + 1, len(tiles), t0, extra)
-    write_progress(tag, "done", len(tiles), len(tiles), t0, extra)
-    return out_path
+                    if not horizons_only:
+                        result[ip] = visibility_stats(hor, pos, east, north, up, normal, sun, earth, step_h, DARK_THRESHOLD)
+                    if hz is not None:
+                        hz_block[ip] = horizons_to_int16(hor)
+            window = rasterio.windows.Window(tb, ta, ww, hh)
+            if dst is not None:
+                dst.write(result.T.reshape(len(BANDS), hh, ww), window=window)
+            if hz is not None:
+                hz.write(np.ascontiguousarray(hz_block.T).reshape(N_AZ, hh, ww), window=window)
+            write_progress(progress_tag, "running", i + 1, len(tiles), t0, extra)
+    write_progress(progress_tag, "done", len(tiles), len(tiles), t0, extra)
+    return hz_path if horizons_only else out_path
 
 
 def selftest(backend: str = "cuda") -> None:
@@ -619,17 +695,32 @@ def main():
     ap.add_argument("--bbox", default=None, help="xmin,ymin,xmax,ymax in map metres (test area)")
     ap.add_argument("--backend", choices=["auto", "cpu", "cuda"], default="auto",
                     help="cuda = NVIDIA GPU (numba.cuda); auto picks it when available")
+    ap.add_argument("--save-horizons", action="store_true", help="also write the skylines (horizons_<...>.tif)")
+    ap.add_argument("--horizons-only", action="store_true", help="write only the skylines, no statistics")
+    ap.add_argument("--horizon-at", default=None, help="LAT,LON: print the stored skyline there, then exit")
+    ap.add_argument("--horizon-file", default=None, help="horizons GeoTIFF for --horizon-at (default: matching pole)")
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--selftest", action="store_true", help="compare CPU and --backend on real pixels, then exit")
     import sys
     argv = sys.argv[1:]
     for i, arg in enumerate(argv[:-1]):
-        if arg == "--bbox" and argv[i + 1].startswith("-"):
-            argv[i:i + 2] = [f"--bbox={argv[i + 1]}"]
-            break
+        if arg in ("--bbox", "--horizon-at") and argv[i + 1].startswith("-"):
+            argv[i:i + 2] = [f"{arg}={argv[i + 1]}"]
     a = ap.parse_args(argv)
     if a.selftest:
         selftest("cuda" if a.backend in ("auto", "cuda") else "cpu")
+        return
+    if a.horizon_at:
+        lat, lon = (float(v) for v in a.horizon_at.split(","))
+        path = Path(a.horizon_file) if a.horizon_file else OUT_DIR / f"horizons_{'south' if lat < 0 else 'north'}_{a.res:g}m.tif"
+        got = read_horizon(path, lat, lon)
+        if got is None:
+            raise SystemExit(f"no skyline at {lat},{lon} in {path}")
+        az, el = got
+        print(f"skyline at {lat},{lon} from {path.name} ({az.size} azimuths, deg from north through east)")
+        for k in range(0, az.size, max(1, az.size // 36)):
+            print(f"  az {az[k]:6.1f}  elev {el[k]:6.2f}")
+        print(f"  max {el.max():.2f} deg at az {az[el.argmax()]:.1f}, min {el.min():.2f} deg")
         return
     if a.status:
         for f in sorted(OUT_DIR.glob("progress_*.json")):
@@ -639,11 +730,14 @@ def main():
         return
     bbox = tuple(float(v) for v in a.bbox.split(",")) if a.bbox else None
     start = datetime.fromisoformat(a.start).replace(tzinfo=timezone.utc)
+    if not a.region:
+        ap.error("region (south or north) is required")
     tag = f"{a.region}_{a.res:g}m" + ("_test" if bbox else "")
     try:
-        print(run(a.region, a.res, start, a.years, a.step_min, bbox, tag=tag, backend=a.backend))
+        print(run(a.region, a.res, start, a.years, a.step_min, bbox, tag=tag, backend=a.backend,
+                  save_horizons=a.save_horizons, horizons_only=a.horizons_only))
     except BaseException as exc:
-        f = progress_path(tag)
+        f = progress_path(tag + ("_horizons" if a.horizons_only else ""))
         prev = json.loads(f.read_text()) if f.exists() else {"run": tag}
         prev.update(state="failed", error=f"{type(exc).__name__}: {exc}")
         f.write_text(json.dumps(prev, indent=2))
