@@ -7,6 +7,7 @@
  * tiles, shadows and the skyline.
  */
 import { azElToEnu, enuToScene, type EphemerisSample, type Vec3 } from "@lunar/contracts";
+import { GalaxySkybox } from "./GalaxySkybox";
 
 export interface SurfaceWorldProps {
   /** Sun and Earth directions for the instant being shown. */
@@ -30,7 +31,8 @@ export function SurfaceWorld({ sample }: SurfaceWorldProps) {
   const earthOp = sample && sample.earth.elDeg > 0 ? 1 : 0.35;
   return (
     <>
-      <color attach="background" args={["#000000"]} />
+      <color attach="background" args={["#020306"]} />
+      <GalaxySkybox radius={15000} />
       <ambientLight intensity={0.08} />
       {sun && <directionalLight position={sun} intensity={sample && sample.sun.elDeg > 0 ? 3 : 0.4} />}
       <mesh rotation={[-Math.PI / 2, 0, 0]}>

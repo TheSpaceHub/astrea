@@ -4,6 +4,7 @@ export {
   type SpaceLayerOverlay,
   type SpaceSceneProps,
 } from "./SpaceScene";
+export { GalaxySkybox, type GalaxySkyboxProps } from "./GalaxySkybox";
 export { SurfaceWorld, type SurfaceWorldProps } from "./SurfaceWorld";
 export { MoonCentricScene, type MoonCentricSceneProps } from "./MoonCentricScene";
 export {
