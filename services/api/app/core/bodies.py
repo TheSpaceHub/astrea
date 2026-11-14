@@ -29,9 +29,11 @@ def _state_at(utc: datetime) -> tuple[tuple[float, float, float], tuple[float, f
     moon_pos = tuple(float(v) for v in (moon.position.km - earth.position.km))
     sun_pos = tuple(float(v) for v in (sun.position.km - earth.position.km))
 
-    # Skyfield: rotation_at(t) rotates vectors FROM the planetary frame INTO ICRF.
+    # Skyfield: rotation_at(t) rotates vectors FROM ICRF INTO the planetary frame
+    # (it is what position.frame_xyz(frame) applies). The contract wants MOON_ME -> J2000,
+    # so the quaternion is built from the transpose.
     R = frame.rotation_at(t)
-    quat = matrix_to_quat_xyzw(R)
+    quat = matrix_to_quat_xyzw(R.T)
     return moon_pos, sun_pos, quat
 
 
