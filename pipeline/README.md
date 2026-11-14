@@ -19,9 +19,18 @@ steps/    one script per step, run in order
 | 6 | `steps/06_risk.py` | steps 3 and 5 | `out/risk.png` = one score from sunlight, Earth visibility and slope |
 | 7 | `steps/07_publish.py` | `out/*` | copies to `apps/web/public/layers` (or uploads to the object store) and writes `manifest.json` |
 
-Already wired into step 1: `wac_cshade`, the LROC WAC colour shaded relief (topographic map) of the
-whole Moon at 100 m/px, as 10 GeoTIFF tiles (about 14 GB). Eight tiles cover 60°S to 60°N in a simple lat/lon grid;
-the two polar tiles (60° to 90°) are polar stereographic. Fetch it with `python steps/01_download.py wac_cshade`.
+Already wired into step 1 (real elevation, every pixel is a height):
+
+| Group | Data | Coverage | Resolution | Size |
+|---|---|---|---|---|
+| `dem_global` | SLDEM2015 (LOLA + Kaguya TC stereo), 32 tiles | 60°S to 60°N, simple cylindrical | 512 px/deg, about 59 m | 45 GB |
+| `dem_global` | LOLA polar `LDEM_60N_60M`, `LDEM_60S_60M` | 60° to 90°, polar stereographic | 60 m | 3.9 GB |
+| `dem_south_pole` | LOLA polar `LDEM_80S_20M`, `LDEM_85S_10M`, `LDEM_875S_5M` | 80°S, 85°S, 87.5°S to the pole | 20, 10, 5 m | 5.5 GB |
+
+`python steps/01_download.py dem_south_pole` (or `dem_global`). Each DEM is a PDS `.IMG` plus a `.LBL`
+label; open the `.LBL` with rasterio/GDAL. Units differ: SLDEM2015 is float32 kilometres, LOLA polar is
+int16 with height in metres = DN × 0.5. Both are heights above a 1737.4 km sphere. GDAL's offset adds that
+radius back, so for heights use `raw * scale` and ignore the offset.
 
 The output contract is `LayerManifest` in `packages/contracts/src/schemas.ts`. A placeholder
 `manifest.json` and `risk_placeholder.png` are already in `apps/web/public/layers`, so the

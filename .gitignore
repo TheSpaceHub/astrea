@@ -16,3 +16,6 @@ services/api/kernels/*.bpc
 
 # local HTTPS dev certificate (apps/web/scripts/dev-cert.sh)
 apps/web/certificates/
+
+# macOS Finder metadata
+.DS_Store
