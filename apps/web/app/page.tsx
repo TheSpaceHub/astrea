@@ -443,7 +443,15 @@ export default function HomePage() {
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
       setProgress((prev) => {
-        const next = prev + dt * 0.058 * speed;
+        const rate =
+          prev < 0.1
+            ? 0.05
+            : prev < 0.64
+              ? 0.088
+              : prev < 0.84
+                ? 0.048
+                : 0.038 - 0.02 * Math.min(1, Math.max(0, (prev - 0.86) / 0.14));
+        const next = prev + dt * rate * speed;
         if (next >= 1) {
           setPlaying(false);
           return 1;
