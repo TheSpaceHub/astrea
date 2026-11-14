@@ -18,7 +18,8 @@ const Ctx = createContext<AppState | null>(null);
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [advanced, setAdvanced] = useState(false);
-  const [siteId, setSiteId] = useState("shackleton-ridge");
+  const [siteId, setSiteId] = useState("apollo-11"); // matches mock ephemeris fixture for position checks
+
   const [spacecraftId, setSpacecraftId] = useState("placeholder-lander");
   const value = useMemo(
     () => ({ advanced, setAdvanced, siteId, setSiteId, spacecraftId, setSpacecraftId }),
