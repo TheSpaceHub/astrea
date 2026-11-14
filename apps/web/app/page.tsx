@@ -1,46 +1,60 @@
 "use client";
-/** Home: rotatable Earth/Moon/Sun, pick a site, check relative positions. */
+/** Home: Earth/Moon/Sun + date slider that moves space and surface samples together. */
 import { useEffect, useMemo, useState } from "react";
 import { sites, siteById } from "@lunar/catalog";
 import type { BodiesResponse, EphemerisResponse } from "@lunar/contracts";
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import { SpaceScene } from "@/components/scenes";
+import { TimeSlider } from "@/components/TimeSlider";
 
-/** Must match packages/contracts/fixtures/ephemeris.request.json when running mock. */
-const START = "2027-03-15T00:00:00Z";
-const END = "2027-03-16T00:00:00Z";
+/** Aligned with packages/contracts/fixtures/ephemeris.request.json for mock mode. */
+const START = "2027-03-01T00:00:00Z";
+const END = "2027-03-30T00:00:00Z";
+const STEP_MIN = 720;
 
 function moonRangeKm(moonPosKm: [number, number, number]) {
   return Math.hypot(moonPosKm[0], moonPosKm[1], moonPosKm[2]);
 }
 
 export default function HomePage() {
-  const { siteId, setSiteId, advanced } = useAppState();
+  const { siteId, setSiteId, advanced, timeIndex, setTimeIndex } = useAppState();
   const site = siteById(siteId) ?? sites[0];
   const [bodies, setBodies] = useState<BodiesResponse | null>(null);
   const [eph, setEph] = useState<EphemerisResponse | null>(null);
-  const [timeIndex, setTimeIndex] = useState(0);
 
-  useEffect(() => {
-    api.bodies({ utc: [START, "2027-03-15T12:00:00Z", END, "2027-03-18T00:00:00Z"] }).then(setBodies).catch(console.error);
-  }, []);
   useEffect(() => {
     setEph(null);
-    api
-      .ephemeris({
-        site: { latDeg: site.latDeg, lonDeg: site.lonDeg },
-        startUtc: START,
-        endUtc: END,
-        stepMinutes: 120,
-        useTerrain: false,
-      })
-      .then(setEph)
-      .catch(console.error);
-  }, [site.latDeg, site.lonDeg]);
+    setTimeIndex(0);
+    let cancelled = false;
+    (async () => {
+      try {
+        const e = await api.ephemeris({
+          site: { latDeg: site.latDeg, lonDeg: site.lonDeg },
+          startUtc: START,
+          endUtc: END,
+          stepMinutes: STEP_MIN,
+          useTerrain: false,
+        });
+        if (cancelled) return;
+        setEph(e);
+        const utc = e.samples.map((s) => s.utc);
+        const b = await api.bodies({ utc: utc.length ? utc : [START] });
+        if (!cancelled) setBodies(b);
+      } catch (err) {
+        console.error(err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [site.latDeg, site.lonDeg, setTimeIndex]);
 
-  const bodySample = bodies?.samples[Math.min(timeIndex, (bodies?.samples.length ?? 1) - 1)];
-  const now = eph?.samples[0];
+  const n = Math.min(eph?.samples.length ?? 0, bodies?.samples.length ?? 0);
+  const i = n ? Math.min(timeIndex, n - 1) : 0;
+  const now = eph?.samples[i];
+  const bodySample = bodies?.samples[i];
+
   const check = useMemo(() => {
     if (!now || !bodySample) return null;
     return {
@@ -55,7 +69,7 @@ export default function HomePage() {
       <div className="stage">
         <SpaceScene
           bodies={bodies}
-          timeIndex={timeIndex}
+          timeIndex={i}
           sites={sites}
           selectedSiteId={site.id}
           onSelectSite={setSiteId}
@@ -65,52 +79,41 @@ export default function HomePage() {
       <aside className="panel">
         <h2>Landing site</h2>
         <p style={{ fontSize: 13, opacity: 0.8, marginTop: 0 }}>
-          Mock check: pick <strong>Apollo 11</strong> — fixture is near-side daytime so Earth stays high and the Sun is up.
+          Mock check: <strong>Apollo 11</strong> matches the fixtures. Drag the date slider — Moon, Sun direction and surface az/el all move together.
         </p>
         <select value={site.id} onChange={(e) => setSiteId(e.target.value)} style={{ width: "100%", marginBottom: 12 }}>
           {sites.map((s) => (
             <option key={s.id} value={s.id}>{s.name}</option>
           ))}
         </select>
+
+        <TimeSlider
+          index={i}
+          count={n}
+          utc={now?.utc}
+          onChange={setTimeIndex}
+        />
+
         <dl>
           <dt>Latitude</dt><dd>{site.latDeg.toFixed(3)}°</dd>
           <dt>Longitude</dt><dd>{site.lonDeg.toFixed(3)}°</dd>
         </dl>
 
-        <h2>Space relative (bodies)</h2>
-        {bodies && bodySample ? (
-          <>
-            <label style={{ display: "block", fontSize: 13, marginBottom: 8 }}>
-              Instant {timeIndex + 1}/{bodies.samples.length}
-              <input
-                type="range"
-                min={0}
-                max={Math.max(0, bodies.samples.length - 1)}
-                value={timeIndex}
-                onChange={(e) => setTimeIndex(Number(e.target.value))}
-                style={{ width: "100%" }}
-              />
-              <span style={{ opacity: 0.75 }}>{bodySample.utc.replace("T", " ").replace("Z", " UTC")}</span>
-            </label>
-            <dl>
-              <dt>Moon distance</dt>
-              <dd>{(moonRangeKm(bodySample.moonPosKm) / 1000).toFixed(0)} ×10³ km</dd>
-              <dt>Yellow ball</dt>
-              <dd>Sun direction (scaled)</dd>
-              <dt>Grey ball</dt>
-              <dd>Moon (real ECI)</dd>
-              <dt>Blue ball</dt>
-              <dd>Earth at origin</dd>
-            </dl>
-          </>
+        <h2>Space (bodies)</h2>
+        {bodySample ? (
+          <dl>
+            <dt>Moon distance</dt>
+            <dd>{(moonRangeKm(bodySample.moonPosKm) / 1000).toFixed(0)} ×10³ km</dd>
+            <dt>Yellow / grey / blue</dt>
+            <dd>Sun dir · Moon · Earth</dd>
+          </dl>
         ) : (
           <p>Loading…</p>
         )}
 
-        <h2>From the surface (ephemeris)</h2>
-        {eph && now ? (
+        <h2>Surface (ephemeris)</h2>
+        {now ? (
           <dl>
-            <dt>UTC</dt><dd>{now.utc.replace("T", " ").slice(0, 16)}</dd>
             <dt>Sun az / el</dt>
             <dd>{now.sun.azDeg.toFixed(1)}° / {now.sun.elDeg.toFixed(1)}° {now.sun.visible ? "✓" : "✗"}</dd>
             <dt>Earth az / el</dt>
@@ -120,12 +123,11 @@ export default function HomePage() {
               <>
                 <dt>Check</dt>
                 <dd>
-                  {check.earthUp ? "Earth above horizon" : "Earth below"} ·{" "}
-                  {check.sunUp ? "Sun above horizon" : "Sun below"} · Moon~{(check.moonRange / 1000).toFixed(0)}k km
+                  {check.earthUp ? "Earth up" : "Earth down"} · {check.sunUp ? "Sun up" : "Sun down"}
                 </dd>
               </>
             )}
-            {advanced && (
+            {advanced && eph && (
               <>
                 <dt>Sunlit window</dt><dd>{(eph.summary.sunlitFraction * 100).toFixed(0)}%</dd>
                 <dt>Earth in view</dt><dd>{(eph.summary.earthVisibleFraction * 100).toFixed(0)}%</dd>
@@ -136,7 +138,7 @@ export default function HomePage() {
           <p>Loading…</p>
         )}
         <p style={{ fontSize: 12, opacity: 0.75 }}>
-          Open <strong>Explore</strong> to look around: green axis = north (az 0°), red = east (az 90°). Match the discs to az/el.
+          <strong>Explore</strong> uses the same date slider (shared). Green = north, red = east.
         </p>
       </aside>
     </>

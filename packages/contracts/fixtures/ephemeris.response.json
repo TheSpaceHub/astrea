@@ -5,6 +5,426 @@
  },
  "samples": [
   {
+   "utc": "2027-03-01T00:00:00Z",
+   "sun": {
+    "azDeg": 271.002,
+    "elDeg": -27.95,
+    "rangeKm": 148141191.755,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 285.806,
+    "elDeg": 69.822,
+    "rangeKm": 400617.335,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-01T12:00:00Z",
+   "sun": {
+    "azDeg": 271.154,
+    "elDeg": -34.037,
+    "rangeKm": 148121992.89,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 284.351,
+    "elDeg": 69.32,
+    "rangeKm": 401830.44,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-02T00:00:00Z",
+   "sun": {
+    "azDeg": 271.339,
+    "elDeg": -40.126,
+    "rangeKm": 148103820.192,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 282.784,
+    "elDeg": 68.781,
+    "rangeKm": 402731.928,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-02T12:00:00Z",
+   "sun": {
+    "azDeg": 271.568,
+    "elDeg": -46.216,
+    "rangeKm": 148087005.92,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 281.137,
+    "elDeg": 68.212,
+    "rangeKm": 403323.404,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-03T00:00:00Z",
+   "sun": {
+    "azDeg": 271.867,
+    "elDeg": -52.306,
+    "rangeKm": 148071869.913,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 279.439,
+    "elDeg": 67.617,
+    "rangeKm": 403612.075,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-03T12:00:00Z",
+   "sun": {
+    "azDeg": 272.273,
+    "elDeg": -58.396,
+    "rangeKm": 148058719.194,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 277.712,
+    "elDeg": 67.002,
+    "rangeKm": 403610.168,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-04T00:00:00Z",
+   "sun": {
+    "azDeg": 272.867,
+    "elDeg": -64.486,
+    "rangeKm": 148047847.325,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 275.977,
+    "elDeg": 66.376,
+    "rangeKm": 403334.285,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-04T12:00:00Z",
+   "sun": {
+    "azDeg": 273.823,
+    "elDeg": -70.572,
+    "rangeKm": 148039533.445,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 274.249,
+    "elDeg": 65.743,
+    "rangeKm": 402804.697,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-05T00:00:00Z",
+   "sun": {
+    "azDeg": 275.638,
+    "elDeg": -76.65,
+    "rangeKm": 148034040.936,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 272.542,
+    "elDeg": 65.113,
+    "rangeKm": 402044.599,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-05T12:00:00Z",
+   "sun": {
+    "azDeg": 280.449,
+    "elDeg": -82.694,
+    "rangeKm": 148031615.704,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 270.867,
+    "elDeg": 64.492,
+    "rangeKm": 401079.331,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-06T00:00:00Z",
+   "sun": {
+    "azDeg": 320.934,
+    "elDeg": -88.279,
+    "rangeKm": 148032484.068,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 269.233,
+    "elDeg": 63.887,
+    "rangeKm": 399935.575,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-06T12:00:00Z",
+   "sun": {
+    "azDeg": 75.003,
+    "elDeg": -84.806,
+    "rangeKm": 148036850.294,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 267.65,
+    "elDeg": 63.305,
+    "rangeKm": 398640.553,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-07T00:00:00Z",
+   "sun": {
+    "azDeg": 83.078,
+    "elDeg": -78.798,
+    "rangeKm": 148044893.814,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 266.123,
+    "elDeg": 62.754,
+    "rangeKm": 397221.25,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-07T12:00:00Z",
+   "sun": {
+    "azDeg": 85.507,
+    "elDeg": -72.724,
+    "rangeKm": 148056766.208,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 264.661,
+    "elDeg": 62.239,
+    "rangeKm": 395703.672,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-08T00:00:00Z",
+   "sun": {
+    "azDeg": 86.676,
+    "elDeg": -66.634,
+    "rangeKm": 148072588.053,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 263.271,
+    "elDeg": 61.767,
+    "rangeKm": 394112.178,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-08T12:00:00Z",
+   "sun": {
+    "azDeg": 87.366,
+    "elDeg": -60.539,
+    "rangeKm": 148092445.741,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 261.959,
+    "elDeg": 61.344,
+    "rangeKm": 392468.918,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-09T00:00:00Z",
+   "sun": {
+    "azDeg": 87.822,
+    "elDeg": -54.441,
+    "rangeKm": 148116388.401,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 260.734,
+    "elDeg": 60.974,
+    "rangeKm": 390793.382,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-09T12:00:00Z",
+   "sun": {
+    "azDeg": 88.147,
+    "elDeg": -48.341,
+    "rangeKm": 148144425.057,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 259.603,
+    "elDeg": 60.662,
+    "rangeKm": 389102.119,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-10T00:00:00Z",
+   "sun": {
+    "azDeg": 88.391,
+    "elDeg": -42.241,
+    "rangeKm": 148176522.138,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 258.574,
+    "elDeg": 60.411,
+    "rangeKm": 387408.613,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-10T12:00:00Z",
+   "sun": {
+    "azDeg": 88.582,
+    "elDeg": -36.141,
+    "rangeKm": 148212601.47,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 257.655,
+    "elDeg": 60.226,
+    "rangeKm": 385723.35,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-11T00:00:00Z",
+   "sun": {
+    "azDeg": 88.734,
+    "elDeg": -30.04,
+    "rangeKm": 148252538.833,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 256.855,
+    "elDeg": 60.108,
+    "rangeKm": 384054.071,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-11T12:00:00Z",
+   "sun": {
+    "azDeg": 88.86,
+    "elDeg": -23.94,
+    "rangeKm": 148296163.171,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 256.183,
+    "elDeg": 60.061,
+    "rangeKm": 382406.201,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-12T00:00:00Z",
+   "sun": {
+    "azDeg": 88.964,
+    "elDeg": -17.841,
+    "rangeKm": 148343256.494,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 255.647,
+    "elDeg": 60.084,
+    "rangeKm": 380783.441,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-12T12:00:00Z",
+   "sun": {
+    "azDeg": 89.052,
+    "elDeg": -11.743,
+    "rangeKm": 148393554.508,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 255.255,
+    "elDeg": 60.179,
+    "rangeKm": 379188.488,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-13T00:00:00Z",
+   "sun": {
+    "azDeg": 89.127,
+    "elDeg": -5.646,
+    "rangeKm": 148446747.987,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 255.016,
+    "elDeg": 60.346,
+    "rangeKm": 377623.845,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-13T12:00:00Z",
+   "sun": {
+    "azDeg": 89.192,
+    "elDeg": 0.45,
+    "rangeKm": 148502484.878,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 254.938,
+    "elDeg": 60.582,
+    "rangeKm": 376092.672,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-14T00:00:00Z",
+   "sun": {
+    "azDeg": 89.246,
+    "elDeg": 6.545,
+    "rangeKm": 148560373.15,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 255.029,
+    "elDeg": 60.888,
+    "rangeKm": 374599.622,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-14T12:00:00Z",
+   "sun": {
+    "azDeg": 89.292,
+    "elDeg": 12.638,
+    "rangeKm": 148619984.392,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 255.295,
+    "elDeg": 61.26,
+    "rangeKm": 373151.606,
+    "visible": true
+   }
+  },
+  {
    "utc": "2027-03-15T00:00:00Z",
    "sun": {
     "azDeg": 89.33,
@@ -16,81 +436,6 @@
     "azDeg": 255.744,
     "elDeg": 61.693,
     "rangeKm": 371758.431,
-    "visible": true
-   }
-  },
-  {
-   "utc": "2027-03-15T02:00:00Z",
-   "sun": {
-    "azDeg": 89.335,
-    "elDeg": 19.745,
-    "rangeKm": 148691092.665,
-    "visible": true
-   },
-   "earth": {
-    "azDeg": 255.836,
-    "elDeg": 61.771,
-    "rangeKm": 371532.439,
-    "visible": true
-   }
-  },
-  {
-   "utc": "2027-03-15T04:00:00Z",
-   "sun": {
-    "azDeg": 89.341,
-    "elDeg": 20.76,
-    "rangeKm": 148701346.425,
-    "visible": true
-   },
-   "earth": {
-    "azDeg": 255.934,
-    "elDeg": 61.851,
-    "rangeKm": 371308.397,
-    "visible": true
-   }
-  },
-  {
-   "utc": "2027-03-15T06:00:00Z",
-   "sun": {
-    "azDeg": 89.346,
-    "elDeg": 21.775,
-    "rangeKm": 148711617.11,
-    "visible": true
-   },
-   "earth": {
-    "azDeg": 256.038,
-    "elDeg": 61.932,
-    "rangeKm": 371086.38,
-    "visible": true
-   }
-  },
-  {
-   "utc": "2027-03-15T08:00:00Z",
-   "sun": {
-    "azDeg": 89.35,
-    "elDeg": 22.79,
-    "rangeKm": 148721902.372,
-    "visible": true
-   },
-   "earth": {
-    "azDeg": 256.146,
-    "elDeg": 62.015,
-    "rangeKm": 370866.463,
-    "visible": true
-   }
-  },
-  {
-   "utc": "2027-03-15T10:00:00Z",
-   "sun": {
-    "azDeg": 89.355,
-    "elDeg": 23.805,
-    "rangeKm": 148732199.846,
-    "visible": true
-   },
-   "earth": {
-    "azDeg": 256.26,
-    "elDeg": 62.099,
-    "rangeKm": 370648.725,
     "visible": true
    }
   },
@@ -110,81 +455,6 @@
    }
   },
   {
-   "utc": "2027-03-15T14:00:00Z",
-   "sun": {
-    "azDeg": 89.363,
-    "elDeg": 25.834,
-    "rangeKm": 148752821.916,
-    "visible": true
-   },
-   "earth": {
-    "azDeg": 256.504,
-    "elDeg": 62.272,
-    "rangeKm": 370220.114,
-    "visible": true
-   }
-  },
-  {
-   "utc": "2027-03-15T16:00:00Z",
-   "sun": {
-    "azDeg": 89.367,
-    "elDeg": 26.849,
-    "rangeKm": 148763141.724,
-    "visible": true
-   },
-   "earth": {
-    "azDeg": 256.634,
-    "elDeg": 62.36,
-    "rangeKm": 370009.413,
-    "visible": true
-   }
-  },
-  {
-   "utc": "2027-03-15T18:00:00Z",
-   "sun": {
-    "azDeg": 89.371,
-    "elDeg": 27.864,
-    "rangeKm": 148773464.172,
-    "visible": true
-   },
-   "earth": {
-    "azDeg": 256.77,
-    "elDeg": 62.45,
-    "rangeKm": 369801.233,
-    "visible": true
-   }
-  },
-  {
-   "utc": "2027-03-15T20:00:00Z",
-   "sun": {
-    "azDeg": 89.374,
-    "elDeg": 28.878,
-    "rangeKm": 148783786.841,
-    "visible": true
-   },
-   "earth": {
-    "azDeg": 256.91,
-    "elDeg": 62.542,
-    "rangeKm": 369595.668,
-    "visible": true
-   }
-  },
-  {
-   "utc": "2027-03-15T22:00:00Z",
-   "sun": {
-    "azDeg": 89.377,
-    "elDeg": 29.893,
-    "rangeKm": 148794107.305,
-    "visible": true
-   },
-   "earth": {
-    "azDeg": 257.057,
-    "elDeg": 62.634,
-    "rangeKm": 369392.811,
-    "visible": true
-   }
-  },
-  {
    "utc": "2027-03-16T00:00:00Z",
    "sun": {
     "azDeg": 89.38,
@@ -198,13 +468,433 @@
     "rangeKm": 369192.761,
     "visible": true
    }
+  },
+  {
+   "utc": "2027-03-16T12:00:00Z",
+   "sun": {
+    "azDeg": 89.391,
+    "elDeg": 36.994,
+    "rangeKm": 148866083.749,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 258.232,
+    "elDeg": 63.316,
+    "rangeKm": 368057.178,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-17T00:00:00Z",
+   "sun": {
+    "azDeg": 89.389,
+    "elDeg": 43.079,
+    "rangeKm": 148926960.227,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 259.453,
+    "elDeg": 63.941,
+    "rangeKm": 367049.833,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-17T12:00:00Z",
+   "sun": {
+    "azDeg": 89.371,
+    "elDeg": 49.163,
+    "rangeKm": 148986525.792,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 260.868,
+    "elDeg": 64.593,
+    "rangeKm": 366196.512,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-18T00:00:00Z",
+   "sun": {
+    "azDeg": 89.329,
+    "elDeg": 55.244,
+    "rangeKm": 149044264.856,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 262.474,
+    "elDeg": 65.262,
+    "rangeKm": 365524.483,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-18T12:00:00Z",
+   "sun": {
+    "azDeg": 89.248,
+    "elDeg": 61.325,
+    "rangeKm": 149099682.684,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 264.26,
+    "elDeg": 65.937,
+    "rangeKm": 365061.246,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-19T00:00:00Z",
+   "sun": {
+    "azDeg": 89.101,
+    "elDeg": 67.403,
+    "rangeKm": 149152315.297,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 266.211,
+    "elDeg": 66.606,
+    "rangeKm": 364833.099,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-19T12:00:00Z",
+   "sun": {
+    "azDeg": 88.814,
+    "elDeg": 73.48,
+    "rangeKm": 149201739.213,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 268.306,
+    "elDeg": 67.258,
+    "rangeKm": 364863.582,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-20T00:00:00Z",
+   "sun": {
+    "azDeg": 88.144,
+    "elDeg": 79.555,
+    "rangeKm": 149247580.576,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 270.516,
+    "elDeg": 67.879,
+    "rangeKm": 365171.91,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-20T12:00:00Z",
+   "sun": {
+    "azDeg": 85.501,
+    "elDeg": 85.623,
+    "rangeKm": 149289523.186,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 272.802,
+    "elDeg": 68.461,
+    "rangeKm": 365771.52,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-21T00:00:00Z",
+   "sun": {
+    "azDeg": 281.783,
+    "elDeg": 88.251,
+    "rangeKm": 149327314.957,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 275.121,
+    "elDeg": 68.994,
+    "rangeKm": 366668.838,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-21T12:00:00Z",
+   "sun": {
+    "azDeg": 272.79,
+    "elDeg": 82.204,
+    "rangeKm": 149360772.392,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 277.421,
+    "elDeg": 69.469,
+    "rangeKm": 367862.366,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-22T00:00:00Z",
+   "sun": {
+    "azDeg": 271.698,
+    "elDeg": 76.133,
+    "rangeKm": 149389782.817,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 279.645,
+    "elDeg": 69.882,
+    "rangeKm": 369342.174,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-22T12:00:00Z",
+   "sun": {
+    "azDeg": 271.297,
+    "elDeg": 70.059,
+    "rangeKm": 149414304.27,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 281.735,
+    "elDeg": 70.23,
+    "rangeKm": 371089.828,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-23T00:00:00Z",
+   "sun": {
+    "azDeg": 271.105,
+    "elDeg": 63.985,
+    "rangeKm": 149434363.134,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 283.636,
+    "elDeg": 70.511,
+    "rangeKm": 373078.757,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-23T12:00:00Z",
+   "sun": {
+    "azDeg": 271.003,
+    "elDeg": 57.91,
+    "rangeKm": 149450049.773,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 285.296,
+    "elDeg": 70.726,
+    "rangeKm": 375275.025,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-24T00:00:00Z",
+   "sun": {
+    "azDeg": 270.95,
+    "elDeg": 51.835,
+    "rangeKm": 149461512.581,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 286.671,
+    "elDeg": 70.875,
+    "rangeKm": 377638.432,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-24T12:00:00Z",
+   "sun": {
+    "azDeg": 270.927,
+    "elDeg": 45.758,
+    "rangeKm": 149468950.921,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 287.73,
+    "elDeg": 70.961,
+    "rangeKm": 380123.863,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-25T00:00:00Z",
+   "sun": {
+    "azDeg": 270.924,
+    "elDeg": 39.681,
+    "rangeKm": 149472607.473,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 288.45,
+    "elDeg": 70.984,
+    "rangeKm": 382682.78,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-25T12:00:00Z",
+   "sun": {
+    "azDeg": 270.936,
+    "elDeg": 33.603,
+    "rangeKm": 149472760.465,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 288.825,
+    "elDeg": 70.947,
+    "rangeKm": 385264.771,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-26T00:00:00Z",
+   "sun": {
+    "azDeg": 270.96,
+    "elDeg": 27.523,
+    "rangeKm": 149469716.212,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 288.856,
+    "elDeg": 70.85,
+    "rangeKm": 387819.066,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-26T12:00:00Z",
+   "sun": {
+    "azDeg": 270.995,
+    "elDeg": 21.442,
+    "rangeKm": 149463802.263,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 288.561,
+    "elDeg": 70.693,
+    "rangeKm": 390295.954,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-27T00:00:00Z",
+   "sun": {
+    "azDeg": 271.04,
+    "elDeg": 15.36,
+    "rangeKm": 149455361.375,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 287.962,
+    "elDeg": 70.476,
+    "rangeKm": 392648.06,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-27T12:00:00Z",
+   "sun": {
+    "azDeg": 271.096,
+    "elDeg": 9.277,
+    "rangeKm": 149444746.421,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 287.091,
+    "elDeg": 70.199,
+    "rangeKm": 394831.451,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-28T00:00:00Z",
+   "sun": {
+    "azDeg": 271.163,
+    "elDeg": 3.192,
+    "rangeKm": 149432316.26,
+    "visible": true
+   },
+   "earth": {
+    "azDeg": 285.987,
+    "elDeg": 69.862,
+    "rangeKm": 396806.55,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-28T12:00:00Z",
+   "sun": {
+    "azDeg": 271.241,
+    "elDeg": -2.894,
+    "rangeKm": 149418432.52,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 284.689,
+    "elDeg": 69.468,
+    "rangeKm": 398538.879,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-29T00:00:00Z",
+   "sun": {
+    "azDeg": 271.334,
+    "elDeg": -8.982,
+    "rangeKm": 149403457.206,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 283.237,
+    "elDeg": 69.018,
+    "rangeKm": 399999.617,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-29T12:00:00Z",
+   "sun": {
+    "azDeg": 271.444,
+    "elDeg": -15.071,
+    "rangeKm": 149387751.008,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 281.671,
+    "elDeg": 68.516,
+    "rangeKm": 401165.995,
+    "visible": true
+   }
+  },
+  {
+   "utc": "2027-03-30T00:00:00Z",
+   "sun": {
+    "azDeg": 271.575,
+    "elDeg": -21.161,
+    "rangeKm": 149371672.162,
+    "visible": false
+   },
+   "earth": {
+    "azDeg": 280.026,
+    "elDeg": 67.969,
+    "rangeKm": 402021.553,
+    "visible": true
+   }
   }
  ],
  "horizon": null,
  "summary": {
-  "sunlitFraction": 1.0,
+  "sunlitFraction": 0.5084745762711864,
   "earthVisibleFraction": 1.0,
-  "nextSunsetUtc": null,
+  "nextSunsetUtc": "2027-03-28T12:00:00Z",
   "nextEarthsetUtc": null
  }
 }

@@ -1,29 +1,20 @@
-# Mock data for checking relative positions
+# Mock data + date slider
 
-Regenerated with DE440 (`tools_write_fixtures.py`). Default UI site: **Apollo 11**.
+Fixtures: **Apollo 11**, 2027-03-01 → 03-30, every 12 h (**59** aligned samples for ephemeris **and** bodies).
 
-## How to check
+## How to use
 
-1. `npm run dev` → http://localhost:3000  
-2. Stay on **Apollo 11** (default).  
-3. **Home:** grey = Moon, blue = Earth (origin), yellow = Sun direction. Slider moves time. Panel shows surface az/el.  
-4. **Explore → Start:** drag to look. **Green** = north (az 0°), **red** = east (az 90°). Yellow disc = Sun, blue = Earth — match the HUD az/el.
+```bash
+npm run dev
+```
 
-## Ephemeris fixture (Apollo 11, 2027-03-15, no terrain)
+1. **Home** — drag **Date / time**. Grey Moon moves; yellow Sun direction updates; panel az/el update.  
+2. **Explore** — same slider (shared). Start, look around; Sun/Earth discs follow the date.  
+3. Green = north (az 0°), red = east (az 90°).
 
-| | Azimuth | Elevation | Visible |
-|---|---|---|---|
-| **Sun** | ~89.3° (almost due east) | ~+18.7° | yes |
-| **Earth** | ~255.7° | ~+61.7° | yes |
+## Regenerate
 
-- Earth high in the sky all day (near side) — expected.  
-- Sun up in this window (`sunlitFraction` = 1).  
-- Earth range ~ lunar distance (~400 000 km).
-
-## Bodies fixture
-
-Moon distance ~390–405 000 km across samples; Sun ~1 AU. Slider on Home should move the grey Moon.
-
-## Trajectory
-
-Still placeholder path; `moonPosAtArrivalKm` is the real DE440 Moon.
+```bash
+cd services/api
+python tools_write_fixtures.py   # keeps bodies utc list = ephemeris samples
+```
