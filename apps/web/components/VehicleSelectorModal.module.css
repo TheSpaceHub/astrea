@@ -12,9 +12,6 @@
   --muted: #8a94a6;
   --dim: #5d6676;
   --caution: #f59e0b;
-  /* NASA identity colours */
-  --nasa-red: #fc3d21;
-  --nasa-blue: #0b3d91;
   /* One typeface everywhere: Helvetica, with tabular figures for every value. */
   --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -72,10 +69,9 @@
 }
 .headerTitle {
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--nasa-red);
 }
 .headerSub { font: 11px/1 var(--mono); color: var(--dim); }
 .spacer { flex: 1; }
@@ -207,9 +203,8 @@
 .divider { width: 1px; align-self: stretch; background: var(--rule); }
 .nameBlock { display: grid; gap: 4px; min-width: 0; }
 .name {
-  color: var(--nasa-blue);
   font-size: 22px;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: -0.005em;
   white-space: nowrap;
   overflow: hidden;
