@@ -1,0 +1,31 @@
+{
+  "generatedFrom": "DE440 via tools_write_fixtures.py",
+  "ephemeris": {
+    "site": "shackleton-ridge (-89.45, -137)",
+    "window": "2027-03-01 → 2027-03-30 step 12h",
+    "sunlitFraction": 0.0,
+    "earthVisibleFraction": 0.39,
+    "sample0": {
+      "utc": "2027-03-01T00:00:00Z",
+      "sunElDeg": -0.164,
+      "sunVisible": false,
+      "earthElDeg": -6.679,
+      "earthRangeKm": 402447,
+      "earthVisible": false
+    },
+    "note": "South-pole March: Sun stays down behind demo skyline; Earth peeks in/out with libration."
+  },
+  "bodies": {
+    "moonRangeKm": [402209, 404897, 398756, 388933],
+    "sunRangeMkm": [148.2, 148.3, 148.4, 148.5],
+    "note": "Moon distance varies ~390–405 thousand km; Sun ~1 AU."
+  },
+  "trajectory": {
+    "route": "Kennedy → Shackleton",
+    "solver": "placeholder",
+    "moonAtArrivalKm": 404897,
+    "totalDeltaVKmS": 5.9,
+    "feasible": false,
+    "note": "Arrival Moon matches bodies; vehicle cannot afford the placeholder Δv budget."
+  }
+}
