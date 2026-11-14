@@ -105,6 +105,35 @@ export const TrajectoryResponse = z.object({
   solver: z.string(), // e.g. "placeholder", "patched-conic", "lambert+rk"
 });
 
+/* ---------- POST /launch-windows : launch windows on Earth for a landing site and time ---------- */
+export const LaunchWindowsRequest = z.object({
+  launch: LatLon, // on Earth, geodetic
+  landing: LatLon, // on the Moon, selenographic
+  landingUtc: Utc,
+});
+export const LaunchWindow = z.object({
+  openUtc: Utc,
+  closeUtc: Utc,
+  bestUtc: Utc, // azimuth closest to due east
+  azimuthDeg: z.number(),
+  inclinationDeg: z.number(),
+  tliUtc: Utc,
+  parkingCoastH: z.number(),
+  transferH: z.number(),
+});
+export const LaunchWindowsResponse = z.object({
+  landingUtc: Utc,
+  arrivalUtc: Utc,
+  nominalTliUtc: Utc,
+  moonRaDeg: z.number(),
+  moonDecDeg: z.number(),
+  moonRangeKm: z.number(),
+  tliDeltaVKmS: z.number(),
+  lunarOrbitInclinationMinDeg: z.number(),
+  freeReturnPossible: z.boolean(),
+  windows: z.array(LaunchWindow),
+});
+
 /* ---------- static map layers (written by pipeline/, read by the web app) ---------- */
 export const LayerId = z.enum(["risk", "illumination", "earth_visibility", "slope", "elevation"]);
 export const Layer = z.object({
@@ -133,5 +162,8 @@ export type BodiesRequest = z.infer<typeof BodiesRequest>;
 export type BodiesResponse = z.infer<typeof BodiesResponse>;
 export type TrajectoryRequest = z.infer<typeof TrajectoryRequest>;
 export type TrajectoryResponse = z.infer<typeof TrajectoryResponse>;
+export type LaunchWindowsRequest = z.infer<typeof LaunchWindowsRequest>;
+export type LaunchWindow = z.infer<typeof LaunchWindow>;
+export type LaunchWindowsResponse = z.infer<typeof LaunchWindowsResponse>;
 export type Layer = z.infer<typeof Layer>;
 export type LayerManifest = z.infer<typeof LayerManifest>;

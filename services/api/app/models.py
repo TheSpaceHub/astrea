@@ -122,6 +122,37 @@ class TrajectoryResponse(Model):
     solver: str
 
 
+# ---- /launch-windows (services/api/app/core/launch_windows.py)
+class LaunchWindowsRequest(Model):
+    launch: LatLon
+    landing: LatLon
+    landingUtc: str
+
+
+class LaunchWindow(Model):
+    openUtc: str
+    closeUtc: str
+    bestUtc: str
+    azimuthDeg: float
+    inclinationDeg: float
+    tliUtc: str
+    parkingCoastH: float
+    transferH: float
+
+
+class LaunchWindowsResponse(Model):
+    landingUtc: str
+    arrivalUtc: str
+    nominalTliUtc: str
+    moonRaDeg: float
+    moonDecDeg: float
+    moonRangeKm: float
+    tliDeltaVKmS: float
+    lunarOrbitInclinationMinDeg: float
+    freeReturnPossible: bool
+    windows: list[LaunchWindow]
+
+
 # ---- static layer manifest (written by pipeline/)
 class Layer(Model):
     id: Literal["risk", "illumination", "earth_visibility", "slope", "elevation"]
