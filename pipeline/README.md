@@ -22,6 +22,7 @@ steps/    one script per step, run in order
 | 9 | `steps/09_prepare_scene_textures.mjs` | NASA CGI Moon Kit TIFFs | browser Moon color/elevation maps |
 | 10 | `steps/10_prepare_esqueleton_site.mjs` | Gaia Sky 8k Moon maps + Site 04 5 m DEM under `raw/` | `apps/web/public/textures/moon-site04/*` |
 | 11 | `steps/11_publish_gaia_best.mjs` | `out/gaia/gaia-dr3-best-v1.*` | `apps/web/public/gaia/*` for `/explore` |
+| 12 | `steps/12_prepare_apollo17_assets.mjs` | LROC color, LOLA global DEM, Apollo 17 NAC DTM | `apps/web/public/textures/apollo17/*` |
 
 Already wired into step 1 (real elevation, every pixel is a height):
 
@@ -58,3 +59,11 @@ node steps/11_publish_gaia_best.mjs
 Run `node steps/10_prepare_esqueleton_site.mjs` to prepare the Gaia Sky 8k Moon albedo,
 height and normal maps and crop the supplied Site 04 elevation raster around its four ROI
 centers. The `/explore` mesh uses that 5 m/pixel float DEM at `esqueleton-point`.
+
+For Taurus–Littrow, run `node steps/12_prepare_apollo17_assets.mjs`. It converts the
+available LROC 4k global color map and LOLA 4 px/degree height map. These global maps are
+for background use; the DEM is about 7.6 km/pixel and cannot shape a local landscape. The
+Apollo 17 label `raw/NAC_DTM_APOLLO17.LBL` describes a local 5 m/pixel DEM, but the image
+it references (`raw/NAC_DTM_APOLLO17.TIF`) is not currently present. When that TIFF is
+added, the same step crops a 4 km float32 terrain tile around the Apollo 17 landing site.
+No high-resolution Apollo 17 surface mesh can be generated from the label alone.

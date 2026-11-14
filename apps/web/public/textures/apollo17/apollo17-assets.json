@@ -1,0 +1,41 @@
+{
+  "site": {
+    "id": "apollo-17",
+    "name": "Taurus-Littrow",
+    "latDeg": 20.191,
+    "lonDeg": 30.772
+  },
+  "globalColor": "lroc-color-global-4k.jpg",
+  "globalHeight": {
+    "file": "lunar-height-global-4ppd.png",
+    "width": 1440,
+    "height": 720,
+    "source": "pipeline/raw/ldem_4.tif",
+    "sourceHeightRangeKm": [
+      -8.878499984741211,
+      10.504000663757324
+    ],
+    "pixelsPerDegree": 4,
+    "nominalGroundResolutionKmAtEquator": 7.58083760603737,
+    "use": "global low-resolution relief/background only; not suitable for local Apollo 17 surface geometry"
+  },
+  "localDtm": {
+    "available": false,
+    "label": "pipeline/raw/NAC_DTM_APOLLO17.LBL",
+    "source": "pipeline/raw/NAC_DTM_APOLLO17.TIF",
+    "northDeg": 21.3033847,
+    "southDeg": 19.3906673,
+    "eastDeg": 31.6578316,
+    "westDeg": 29.905747,
+    "width": 9985,
+    "height": 11600,
+    "resolutionM": 4.9999999999999,
+    "noData": -3.40282266e+38,
+    "sourceNote": "The 5 m/pixel Apollo 17 DTM label is present. The binary image file named in the label must also be placed in pipeline/raw to generate a local mesh tile."
+  },
+  "sources": {
+    "color": "LROC lroc_color_16bit_srgb_4k.tif",
+    "globalHeight": "LOLA ldem_4.tif",
+    "localHeightLabel": "LROC NAC_DTM_APOLLO17.LBL"
+  }
+}
