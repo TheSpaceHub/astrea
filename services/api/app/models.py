@@ -211,7 +211,8 @@ class MapRegion(Model):
     lonMaxDeg: float = Field(ge=-180, le=180)
 
 
-MapLayer = Literal["pass", "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours"]
+MapLayer = Literal["pass", "passSun", "passDark", "passEarth", "passBlackout", "passSlope",
+                   "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours"]
 
 
 class MissionMapRequest(Model):
@@ -223,9 +224,20 @@ class MissionMapRequest(Model):
     top: int = Field(20, ge=0, le=200)
     spacingKm: float = Field(10, gt=0)
     maxImageWidth: int = Field(2048, ge=64, le=11520)
+    exact: bool = False  # solve every cell fully: one map per condition, all metrics, and a data file (slower)
 
 
 class MapLegend(Model):
+    description: str
+    min: Optional[float] = None
+    max: Optional[float] = None
+    note: Optional[str] = None
+    colors: Optional[dict[str, str]] = None
+
+
+class MapImage(Model):
+    layer: MapLayer
+    url: str  # relative to the API base URL
     description: str
     min: Optional[float] = None
     max: Optional[float] = None
@@ -253,11 +265,14 @@ class MissionMapResponse(Model):
     startUtc: str
     endUtc: str
     layer: MapLayer
+    exact: bool = False
     region: MapRegion  # exact bounds of the image (equirectangular, north up)
     imageUrl: str      # relative to the API base URL
     imageWidth: int
     imageHeight: int
     legend: MapLegend
+    images: list[MapImage] = []      # every layer computed: pass, one per condition (exact), metrics
+    dataUrl: Optional[str] = None    # exact: GeoTIFF of the numbers per pixel (float32 bands, named)
     cells: MapCells
     backend: str
     seconds: float

@@ -29,8 +29,9 @@ export interface ApiClient {
   missionSite(req: S.MissionSiteRequest): Promise<S.MissionSiteResponse>;
   /** Which cells meet the power/comms constraints during a window; image at mapImageUrl(res). */
   missionMap(req: S.MissionMapRequest): Promise<S.MissionMapResponse>;
-  /** Absolute URL of a mission map image (null in mock mode: there is no image). */
-  mapImageUrl(res: S.MissionMapResponse): string | null;
+  /** Absolute URL of a mission map image (null in mock mode: there is no image). Pass a layer's url
+   *  from res.images, or nothing for the main image. */
+  mapImageUrl(res: S.MissionMapResponse, url?: string): string | null;
   risk(req: S.RiskEvaluateRequest): Promise<S.RiskEvaluateResponse>;
   /** Parametric south-polar viability map; regenerates when craft / window change. */
   riskMap(req: S.RiskMapRequest): Promise<S.RiskMapResponse>;
@@ -138,7 +139,7 @@ export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } =
     launchWindows: (req) => post("/launch-windows", req, S.LaunchWindowsResponse),
     missionSite: (req) => post("/mission/site", req, S.MissionSiteResponse),
     missionMap: (req) => post("/mission/map", req, S.MissionMapResponse),
-    mapImageUrl: (res) => `${baseUrl}${res.imageUrl}`,
+    mapImageUrl: (res, url) => `${baseUrl}${url ?? res.imageUrl}`,
     risk: (req) => post("/risk", req, S.RiskEvaluateResponse),
     riskMap: (req) => post("/risk/map", req, S.RiskMapResponse),
     layers: async () => {

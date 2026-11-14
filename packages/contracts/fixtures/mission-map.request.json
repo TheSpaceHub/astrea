@@ -1,9 +1,20 @@
 {
  "startUtc": "2027-03-05T00:00:00Z",
  "days": 4,
- "constraints": {"minSunFraction": 0.9, "maxDarkHours": 6, "maxSlopeDeg": 15},
- "region": {"latMinDeg": -90, "latMaxDeg": -85, "lonMinDeg": -180, "lonMaxDeg": 180},
+ "constraints": {
+  "minSunFraction": 0.9,
+  "maxDarkHours": 6,
+  "maxSlopeDeg": 15,
+  "minEarthFraction": 0.5
+ },
+ "region": {
+  "latMinDeg": -90,
+  "latMaxDeg": -85,
+  "lonMinDeg": -180,
+  "lonMaxDeg": 180
+ },
  "layer": "pass",
  "top": 5,
- "maxImageWidth": 1024
+ "maxImageWidth": 1024,
+ "exact": true
 }

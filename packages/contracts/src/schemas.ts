@@ -266,7 +266,10 @@ export const MapRegion = z.object({
   lonMinDeg: z.number().min(-180).max(180),
   lonMaxDeg: z.number().min(-180).max(180),
 });
-export const MapLayer = z.enum(["pass", "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours"]);
+export const MapLayer = z.enum([
+  "pass", "passSun", "passDark", "passEarth", "passBlackout", "passSlope",
+  "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours",
+]);
 export const MissionMapRequest = z.object({
   startUtc: Utc,
   days: z.number().gt(0).max(400),
@@ -276,6 +279,16 @@ export const MissionMapRequest = z.object({
   top: z.number().int().min(0).max(200).default(20),
   spacingKm: z.number().gt(0).default(10),
   maxImageWidth: z.number().int().min(64).max(11520).default(2048),
+  exact: z.boolean().default(false), // solve every cell fully: one map per condition, all metrics, a data file
+});
+export const MapImage = z.object({
+  layer: MapLayer,
+  url: z.string(), // relative to the API base URL
+  description: z.string(),
+  min: z.number().nullish(),
+  max: z.number().nullish(),
+  note: z.string().nullish(),
+  colors: z.record(z.string(), z.string()).nullish(),
 });
 export const TopSite = z.object({
   site: LatLon,
@@ -288,6 +301,7 @@ export const MissionMapResponse = z.object({
   startUtc: Utc,
   endUtc: Utc,
   layer: MapLayer,
+  exact: z.boolean().default(false),
   region: MapRegion, // exact bounds of the image (equirectangular, north up)
   imageUrl: z.string(), // relative to the API base URL
   imageWidth: z.number().int(),
@@ -299,6 +313,8 @@ export const MissionMapResponse = z.object({
     note: z.string().nullish(),
     colors: z.record(z.string(), z.string()).nullish(),
   }),
+  images: z.array(MapImage).default([]), // every layer computed: pass, one per condition (exact), metrics
+  dataUrl: z.string().nullish(), // exact: GeoTIFF of the numbers per pixel (float32 bands, named)
   cells: z.object({
     total: z.number().int(),
     passing: z.number().int(),
@@ -356,6 +372,7 @@ export type MissionMapRequest = z.input<typeof MissionMapRequest>;
 export type MissionMapResponse = z.infer<typeof MissionMapResponse>;
 export type MapLayer = z.infer<typeof MapLayer>;
 export type TopSite = z.infer<typeof TopSite>;
+export type MapImage = z.infer<typeof MapImage>;
 export type RiskEvaluateRequest = z.input<typeof RiskEvaluateRequest>;
 export type RiskEvaluateResponse = z.infer<typeof RiskEvaluateResponse>;
 export type RiskMapRequest = z.input<typeof RiskMapRequest>;
