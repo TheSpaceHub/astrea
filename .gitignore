@@ -19,3 +19,8 @@ apps/web/certificates/
 
 # macOS Finder metadata
 .DS_Store
+
+# NASA SVS Moon Kit originals (hundreds of MB; GitHub rejects >100 MB). Web versions live in apps/web/public/moon
+data/visualizacion de la luna/
+# 8k relief map is ~40 MB and the site only loads the 4k one
+apps/web/public/moon/moon_slope_8k.png
