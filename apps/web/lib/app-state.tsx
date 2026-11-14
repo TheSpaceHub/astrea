@@ -108,6 +108,9 @@ interface AppState {
   applyPreset(presetId: (typeof RANGE_PRESETS)[number]["id"]): void;
   /** Set by Plan a launch when the flight animation lands; /explore plays the touchdown. */
   landingPending: boolean;
+  /** Surface view of the selected site: floating preview, full screen, or closed. */
+  surfaceMode: "pip" | "full" | null;
+  setSurfaceMode(mode: "pip" | "full" | null): void;
   setLandingPending(v: boolean): void;
   /** Arrival time of the last computed trajectory (TrajectoryResponse.arrivalUtc). */
   arrivalUtc: string | null;
@@ -134,6 +137,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [stayEndDate, setStayEndDateRaw] = useState(DEFAULT_STAY_END_DATE);
   const [timeIndex, setTimeIndex] = useState(0);
   const [landingPending, setLandingPending] = useState(false);
+  const [surfaceMode, setSurfaceMode] = useState<"pip" | "full" | null>(null);
   const [arrivalUtc, setArrivalUtc] = useState<string | null>(null);
   const [stepMinutes, setStepMinutes] = useState<number>(RANGE_PRESETS[0].stepMinutes);
   const [showRiskOverlay3D, setShowRiskOverlay3D] = useState(false);
@@ -214,6 +218,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setStepMinutes(RANGE_PRESETS[0].stepMinutes);
     setTimeIndex(0);
     setHomeResetCount((c) => c + 1);
+    setSurfaceMode(null);
   }, [setLaunchVehicle]);
 
   const value = useMemo(
@@ -257,6 +262,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       resetToHome,
       landingPending,
       setLandingPending,
+      surfaceMode,
+      setSurfaceMode,
       arrivalUtc,
       setArrivalUtc,
     }),
@@ -288,6 +295,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       resetToHome,
       landingPending,
       arrivalUtc,
+      surfaceMode,
     ],
   );
 

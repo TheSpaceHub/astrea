@@ -139,36 +139,115 @@ float surveyLines(vec2 p, float cell) {
   vec2 q = p / cell;
   vec3 c = vec3(q.x, q.y, q.x - q.y);
   vec3 f = abs(fract(c - 0.5) - 0.5);
-  vec3 w = max(fwidth(c), vec3(1e-4));
-  vec3 l = 1.0 - smoothstep(w * 0.2, w * 1.0, f);
-  vec3 dense = 1.0 - smoothstep(0.12, 0.38, w);
+  // Screen-space distance to the line: gradient length, not fwidth, so lines stay ~1 px wide
+  // even when the ground is seen at a grazing angle.
+  vec3 gx = dFdx(c), gy = dFdy(c);
+  vec3 g = max(sqrt(gx * gx + gy * gy), vec3(1e-5));
+  vec3 px = f / g;
+  vec3 l = 1.0 - smoothstep(0.15, 0.85, px);
+  vec3 dense = 1.0 - smoothstep(0.08, 0.3, g);
   l *= dense;
   return max(max(l.x, l.y), l.z * 0.85);
 }
 `;
 
-function withSurveyMesh(material: MeshStandardMaterial, opacity: { value: number }) {
+/* ---------- regolith: granular albedo + procedural micro-relief (bump only, below DEM resolution) ---------- */
+
+const REGOLITH_GLSL = /* glsl */ `
+uniform float uSeed;
+float rgHash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec2 rgHash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
+float rgNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = rgHash12(i), b = rgHash12(i + vec2(1.0, 0.0)), c = rgHash12(i + vec2(0.0, 1.0)), d = rgHash12(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y) * 2.0 - 1.0;
+}
+// Simple bowl craters on a jittered grid: ~0.2 D deep with a raised rim.
+float rgCraters(vec2 p, float cell, float fp) {
+  float fade = 1.0 - smoothstep(cell * 0.06, cell * 0.22, fp);
+  if (fade <= 0.0) return 0.0;
+  vec2 g = floor(p / cell);
+  float h = 0.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec2 c = g + vec2(float(i), float(j));
+      if (rgHash12(c * 1.7 + uSeed) < 0.4) continue;
+      vec2 centre = (c + 0.2 + 0.6 * rgHash22(c + uSeed)) * cell;
+      float r = cell * (0.1 + 0.3 * rgHash12(c * 3.1 + uSeed));
+      float x = length(p - centre) / r;
+      h += x < 1.0 ? (-(1.0 - x * x) * 0.2 + 0.04 * pow(x, 6.0)) * r : 0.04 * r * exp(-pow((x - 1.0) / 0.35, 2.0));
+    }
+  }
+  return h * fade;
+}
+// Band-limited fBm: each octave fades out once a pixel covers it, so distant ground does not shimmer.
+float rgHeight(vec2 p, float fp) {
+  float h = 0.0, amp = 0.14, lambda = 6.0;
+  for (int o = 0; o < 6; o++) {
+    float w = 1.0 - smoothstep(lambda * 0.12, lambda * 0.35, fp);
+    h += amp * w * rgNoise(p / lambda + float(o) * 17.31 + uSeed);
+    amp *= 0.5;
+    lambda *= 0.5;
+  }
+  return h + rgCraters(p, 9.0, fp) + rgCraters(p + 31.7, 36.0, fp);
+}
+`;
+
+function regolithMaterial(map: Texture, survey: { value: number }, seed: { value: number }) {
+  const material = new MeshStandardMaterial({ map, roughness: 0.92, metalness: 0, color: new Color(1, 1, 1) });
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uSurveyOpacity = opacity;
+    shader.uniforms.uSurveyOpacity = survey;
+    shader.uniforms.uSeed = seed;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vSurveyWorld;")
       .replace("#include <project_vertex>", "#include <project_vertex>\nvSurveyWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${SURVEY_GLSL}`)
+      .replace("#include <common>", `#include <common>\n${SURVEY_GLSL}\n${REGOLITH_GLSL}`)
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        float rgFp = length(fwidth(vSurveyWorld.xz));
+        float rgH = rgHeight(vSurveyWorld.xz, rgFp);
+        {
+          // Grey mineral regolith: LROC brightness, desaturated, with grain and metre-scale patches.
+          float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          float grain = rgNoise(vSurveyWorld.xz * 3.1 + uSeed) * (1.0 - smoothstep(0.04, 0.25, rgFp));
+          float patchy = rgNoise(vSurveyWorld.xz / 37.0 + uSeed * 0.3);
+          float rim = clamp(rgH * 0.25, -1.0, 1.0);
+          diffuseColor.rgb = vec3(lum) * vec3(1.0, 0.985, 0.955) * (0.92 + 0.1 * grain + 0.1 * patchy + 0.04 * rim);
+        }`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+        {
+          // Bump from the procedural height (Mikkelsen surface gradient, view space).
+          vec3 sp = -vViewPosition;
+          vec3 dpdx = dFdx(sp), dpdy = dFdy(sp);
+          float dhx = dFdx(rgH), dhy = dFdy(rgH);
+          vec3 r1 = cross(dpdy, normal), r2 = cross(normal, dpdx);
+          float det = dot(dpdx, r1);
+          vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
+          normal = normalize(abs(det) * normal - grad);
+        }`,
+      )
       .replace(
         "#include <opaque_fragment>",
         `#include <opaque_fragment>
         if (uSurveyOpacity > 0.0) {
           float d = distance(vSurveyWorld, cameraPosition);
-          float fine = surveyLines(vSurveyWorld.xz, 10.0) * (1.0 - smoothstep(120.0, 420.0, d));
+          float fine = surveyLines(vSurveyWorld.xz, 10.0) * (1.0 - smoothstep(160.0, 520.0, d));
           float mid = surveyLines(vSurveyWorld.xz, 50.0) * (1.0 - smoothstep(1800.0, 4200.0, d));
           float coarse = surveyLines(vSurveyWorld.xz, 250.0) * (1.0 - smoothstep(9000.0, 16000.0, d));
-          float a = max(max(fine * 0.13, mid * 0.11), coarse * 0.085) * uSurveyOpacity;
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.72, 0.75, 0.8), a);
+          // Fainter in shadow, so the mesh reads the relief instead of drawing a grid on black.
+          float lit = smoothstep(0.0, 0.25, dot(gl_FragColor.rgb, vec3(0.333)));
+          float a = max(max(fine, mid * 0.85), coarse * 0.7) * 0.18 * mix(0.35, 1.0, lit) * uSurveyOpacity;
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.8, 0.83, 0.88), a);
         }`,
       );
   };
-  material.customProgramCacheKey = () => "lunar-survey-mesh";
+  material.customProgramCacheKey = () => "lunar-regolith-v5";
   return material;
 }
 
@@ -179,14 +258,14 @@ function prepareGlobal(texture: Texture) {
   texture.needsUpdate = true;
 }
 
-function GroundTile({ tile, latDeg, lonDeg, holeM, map, localUv, survey, castShadow }: {
+function GroundTile({ tile, latDeg, lonDeg, holeM, map, localUv, survey, seed, castShadow }: {
   tile: TerrainTile; latDeg: number; lonDeg: number; holeM: number; map: Texture; localUv: boolean;
-  survey: { value: number }; castShadow: boolean;
+  survey: { value: number }; seed: { value: number }; castShadow: boolean;
 }) {
   const geometry = useMemo(() => tileGeometry(tile, latDeg, lonDeg, holeM, localUv), [tile, latDeg, lonDeg, holeM, localUv]);
   const material = useMemo(
-    () => withSurveyMesh(new MeshStandardMaterial({ map, roughness: 1, metalness: 0, color: new Color(0.86, 0.86, 0.86) }), survey),
-    [map, survey],
+    () => regolithMaterial(map, survey, seed),
+    [map, survey, seed],
   );
   useEffect(() => () => { geometry.dispose(); material.dispose(); }, [geometry, material]);
   return (
@@ -199,26 +278,29 @@ function LunarGround({ terrain, latDeg, lonDeg, surveyMesh }: { terrain: SiteTer
   prepareGlobal(globalMap);
   const survey = useMemo(() => ({ value: 1 }), []);
   survey.value = surveyMesh ? 1 : 0;
+  // Per-site seed for the procedural micro-relief, so no two sites share the same ground.
+  const seed = useMemo(() => ({ value: 0 }), []);
+  seed.value = (Math.abs(Math.sin(latDeg * 12.9898 + lonDeg * 78.233)) * 43758.5453) % 97;
   const { near, mid, far } = terrain;
   return (
     <>
       {terrain.nearColorUrl ? (
-        <LocalColorTile tile={near} url={terrain.nearColorUrl} latDeg={latDeg} lonDeg={lonDeg} survey={survey} />
+        <LocalColorTile tile={near} url={terrain.nearColorUrl} latDeg={latDeg} lonDeg={lonDeg} survey={survey} seed={seed} />
       ) : (
-        <GroundTile tile={near} latDeg={latDeg} lonDeg={lonDeg} holeM={0} map={globalMap} localUv={false} survey={survey} castShadow />
+        <GroundTile tile={near} latDeg={latDeg} lonDeg={lonDeg} holeM={0} map={globalMap} localUv={false} survey={survey} seed={seed} castShadow />
       )}
-      {mid && <GroundTile tile={mid} latDeg={latDeg} lonDeg={lonDeg} holeM={near.extentM} map={globalMap} localUv={false} survey={survey} castShadow />}
-      {far && <GroundTile tile={far} latDeg={latDeg} lonDeg={lonDeg} holeM={(mid ?? near).extentM} map={globalMap} localUv={false} survey={survey} castShadow={false} />}
+      {mid && <GroundTile tile={mid} latDeg={latDeg} lonDeg={lonDeg} holeM={near.extentM} map={globalMap} localUv={false} survey={survey} seed={seed} castShadow />}
+      {far && <GroundTile tile={far} latDeg={latDeg} lonDeg={lonDeg} holeM={(mid ?? near).extentM} map={globalMap} localUv={false} survey={survey} seed={seed} castShadow={false} />}
       {terrain.rocks && <LunarRocks tile={near} />}
     </>
   );
 }
 
-function LocalColorTile({ tile, url, latDeg, lonDeg, survey }: { tile: TerrainTile; url: string; latDeg: number; lonDeg: number; survey: { value: number } }) {
+function LocalColorTile({ tile, url, latDeg, lonDeg, survey, seed }: { tile: TerrainTile; url: string; latDeg: number; lonDeg: number; survey: { value: number }; seed: { value: number } }) {
   const map = useTexture(url);
   map.colorSpace = SRGBColorSpace;
   map.anisotropy = 8;
-  return <GroundTile tile={tile} latDeg={latDeg} lonDeg={lonDeg} holeM={0} map={map} localUv survey={survey} castShadow />;
+  return <GroundTile tile={tile} latDeg={latDeg} lonDeg={lonDeg} holeM={0} map={map} localUv survey={survey} seed={seed} castShadow />;
 }
 
 function LunarRocks({ tile }: { tile: TerrainTile }) {
@@ -391,6 +473,7 @@ attribute vec2 seed;
 uniform float uTime;
 uniform float uDuration;
 uniform float uScale;
+uniform float uEye;
 varying float vAlpha;
 varying float vShade;
 void main() {
@@ -399,7 +482,8 @@ void main() {
   p.y = max(p.y, 0.04);
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   float life = clamp(t / uDuration, 0.0, 1.0);
-  float size = mix(0.35, 1.6, seed.x) * (1.0 + t * (0.6 + seed.y));
+  float ground = position.y < 1.4 ? 1.0 + uEye * 0.12 : 1.0;
+  float size = mix(0.35, 1.6, seed.x) * ground * (1.0 + t * (0.6 + seed.y));
   gl_PointSize = size * uScale / max(0.2, -mv.z);
   vAlpha = (1.0 - smoothstep(0.35 + seed.y * 0.3, 1.0, life)) * mix(0.10, 0.34, seed.y);
   vShade = mix(0.82, 1.04, seed.x);
@@ -418,7 +502,7 @@ void main() {
 }`;
 
 /** Grey regolith cloud kicked up at touchdown; fills the view and clears in `durationS`. */
-export function TouchdownDust({ durationS = 3.2, count = 2600, onDone }: { durationS?: number; count?: number; onDone?: () => void }) {
+export function TouchdownDust({ durationS = 3.2, count = 2600, eyeHeightM = 1.7, onDone }: { durationS?: number; count?: number; eyeHeightM?: number; onDone?: () => void }) {
   const [done, setDone] = useState(false);
   const start = useRef<number | null>(null);
   const geometry = useMemo(() => {
@@ -430,8 +514,10 @@ export function TouchdownDust({ durationS = 3.2, count = 2600, onDone }: { durat
     for (let i = 0; i < count; i += 1) {
       const a = random() * Math.PI * 2;
       const near = i < count * 0.35;
-      const r = near ? 0.6 + random() * 3 : 2 + random() ** 0.7 * 14;
-      position.set([Math.cos(a) * r, near ? 0.3 + random() * 2.4 : 0.1 + random() * 1.2, Math.sin(a) * r], i * 3);
+      // "near" puffs surround the observer's eye; the rest is the ground sheet blown radially outward.
+      const r = near ? 0.6 + random() * (3 + eyeHeightM * 0.35) : 2 + random() ** 0.7 * (14 + eyeHeightM);
+      const y = near ? Math.max(0.3, eyeHeightM - 2.5) + random() * 4 : 0.1 + random() * 1.2;
+      position.set([Math.cos(a) * r, y, Math.sin(a) * r], i * 3);
       const speed = near ? 0.8 + random() * 4 : 3 + random() * 16;
       velocity.set([Math.cos(a) * speed, 0.2 + random() * (near ? 1.4 : 3.2), Math.sin(a) * speed], i * 3);
       seed.set([random(), random()], i * 2);
@@ -441,15 +527,15 @@ export function TouchdownDust({ durationS = 3.2, count = 2600, onDone }: { durat
     g.setAttribute("velocity", new Float32BufferAttribute(velocity, 3));
     g.setAttribute("seed", new Float32BufferAttribute(seed, 2));
     return g;
-  }, [count]);
+  }, [count, eyeHeightM]);
   const material = useMemo(() => new ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uDuration: { value: durationS }, uScale: { value: 700 } },
+    uniforms: { uTime: { value: 0 }, uDuration: { value: durationS }, uScale: { value: 700 }, uEye: { value: eyeHeightM } },
     vertexShader: DUST_VERTEX,
     fragmentShader: DUST_FRAGMENT,
     transparent: true,
     depthWrite: false,
     blending: NormalBlending,
-  }), [durationS]);
+  }), [durationS, eyeHeightM]);
   useEffect(() => () => { geometry.dispose(); material.dispose(); }, [geometry, material]);
   useFrame(({ clock, size, camera }) => {
     if (done) return;
@@ -500,14 +586,14 @@ export function SurfaceWorld({
       <color attach="background" args={["#02030a"]} />
       {/* No atmosphere: almost no fill light, so shadows stay black and edges stay hard. */}
       <ambientLight intensity={0.012} />
-      <hemisphereLight args={["#9fb6dc", "#000000", earthUp ? 0.05 : 0.012]} />
-      <directionalLight position={sunLight} intensity={sunUp ? 3.1 : 0} color="#fff3df" castShadow={sunUp}
+      <hemisphereLight args={["#9fb6dc", "#000000", earthUp ? (sunUp ? 0.05 : 0.1) : 0.012]} />
+      <directionalLight position={sunLight} intensity={sunUp ? 3.0 : 0} color="#fff3df" castShadow={sunUp}
         shadow-mapSize-width={4096} shadow-mapSize-height={4096}
         shadow-camera-left={-2200} shadow-camera-right={2200}
         shadow-camera-top={2200} shadow-camera-bottom={-2200}
         shadow-camera-near={10} shadow-camera-far={14000}
         shadow-bias={-0.00015} shadow-normalBias={0.8} />
-      <directionalLight position={earthLight} intensity={earthUp ? 0.07 : 0} color="#a9c4ff" />
+      <directionalLight position={earthLight} intensity={earthUp ? (sunUp ? 0.07 : 0.22) : 0} color="#a9c4ff" />
       {ground && <LunarGround terrain={ground} latDeg={siteLatDeg} lonDeg={siteLonDeg} surveyMesh={surveyMesh} />}
       <mesh position={sun}>
         <sphereGeometry args={[sunRadius, 48, 32]} />

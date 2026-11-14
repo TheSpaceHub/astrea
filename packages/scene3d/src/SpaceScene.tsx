@@ -50,6 +50,8 @@ export interface SpaceSceneProps {
   sites?: Site[];
   selectedSiteId?: string | null;
   onSelectSite?: (id: string) => void;
+  /** Double-click on a site marker (opens the surface view for that site). */
+  onOpenSite?: (id: string) => void;
   /** "moon" for real Moon view, "earth" for transfer orbit view, "arrival" for translucent landing view. */
   focus?: SpaceCameraFocus;
   /** Fixed Earth launch pad coordinates (defaults to Kennedy Space Center LC-39A). */
@@ -1521,6 +1523,7 @@ interface RealisticBodiesProps {
   sites: Site[];
   selectedSiteId?: string | null;
   onSelectSite?: (id: string) => void;
+  onOpenSite?: (id: string) => void;
 }
 
 const J2000_UTC_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
@@ -1652,6 +1655,7 @@ function RealisticBodies({
   sites,
   selectedSiteId,
   onSelectSite,
+  onOpenSite,
 }: RealisticBodiesProps) {
   const { gl } = useThree();
 
@@ -1854,14 +1858,26 @@ function RealisticBodies({
           const pos = moonFixedToGroup(latLonToMoonFixed(s.latDeg, s.lonDeg, isSelected ? 0 : 8000));
           return (
             <group key={s.id} position={pos}>
+              <mesh>
+                <sphereGeometry args={[isSelected ? 0.058 : 0.032, 14, 14]} />
+                <meshBasicMaterial color={isSelected ? "#ffffff" : "#fbbf24"} toneMapped={false} />
+              </mesh>
+              {/* Invisible, larger hit target: click selects, double-click opens the surface view. */}
               <mesh
                 onClick={(e: ThreeEvent<MouseEvent>) => {
                   e.stopPropagation();
                   onSelectSite?.(s.id);
                 }}
+                onDoubleClick={(e: ThreeEvent<MouseEvent>) => {
+                  e.stopPropagation();
+                  onSelectSite?.(s.id);
+                  onOpenSite?.(s.id);
+                }}
+                onPointerOver={() => { if (onOpenSite) document.body.style.cursor = "pointer"; }}
+                onPointerOut={() => { document.body.style.cursor = ""; }}
               >
-                <sphereGeometry args={[isSelected ? 0.058 : 0.032, 14, 14]} />
-                <meshBasicMaterial color={isSelected ? "#ffffff" : "#fbbf24"} toneMapped={false} />
+                <sphereGeometry args={[0.085, 10, 10]} />
+                <meshBasicMaterial transparent opacity={0} depthWrite={false} />
               </mesh>
               {isSelected && (
                 <mesh>
@@ -1885,6 +1901,7 @@ export function SpaceScene({
   sites = [],
   selectedSiteId,
   onSelectSite,
+  onOpenSite,
   focus = "moon",
   launchSite = DEFAULT_LAUNCH_SITE,
   isLaunching = false,
@@ -2324,6 +2341,7 @@ export function SpaceScene({
         sites={sites}
         selectedSiteId={selectedSiteId}
         onSelectSite={onSelectSite}
+        onOpenSite={onOpenSite}
       />
 
       {/* Distance-scaled "LUNA ▼" pointer tracking the real Moon in Earth/Arrival views */}

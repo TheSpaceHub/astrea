@@ -3,6 +3,7 @@ import "./globals.css";
 import { AppStateProvider } from "@/lib/app-state";
 import { Nav } from "@/components/Nav";
 import { VehicleSelectorModal } from "@/components/VehicleSelectorModal";
+import { SurfaceViewerHost } from "@/components/SurfaceViewer";
 
 export const metadata = {
   title: "Lunar Planner · Lunar Landing & Trajectory Planner",
@@ -17,6 +18,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <Nav />
           <main>{children}</main>
           <VehicleSelectorModal />
+          <SurfaceViewerHost />
         </AppStateProvider>
       </body>
     </html>

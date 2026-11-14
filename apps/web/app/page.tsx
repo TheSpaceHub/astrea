@@ -242,6 +242,7 @@ export default function HomePage() {
     homeResetCount,
     resetToHome,
     advanced,
+    setSurfaceMode,
   } = useAppState();
 
   const site = siteById(siteId) ?? sites[0];
@@ -614,6 +615,7 @@ export default function HomePage() {
           sites={sites}
           selectedSiteId={site.id}
           onSelectSite={setSiteId}
+          onOpenSite={(id) => { setSiteId(id); setSurfaceMode("pip"); }}
           focus={effectiveFocus}
           launchSite={activeLaunchSite}
           isLaunching={launched && playing}

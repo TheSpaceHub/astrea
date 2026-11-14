@@ -40,9 +40,6 @@ export function Nav() {
         >
           Spacecraft
         </Link>
-        <Link href="/explore" className={pathname === "/explore" ? "nav-link active" : "nav-link"}>
-          Surface
-        </Link>
         <Link href="/learn" className={pathname === "/learn" ? "nav-link active" : "nav-link"}>
           How to
         </Link>

@@ -5,7 +5,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sites, siteById, spacecraftById } from "@lunar/catalog";
 import type { SpaceCameraFocus } from "@lunar/scene3d";
-import { useRouter } from "next/navigation";
 import type { BodiesResponse, TrajectoryResponse } from "@lunar/contracts";
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
@@ -34,8 +33,8 @@ export default function PlanPage() {
     advanced,
     setLandingPending,
     setArrivalUtc,
+    setSurfaceMode,
   } = useAppState();
-  const router = useRouter();
 
   const site = siteById(siteId) ?? sites[0];
   const stayMetrics = useMemo(
@@ -173,7 +172,7 @@ export default function PlanPage() {
   function goToSurface() {
     if (traj) setArrivalUtc(traj.arrivalUtc);
     setLandingPending(true);
-    router.push("/explore?landing=1");
+    setSurfaceMode("full");
   }
 
   useEffect(() => {

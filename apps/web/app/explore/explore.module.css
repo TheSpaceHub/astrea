@@ -91,11 +91,12 @@
   color: #eef0f4;
 }
 .exit {
-  position: absolute; top: 14px; left: 14px; z-index: 3;
   padding: 7px 12px; border-radius: 0;
   background: rgba(20, 21, 25, 0.74); color: #eef0f4; border: 1px solid rgba(255, 255, 255, 0.2);
   font-size: 10px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; cursor: pointer;
 }
+.exit:hover { border-color: rgba(255, 255, 255, 0.5); }
+.fullActions { position: absolute; top: 14px; left: 14px; z-index: 40; display: flex; gap: 6px; }
 
 /* ---------- touchdown veil (works with the 3D dust particles) ---------- */
 .veil {
@@ -119,4 +120,66 @@
 @media (max-width: 760px) {
   .panel { top: auto; bottom: 96px; left: 10px; right: 10px; width: auto; max-height: 42%; }
   .timebar { left: 10px; right: 10px; bottom: 10px; }
+}
+
+/* ---------- surface viewer: floating preview <-> full screen (one element, animated) ---------- */
+.viewer {
+  position: fixed; z-index: 2000; overflow: hidden;
+  background: #02030a;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #eef0f4;
+  transition:
+    top 0.55s cubic-bezier(0.22, 0.8, 0.2, 1), left 0.55s cubic-bezier(0.22, 0.8, 0.2, 1),
+    width 0.55s cubic-bezier(0.22, 0.8, 0.2, 1), height 0.55s cubic-bezier(0.22, 0.8, 0.2, 1),
+    transform 0.55s cubic-bezier(0.22, 0.8, 0.2, 1), border-color 0.3s;
+}
+.viewerPip {
+  top: 50%; left: 50%;
+  width: 45vw; height: calc(45vw * 0.62);
+  min-width: 340px; min-height: 230px;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+  cursor: grab;
+}
+.viewerPip:active { cursor: grabbing; }
+.viewerFull { top: 0; left: 0; width: 100vw; height: 100vh; transform: translate(0, 0); border: 1px solid transparent; }
+
+.loading {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: #9aa3b2; font-size: 11px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase;
+  pointer-events: none;
+}
+
+.pipHead {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 40;
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 8px 8px 12px;
+  background: linear-gradient(rgba(10, 11, 14, 0.82), rgba(10, 11, 14, 0.55));
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+.pipTitle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pipTitle strong { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pipTitle span { color: #a8aeb9; font-size: 10.5px; letter-spacing: 0.04em; }
+.iconBtn {
+  width: 28px; height: 28px; padding: 0; border-radius: 0;
+  background: transparent; color: #eef0f4; border: 1px solid rgba(255, 255, 255, 0.24);
+  font-size: 15px; line-height: 1; cursor: pointer;
+}
+.iconBtn:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.5); }
+.pipFoot {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 40;
+  display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center;
+  padding: 7px 12px;
+  background: rgba(10, 11, 14, 0.7);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 11px; letter-spacing: 0.04em; color: #d7dbe3;
+  pointer-events: none;
+}
+.pipFoot b { color: #9aa3b2; font-weight: 700; letter-spacing: 0.14em; margin-right: 4px; }
+.hint { margin-left: auto; color: #7f8794; font-size: 10px; }
+
+@media (max-width: 760px) {
+  .viewerPip { width: 92vw; height: 60vw; }
 }

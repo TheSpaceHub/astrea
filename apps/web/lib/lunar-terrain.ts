@@ -98,6 +98,62 @@ function heightAt(band: GlobalBand, latDeg: number, lonDeg: number): number {
   return catmullRom(row(y0 - 1), row(y0), row(y0 + 1), row(y0 + 2), fy);
 }
 
+/* ---------- procedural crater field (visual detail below the DEM's resolution) ---------- */
+
+interface Crater { east: number; north: number; r: number; depth: number; rim: number }
+
+function hashSeed(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+/**
+ * Deterministic per site (seeded by its id), so every site gets its own field. Sizes follow the
+ * lunar production function, N(>D) ~ D^-2; fresh bowls are ~0.2 D deep with a raised rim. The
+ * lander pad (60 m around the centre) is kept clear. Only used where the DEM is coarser than the
+ * craters it adds (the LOLA sites), never on the 5 m DTMs.
+ */
+function craterField(siteId: string, extentM: number, count: number, rMin: number, rMax: number, keepClearM = 60): Crater[] {
+  let seed = hashSeed(siteId) || 1;
+  const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const out: Crater[] = [];
+  while (out.length < count) {
+    const u = random();
+    const r = rMin / Math.sqrt(1 - u * (1 - (rMin / rMax) ** 2));
+    const east = (random() - 0.5) * extentM;
+    const north = (random() - 0.5) * extentM;
+    if (Math.hypot(east, north) < keepClearM + r * 2.4) continue;
+    const fresh = random();
+    out.push({ east, north, r, depth: r * (0.12 + 0.28 * fresh), rim: r * (0.02 + 0.06 * fresh) });
+  }
+  return out;
+}
+
+function addCraters(tile: TerrainTile, craters: Crater[]): TerrainTile {
+  const { width: w, height: hgt, extentM, heights } = tile;
+  const step = extentM / (w - 1);
+  for (const c of craters) {
+    const reach = c.r * 2.4;
+    const c0 = Math.max(0, Math.floor((c.east - reach + extentM / 2) / step));
+    const c1 = Math.min(w - 1, Math.ceil((c.east + reach + extentM / 2) / step));
+    const r0 = Math.max(0, Math.floor((extentM / 2 - (c.north + reach)) / step));
+    const r1 = Math.min(hgt - 1, Math.ceil((extentM / 2 - (c.north - reach)) / step));
+    for (let row = r0; row <= r1; row += 1) {
+      const dy = extentM / 2 - row * step - c.north;
+      for (let col = c0; col <= c1; col += 1) {
+        const dx = -extentM / 2 + col * step - c.east;
+        const x = Math.sqrt(dx * dx + dy * dy) / c.r;
+        if (x > 2.4) continue;
+        heights[row * w + col] += x < 1
+          ? -c.depth * (1 - x * x) + c.rim * x ** 6
+          : c.rim * Math.exp(-(((x - 1) / 0.35) ** 2)) * (1 - (x - 1) / 1.4);
+      }
+    }
+  }
+  return tile;
+}
+
 function globalTile(band: GlobalBand, site: Site, extentM: number, size: number): TerrainTile {
   const centre = heightAt(band, site.latDeg, site.lonDeg);
   const heights = new Float32Array(size * size);
@@ -202,8 +258,9 @@ export async function loadSiteTerrain(site: Site): Promise<SiteTerrain> {
   }
 
   return {
-    near: globalTile(band, site, 4000, 161),
-    mid: globalTile(band, site, FAR_EXTENT_M, 201),
-    label: "LOLA global DEM 16 px/deg (~1.9 km/px)",
+    // 10 m vertices; relief from LOLA, craters below its 1.9 km pixel added procedurally.
+    near: addCraters(globalTile(band, site, 4000, 401), craterField(site.id, 4000, 700, 14, 260)),
+    mid: addCraters(globalTile(band, site, FAR_EXTENT_M, 241), craterField(`${site.id}:mid`, FAR_EXTENT_M, 220, 380, 2600, 2900)),
+    label: "LOLA global DEM 16 px/deg (~1.9 km/px) · procedural craters < 2 km",
   };
 }
