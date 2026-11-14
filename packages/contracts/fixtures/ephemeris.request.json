@@ -1,8 +1,8 @@
 {
-  "site": { "latDeg": -89.45, "lonDeg": -137.0 },
+  "site": { "latDeg": 0.674, "lonDeg": 23.473 },
   "heightM": 2,
   "startUtc": "2027-03-01T00:00:00Z",
   "endUtc": "2027-03-30T00:00:00Z",
   "stepMinutes": 720,
-  "useTerrain": true
+  "useTerrain": false
 }

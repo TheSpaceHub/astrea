@@ -14,7 +14,7 @@ steps/    one script per step, run in order
 | 1 | `steps/01_download.py` | `downloads` in `sources.json` | `raw/*` (resumable; `--list` shows sizes, pass an id or group to fetch just that) |
 | 2 | `steps/02_height_tiles.py` | LOLA polar DEM | `out/elevation/...` 16-bit PNG height tiles + global low-res heightmap |
 | 3 | `steps/03_slope.py` | DEM | `out/slope.png` |
-| 4 | `steps/04_horizons.py` | DEM | `out/horizons/<site-id>.json` skyline (azDeg[], elDeg[]) per catalog site, plus a coarse grid |
+| 4 | `steps/04_horizons.py` | DEM | `out/horizons/<site-id>.json` skyline (Moon-fixed raycast, bilinear DEM). `"source": "lola"` or `"demo"`. `--copy-api` → `services/api/data/horizons/` (demo → `.../demo/`). Optional `_grid.json` |
 | 5 | `steps/05_illumination.py` | PGDA average illumination / Earth visibility rasters (or your own from step 4) | `out/illumination.png`, `out/earth_visibility.png` |
 | 6 | `steps/06_risk.py` | steps 3 and 5 | `out/risk.png` = one score from sunlight, Earth visibility and slope |
 | 7 | `steps/07_publish.py` | `out/*` | copies to `apps/web/public/layers` (or uploads to the object store) and writes `manifest.json` |

@@ -13,6 +13,14 @@ pipeline/raw/
 pipeline/out/
 services/api/kernels/*.bsp
 services/api/kernels/*.bpc
+services/api/kernels/*.tpc
+services/api/kernels/*.tf
+services/api/kernels/*.part
+# Skyfield timescale side-files
+services/api/kernels/delaunay*
+services/api/kernels/*.ut1
+services/api/kernels/Leap_Second.dat
+validation/reference/*_raw.txt
 
 # local HTTPS dev certificate (apps/web/scripts/dev-cert.sh)
 apps/web/certificates/
