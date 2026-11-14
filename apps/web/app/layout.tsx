@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 import { AppStateProvider } from "@/lib/app-state";
 import { Nav } from "@/components/Nav";
+import { SurfaceViewerHost } from "@/components/SurfaceViewer";
 import { VehicleSelectorModal } from "@/components/VehicleSelectorModal";
 
 export const metadata = {
@@ -16,6 +17,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <AppStateProvider>
           <Nav />
           <main>{children}</main>
+          <SurfaceViewerHost />
           <VehicleSelectorModal />
         </AppStateProvider>
       </body>

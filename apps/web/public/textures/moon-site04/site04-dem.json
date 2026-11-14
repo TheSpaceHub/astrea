@@ -1,0 +1,17 @@
+{
+  "format": "float32-le",
+  "width": 801,
+  "height": 801,
+  "stepM": 5,
+  "extentM": 4000,
+  "centerX": -2726.875,
+  "centerY": -6263.125,
+  "centerLatDeg": -89.77472829868468,
+  "centerLonDeg": -156.4723802015886,
+  "centerElevationM": 1734.99560546875,
+  "relativeElevationRangeM": [
+    -1152.1958618164062,
+    4.126220703125
+  ],
+  "source": "Site04_final_adj_5mpp_surf.tif, supplied in pipeline/raw/EsqueletonPoint"
+}

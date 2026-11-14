@@ -9,9 +9,8 @@ import { siteById, sites } from "@lunar/catalog";
 // The pure model is imported by path so the server bundle never pulls in three.js.
 import {
   computeSystemState, dateFromDays, daysSinceJ2000, localSky,
-  type Frame, type LatLon, type PhaseName,
-} from "@lunar/scene3d/src/moon-centric/model";
-import type { CameraPreset } from "@lunar/scene3d/src/moon-centric/system";
+  type CameraPreset, type Frame, type LatLon, type PhaseName,
+} from "@lunar/scene3d";
 import { MoonCentricScene } from "@/components/scenes";
 import { useAppState } from "@/lib/app-state";
 

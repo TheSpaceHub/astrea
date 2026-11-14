@@ -1,0 +1,25 @@
+{
+  "siteId": "south-pole",
+  "latDeg": -89.9,
+  "lonDeg": 0.0,
+  "sourceDem": "LDEM_875S_5M.LBL",
+  "nativeResolutionM": 5,
+  "centerElevationM": 629.7992563499838,
+  "near": {
+    "width": 401,
+    "height": 401,
+    "extentM": 4000
+  },
+  "mid": {
+    "width": 401,
+    "height": 401,
+    "extentM": 40000
+  },
+  "horizon": {
+    "file": "horizon.bin",
+    "size": 128,
+    "extentM": 4000,
+    "sectors": 16
+  },
+  "wacColor": "wac-40km.jpg"
+}
