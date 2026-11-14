@@ -24,6 +24,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 from scipy.integrate import solve_ivp
+from scipy.interpolate import CubicSpline
 from scipy.optimize import brentq
 
 from ..models import BodiesRequest
@@ -74,6 +75,7 @@ class Result:
     perilune_plane_error_deg: float
     landing_error_m: float
     iterations: int
+    launch_azimuth_deg: float
     legs: list[Leg] = field(default_factory=list)
 
     @property
@@ -82,21 +84,55 @@ class Result:
 
 
 class Moon:
-    """Moon position, velocity and orientation relative to an epoch, all from `bodies`."""
+    """Moon position, velocity and orientation relative to an epoch, all from `bodies`.
+
+    The integrator needs the Moon tens of thousands of times per trajectory, far too often to ask
+    the ephemeris service each time. So `bodies.compute` is sampled once on a regular grid around
+    the epoch (`GRID_S` spacing, `GRID_BEFORE_S` before to `GRID_AFTER_S` after) and the samples
+    are interpolated with cubic splines: positions (velocity is the spline's derivative) and the
+    orientation quaternion (sign-aligned, renormalised). Times outside the grid go to `bodies`
+    directly.
+    """
+
+    GRID_S = 600.0
+    GRID_BEFORE_S = 86400.0
+    GRID_AFTER_S = 11 * 86400.0
 
     def __init__(self, epoch: datetime):
         self.epoch = epoch
         self.d0 = days_since_j2000(epoch)
+        ts = np.arange(-self.GRID_BEFORE_S, self.GRID_AFTER_S + self.GRID_S, self.GRID_S)
+        samples = bodies.compute(BodiesRequest(
+            utc=[format_utc(epoch + timedelta(seconds=float(t))) for t in ts])).samples
+        quats = np.array([s.moonQuat for s in samples], dtype=float)
+        for i in range(1, len(quats)):
+            if np.dot(quats[i], quats[i - 1]) < 0:
+                quats[i] = -quats[i]
+        self._t0, self._t1 = ts[0], ts[-1]
+        self._pos = CubicSpline(ts, np.array([s.moonPosKm for s in samples], dtype=float))
+        self._vel = self._pos.derivative()
+        self._quat = CubicSpline(ts, quats)
+
+    def _inside(self, t_s: float) -> bool:
+        return self._t0 <= t_s <= self._t1
 
     def pos(self, t_s: float) -> np.ndarray:
+        if self._inside(t_s):
+            return self._pos(t_s)
         return np.array(bodies.moon_position(self.d0 + t_s / 86400.0))
 
     def vel(self, t_s: float, h: float = 1.0) -> np.ndarray:
+        if self._inside(t_s):
+            return self._vel(t_s)
         return (self.pos(t_s + h) - self.pos(t_s - h)) / (2 * h)
 
     def rotation(self, t_s: float) -> np.ndarray:
-        utc = format_utc(self.epoch + timedelta(seconds=t_s))
-        x, y, z, w = bodies.compute(BodiesRequest(utc=[utc])).samples[0].moonQuat
+        if self._inside(t_s):
+            q = self._quat(t_s)
+            x, y, z, w = q / np.linalg.norm(q)
+        else:
+            utc = format_utc(self.epoch + timedelta(seconds=t_s))
+            x, y, z, w = bodies.compute(BodiesRequest(utc=[utc])).samples[0].moonQuat
         return np.array([
             [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
             [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
@@ -236,56 +272,80 @@ def _newton(evaluate, x0: np.ndarray, tol: float, max_iter: int, max_step: float
         lam = 1.0
         while True:
             trial_err, trial_info = evaluate(x + lam * step)
-            if np.linalg.norm(trial_err) < np.linalg.norm(err) or lam < 1 / 64:
+            if np.linalg.norm(trial_err) < np.linalg.norm(err):
                 break
+            if lam < 1 / 64:
+                return x, err, info, it
             lam /= 2
         x = x + lam * step
         err, info = trial_err, trial_info
     return x, err, info, max_iter
 
 
-def target_perilune(dyn: Dynamics, park: ParkingOrbit, t_tli0: float, x_guess: np.ndarray, t_arrival: float,
-                    site_dir, o: TargetingOptions, side: float = 1.0):
-    """Solve the TLI burn so perilune lands on the target point.
+AZIMUTH_UNIT_RAD = 0.1
 
-    Unknowns x = (prograde burn km/s, out-of-plane burn km/s, TLI time shift in ks). Moving TLI
-    along the parking orbit sets the lead angle; the prograde burn sets the energy; the
-    out-of-plane burn tilts the path. The target point is `perilune_alt_km` above the Moon,
+
+def _tilted(park: ParkingOrbit, pad_u: np.ndarray, angle: float) -> ParkingOrbit:
+    """The parking orbit after changing the launch azimuth by `angle` rad: the plane turns about the pad."""
+    return ParkingOrbit(_rot(park.normal, pad_u, angle), _rot(park.u_ref, pad_u, angle), park.t_ref, park.radius)
+
+
+def launch_azimuth_deg(park: ParkingOrbit, pad_u: np.ndarray) -> float:
+    vel = np.cross(park.normal, pad_u)
+    east = _unit(np.cross([0.0, 0.0, 1.0], pad_u))
+    north = np.cross(pad_u, east)
+    return math.degrees(math.atan2(np.dot(vel, east), np.dot(vel, north))) % 360.0
+
+
+def target_perilune(dyn: Dynamics, park: ParkingOrbit, pad_u: np.ndarray, t_tli0: float, x_guess: np.ndarray,
+                    t_arrival: float, site_dir, o: TargetingOptions, side: float = 1.0, warm: bool = False):
+    """Solve launch azimuth, TLI timing and TLI burn so perilune lands on the target point.
+
+    Unknowns x = (prograde TLI burn km/s, launch-azimuth change in units of AZIMUTH_UNIT_RAD,
+    TLI time shift in ks). The prograde burn sets the energy; moving TLI along the parking orbit
+    sets the lead angle; the azimuth turns the parking-orbit plane about the pad, which moves the
+    arrival sideways (north/south of the Moon). A sideways burn at TLI would barely do that: TLI
+    is almost opposite the arrival point, so it tilts the path about an axis through the Moon.
+    The TLI burn is purely prograde, as on real missions. The target point is `perilune_alt_km` above the Moon,
     perpendicular to the approach velocity, in the plane of the approach velocity and the
     landing site (`site_dir`), so the lunar orbit passes over the site. `side` = +1 puts perilune
     on the site's side of the Moon, -1 on the opposite side; which is cheaper depends on geometry.
 
     Stage 1 aims at that point at the fixed time `t_arrival`, which is well conditioned even when
     the first guess misses by tens of thousands of km. Stage 2 then targets the actual perilune,
-    which is only well defined once the path passes close to the Moon.
+    which is only well defined once the path passes close to the Moon. With `warm`, `x_guess` is
+    already a converged solution for a nearby target, so stage 1 is skipped.
     """
     moon = dyn.moon
     rp = R_M + o.perilune_alt_km
 
     def start(x):
         t_tli = t_tli0 + x[2] * 1000.0
-        r, v = park.state(t_tli)
-        f = _local_frame(r, v)
-        dv = x[0] * f[:, 0] + x[1] * f[:, 2]
-        return t_tli, np.concatenate([r, v + dv]), dv
+        p = _tilted(park, pad_u, x[1] * AZIMUTH_UNIT_RAD)
+        r, v = p.state(t_tli)
+        dv = x[0] * _unit(v)
+        return t_tli, np.concatenate([r, v + dv]), dv, p
 
     def target_for(vrel):
         vhat = _unit(vrel)
         return side * rp * _unit(site_dir - np.dot(site_dir, vhat) * vhat)
 
     def at_fixed_time(x):
-        t_tli, y0, _ = start(x)
+        t_tli, y0, _, _ = start(x)
         y = propagate(dyn, y0, t_tli, t_arrival, o).y[:, -1]
         rel, vrel = y[:3] - moon.pos(t_arrival), y[3:] - moon.vel(t_arrival)
         return rel - target_for(vrel), None
 
-    x, err, _, it1 = _newton(at_fixed_time, x_guess, tol=200.0, max_iter=o.max_iter, max_step=0.1)
+    if warm:
+        x, it1 = x_guess, 0
+    else:
+        x, err, _, it1 = _newton(at_fixed_time, x_guess, tol=200.0, max_iter=o.max_iter, max_step=0.1)
 
     def at_perilune(x):
-        t_tli, y0, dv = start(x)
+        t_tli, y0, dv, p = start(x)
         t, y, sol = closest_approach(dyn, y0, t_tli, o)
         rel, vrel = y[:3] - moon.pos(t), y[3:] - moon.vel(t)
-        return rel - target_for(vrel), (t_tli, dv, t, y, sol, rel, vrel)
+        return rel - target_for(vrel), (t_tli, dv, t, y, sol, rel, vrel, p)
 
     x, err, info, it2 = _newton(at_perilune, x, tol=o.tol_km, max_iter=o.max_iter, max_step=0.02)
     if np.linalg.norm(err) >= o.tol_km:
@@ -320,29 +380,47 @@ def solve(launch: tuple[float, float], landing: tuple[float, float], departure: 
     v_park = math.sqrt(MU_E / r_park)
     t_tli0 = ascent_s + st.coast_s
     park = ParkingOrbit(np.array(st.normal), np.array(st.tli_u), t_tli0, r_park)
+    pad_u = np.array(st.site_u)
     x = np.array([opp.tliDeltaVKmS, 0.0, 0.0])
 
     landing_s = (landing_guess - launch_t).total_seconds()
     iters = 0
-    side = None
-    for _ in range(o.outer_iter):
+    sides: list[float] = []
+    side_x: dict[float, np.ndarray] = {}
+    for outer in range(o.outer_iter):
         site_dir = _unit(moon.site_rel(landing[0], landing[1], o.landing_height_m, landing_s))
-        if side is None:
+        if outer == 0:
             options = []
             for sd in (1.0, -1.0):
                 try:
-                    out = target_perilune(dyn, park, t_tli0, x, arrival_guess_s, site_dir, o, sd)
+                    cand = target_perilune(dyn, park, pad_u, t_tli0, x, arrival_guess_s, site_dir, o, sd)
                 except RuntimeError:
                     continue
-                rel_, vrel_ = out[5], out[6]
+                rel_, vrel_ = cand[5], cand[6]
                 loi_ = np.linalg.norm(_unit(vrel_) * math.sqrt(MU_M / np.linalg.norm(rel_)) - vrel_)
-                options.append((np.linalg.norm(out[1]) + loi_, sd, out))
+                options.append((np.linalg.norm(cand[1]) + loi_, sd, cand))
             if not options:
                 raise RuntimeError("perilune targeting did not converge on either side of the Moon")
-            _, side, out = min(options, key=lambda c: c[0])
+            options.sort(key=lambda c: c[0])
+            sides = [sd for _, sd, _ in options]
+            side_x = {sd: cand[-1] for _, sd, cand in options}
+            out = options[0][2]
         else:
-            out = target_perilune(dyn, park, t_tli0, x, arrival_guess_s, site_dir, o, side)
-        t_tli, dv_vec, t_p, y_p, sol_tl, rel, vrel, it, x = out
+            out = None
+            for sd in list(sides):
+                try:
+                    out = target_perilune(dyn, park, pad_u, t_tli0, side_x[sd], arrival_guess_s, site_dir, o, sd,
+                                          warm=True)
+                except RuntimeError:
+                    sides.remove(sd)
+                    continue
+                side_x[sd] = out[-1]
+                sides.remove(sd)
+                sides.insert(0, sd)
+                break
+            if out is None:
+                raise RuntimeError("perilune targeting did not converge on either side of the Moon")
+        t_tli, dv_vec, t_p, y_p, sol_tl, rel, vrel, park_used, it, x = out
         iters += it
         v_new = _unit(vrel) * math.sqrt(MU_M / np.linalg.norm(rel))
         loi_dv = float(np.linalg.norm(v_new - vrel))
@@ -369,13 +447,14 @@ def solve(launch: tuple[float, float], landing: tuple[float, float], departure: 
     touchdown = dpos[-1]
     landing_err_m = float(np.linalg.norm(touchdown - rf) * 1000)
 
-    legs = _sample_legs(launch_t, st, lw_opts, park, t_tli, sol_tl, t_p, sol_lo, pdi_s, tau, dpos, dvel, moon)
+    legs = _sample_legs(launch_t, st, lw_opts, park_used, t_tli, sol_tl, t_p, sol_lo, pdi_s, tau, dpos, dvel, moon)
     return Result(
         launch_t=launch_t, tli_t=launch_t + timedelta(seconds=t_tli), loi_t=launch_t + timedelta(seconds=t_p),
         pdi_t=launch_t + timedelta(seconds=pdi_s), landing_t=launch_t + timedelta(seconds=landing_s),
         tli_dv=dv_vec, loi_dv_kms=loi_dv, descent_dv_kms=descent_dv,
         perilune_alt_km=float(np.linalg.norm(rel) - R_M), perilune_plane_error_deg=plane_err,
-        landing_error_m=landing_err_m, iterations=iters, legs=legs)
+        landing_error_m=landing_err_m, iterations=iters,
+        launch_azimuth_deg=launch_azimuth_deg(park_used, pad_u), legs=legs)
 
 
 def _find_pdi(dyn: Dynamics, y_loi, t_loi: float, landing, o: TargetingOptions):

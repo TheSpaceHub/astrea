@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from scipy.integrate import solve_ivp
 
+from app.core import launch_windows as lw
 from app.core import targeting as tg
 
 KSC = (28.573, -80.649)
@@ -17,6 +18,7 @@ CASES = [
     ("shackleton_ridge", (-89.45, -137.0), datetime(2027, 7, 15, 6, tzinfo=timezone.utc)),
     ("apollo11", (0.674, 23.473), datetime(2027, 7, 15, 6, tzinfo=timezone.utc)),
     ("far_side", (45.0, 180.0), datetime(2027, 3, 1, tzinfo=timezone.utc)),
+    ("change4_far_side_south", (-45.444, 177.588), datetime(2027, 3, 1, tzinfo=timezone.utc)),
 ]
 
 
@@ -43,6 +45,14 @@ def test_delta_v_and_flight_time_are_apollo_like(case):
     assert 1.8 < r.descent_dv_kms < 2.3
     assert 2.5 < (r.loi_t - r.tli_t).total_seconds() / 86400 < 3.5
     assert r.launch_t < r.tli_t < r.loi_t < r.pdi_t < r.landing_t
+
+
+def test_launch_heading_is_inside_range_safety_and_tli_is_prograde(case):
+    _, r = case
+    lim = lw.Options()
+    assert lim.azimuthMinDeg <= r.launch_azimuth_deg <= lim.azimuthMaxDeg
+    parking = _leg(r, "parking_orbit")
+    assert np.dot(r.tli_dv, parking.vel[-1]) / (np.linalg.norm(r.tli_dv) * np.linalg.norm(parking.vel[-1])) > 0.9999
 
 
 def test_translunar_leg_matches_an_independent_integration(case):
