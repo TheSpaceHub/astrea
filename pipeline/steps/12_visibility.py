@@ -621,7 +621,13 @@ def main():
                     help="cuda = NVIDIA GPU (numba.cuda); auto picks it when available")
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--selftest", action="store_true", help="compare CPU and --backend on real pixels, then exit")
-    a = ap.parse_args()
+    import sys
+    argv = sys.argv[1:]
+    for i, arg in enumerate(argv[:-1]):
+        if arg == "--bbox" and argv[i + 1].startswith("-"):
+            argv[i:i + 2] = [f"--bbox={argv[i + 1]}"]
+            break
+    a = ap.parse_args(argv)
     if a.selftest:
         selftest("cuda" if a.backend in ("auto", "cuda") else "cpu")
         return
