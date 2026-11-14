@@ -8,7 +8,7 @@
  * procedurally generated CanvasTextures until W2/W4 real imagery is integrated.
  */
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Line, OrbitControls, Stars } from "@react-three/drei";
+import { Line, OrbitControls } from "@react-three/drei";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as THREE from "three";
 import {
@@ -1625,6 +1625,156 @@ function applyCachedMoonTextures(mu: Record<string, THREE.IUniform>) {
   }
 }
 
+const GAIA_SKY_RADIUS = 550_000;
+let cachedGaiaGeometry: THREE.BufferGeometry | null = null;
+let gaiaLoadStarted = false;
+const gaiaListeners = new Set<() => void>();
+
+function ensureGaiaStars() {
+  if (typeof window === "undefined" || gaiaLoadStarted) return;
+  gaiaLoadStarted = true;
+  fetch("/stars/gaia-bright-v1.bin")
+    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    .then((buf) => {
+      if (!buf || buf.byteLength < 12) return;
+      const view = new DataView(buf);
+      const magic = String.fromCharCode(
+        view.getUint8(0),
+        view.getUint8(1),
+        view.getUint8(2),
+        view.getUint8(3),
+      );
+      const ver = view.getUint32(4, true);
+      const count = view.getUint32(8, true);
+      if (magic !== "LPWS" || ver !== 1 || buf.byteLength < 12 + count * 20) return;
+
+      const positions = new Float32Array(count * 3);
+      const colors = new Float32Array(count * 3);
+      const sizes = new Float32Array(count);
+
+      for (let i = 0; i < count; i++) {
+        const off = 12 + i * 20;
+        const ux = view.getFloat32(off, true);
+        const uy = view.getFloat32(off + 4, true);
+        const uz = view.getFloat32(off + 8, true);
+        const mag = view.getFloat32(off + 12, true);
+        const r = view.getUint8(off + 16) / 255;
+        const g = view.getUint8(off + 17) / 255;
+        const b = view.getUint8(off + 18) / 255;
+
+        const i3 = i * 3;
+        positions[i3] = ux * GAIA_SKY_RADIUS;
+        positions[i3 + 1] = uy * GAIA_SKY_RADIUS;
+        positions[i3 + 2] = uz * GAIA_SKY_RADIUS;
+
+        // Photometric brightness curve + subtle spectral saturation boost
+        const lum = r * 0.299 + g * 0.587 + b * 0.114;
+        const sat = 1.25;
+        const sr = THREE.MathUtils.clamp(lum + (r - lum) * sat, 0, 1);
+        const sg = THREE.MathUtils.clamp(lum + (g - lum) * sat, 0, 1);
+        const sb = THREE.MathUtils.clamp(lum + (b - lum) * sat, 0, 1);
+        const brightness = THREE.MathUtils.clamp(Math.pow(10, -0.25 * (mag - 1.2)), 0.14, 1.35);
+
+        colors[i3] = sr * brightness;
+        colors[i3 + 1] = sg * brightness;
+        colors[i3 + 2] = sb * brightness;
+        sizes[i] = THREE.MathUtils.clamp(5.4 - mag * 0.48, 1.15, 6.4);
+      }
+
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      geom.setAttribute("aColor", new THREE.BufferAttribute(colors, 3));
+      geom.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
+      geom.computeBoundingSphere();
+      cachedGaiaGeometry = geom;
+      gaiaListeners.forEach((cb) => cb());
+    })
+    .catch(() => {
+      // Keep deep-space background if static catalog cannot be fetched
+    });
+}
+
+const gaiaStarsVertex = /* glsl */ `
+attribute float aSize;
+attribute vec3 aColor;
+uniform float uPixelRatio;
+varying vec3 vColor;
+#include <common>
+#include <logdepthbuf_pars_vertex>
+void main() {
+  vColor = aColor;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = aSize * uPixelRatio;
+  #include <logdepthbuf_vertex>
+}
+`;
+
+const gaiaStarsFragment = /* glsl */ `
+varying vec3 vColor;
+#include <logdepthbuf_pars_fragment>
+void main() {
+  #include <logdepthbuf_fragment>
+  vec2 uv = gl_PointCoord - 0.5;
+  float r2 = dot(uv, uv);
+  if (r2 > 0.25) discard;
+  float core = exp(-r2 * 28.0);
+  float halo = exp(-r2 * 7.5) * 0.28;
+  gl_FragColor = vec4(vColor * (core + halo), 1.0);
+}
+`;
+
+/**
+ * 91,875 real Gaia DR3 + Hipparcos stars in true J2000 equatorial coordinates,
+ * centered on the camera so stars sit at infinity with zero parallax.
+ */
+function GaiaStarfield() {
+  const { gl } = useThree();
+  const pointsRef = useRef<THREE.Points>(null);
+  const [geom, setGeom] = useState<THREE.BufferGeometry | null>(() => cachedGaiaGeometry);
+
+  const material = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uPixelRatio: { value: Math.min(2, gl.getPixelRatio() || 1) },
+        },
+        vertexShader: gaiaStarsVertex,
+        fragmentShader: gaiaStarsFragment,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      }),
+    [gl],
+  );
+
+  useEffect(() => {
+    const onLoad = () => setGeom(cachedGaiaGeometry);
+    gaiaListeners.add(onLoad);
+    ensureGaiaStars();
+    if (cachedGaiaGeometry) setGeom(cachedGaiaGeometry);
+    return () => {
+      gaiaListeners.delete(onLoad);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      material.dispose();
+    };
+  }, [material]);
+
+  useFrame(({ camera }) => {
+    material.uniforms.uPixelRatio.value = Math.min(2, gl.getPixelRatio() || 1);
+    if (pointsRef.current) {
+      pointsRef.current.position.copy(camera.position);
+    }
+  });
+
+  if (!geom) return null;
+  return <points ref={pointsRef} geometry={geom} material={material} frustumCulled={false} renderOrder={-10} />;
+}
+
 /**
  * Physically based GLSL Moon (LROC albedo + LOLA slope relief + Earthshine + lunar/solar eclipses),
  * translucent arrival Moon using the same LROC/LOLA Moon shader, and Earth + Rayleigh/Mie atmosphere.
@@ -2413,8 +2563,8 @@ export function SpaceScene({
         fov: 54,
       }}
     >
-      <color attach="background" args={["#030305"]} />
-      <Stars radius={5e5} depth={1e5} count={5200} factor={2.1e4} saturation={0.15} fade={false} />
+      <color attach="background" args={["#020306"]} />
+      <GaiaStarfield />
       <ambientLight intensity={0.18} />
       <hemisphereLight args={["#b6c8e0", "#080b12", 0.18]} />
       <directionalLight position={sunDirRaw} intensity={3.4} color="#fff8eb" />
