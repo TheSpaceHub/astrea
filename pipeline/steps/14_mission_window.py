@@ -57,7 +57,7 @@ os.environ.setdefault("GDAL_NUM_THREADS", "ALL_CPUS")  # decompress skyline bloc
 
 import numpy as np
 import rasterio
-from numba import njit, prange
+from numba import cuda, njit, prange
 from rasterio.windows import Window
 from scipy.interpolate import CubicSpline
 
@@ -121,17 +121,24 @@ def body_tracks(start: datetime, end: datetime):
 
 
 # ---------------------------------------------------------------- kernels
-@njit(cache=True, fastmath=True)
+# Per-cell maths as plain functions. The CPU versions are Numba-compiled below; the GPU versions are
+# compiled from the very same source with cuda.jit(device=True) (see _gpu()), so the two cannot drift.
+# Skylines are passed as stored (int16, 0.01 deg) with a scale, so no per-cell conversion is needed.
+_KERNEL_SRC = """
+@DEC
 def _frame(lat_deg, lon_deg, height_m):
-    la, lo = math.radians(lat_deg), math.radians(lon_deg)
-    cl, sl, co, so = math.cos(la), math.sin(la), math.cos(lo), math.sin(lo)
+    la = math.radians(lat_deg)
+    lo = math.radians(lon_deg)
+    cl = math.cos(la)
+    sl = math.sin(la)
+    co = math.cos(lo)
+    so = math.sin(lo)
     rr = 1737.4 + height_m / 1000.0
     return (cl * co * rr, cl * so * rr, sl * rr, cl * co, cl * so, sl, -so, co, 0.0, -sl * co, -sl * so, cl, cl)
 
 
-@njit(cache=True, fastmath=True)
+@DEC
 def _body(coef, t, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz):
-    """Elevation and azimuth (deg) of the body seen from the observer at time t (min from track origin)."""
     k = int(t / KNOT_MIN)
     if k < 0:
         k = 0
@@ -149,36 +156,45 @@ def _body(coef, t, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz):
     return e, az
 
 
-@njit(cache=True, fastmath=True)
-def _g(coef, t, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor):
-    """Body centre elevation minus skyline (deg), and the elevation."""
+@DEC
+def _g(coef, t, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor, scale):
     e, az = _body(coef, t, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz)
     n_az = hor.shape[0]
     fa = az * n_az / 360.0
     i0 = int(fa) % n_az
     w = fa - math.floor(fa)
-    return e - ((1 - w) * hor[i0] + w * hor[(i0 + 1) % n_az]), e
+    return e - ((1 - w) * hor[i0] + w * hor[(i0 + 1) % n_az]) * scale, e
 
 
-@njit(cache=True, fastmath=True)
-def _solve_body(coef, omega, lon_rate, lat_rate, cosphi, t_a, t_b, f, hor, max_down, min_up, out):
-    """Scan [t_a, t_b] with guaranteed-safe steps. out = [up_fraction, longest_down_min, n_down, evals,
-    n_cross, stopped_early]. Stops early (out[5] = 1) once longest_down > max_down or the up
-    fraction can no longer reach min_up; the partial values are then not the window's."""
-    px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz = f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11]
+@DEC
+def _solve_body(coef, omega, lon_rate, lat_rate, cosphi, t_a, t_b, f, hor, scale, max_down, min_up, out, o0):
+    px = f[0]
+    py = f[1]
+    pz = f[2]
+    ux = f[3]
+    uy = f[4]
+    uz = f[5]
+    ex = f[6]
+    ey = f[7]
+    ez = f[8]
+    nx = f[9]
+    ny = f[10]
+    nz = f[11]
     n_az = hor.shape[0]
-    hmax, hmin, smax = -90.0, 90.0, 0.0
+    hmax = -90.0
+    hmin = 90.0
+    smax = 0.0
     for i in range(n_az):
-        v = hor[i]
+        v = hor[i] * scale
         hmax = max(hmax, v)
         hmin = min(hmin, v)
-        smax = max(smax, abs(hor[(i + 1) % n_az] - v) * n_az / 360.0)
+        smax = max(smax, abs(hor[(i + 1) % n_az] * scale - v) * n_az / 360.0)
     erate0 = lat_rate + cosphi * lon_rate
     ch = math.cos(math.radians(min(max(abs(hmax), abs(hmin)) + 1.0, 85.0)))
     lband = min(omega, erate0 / ch) + smax * omega / ch
     span = t_b - t_a
     t = t_a
-    g, e = _g(coef, t, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor)
+    g, e = _g(coef, t, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor, scale)
     evals = 1
     up = g >= 0
     seg_start = t_a
@@ -186,7 +202,6 @@ def _solve_body(coef, omega, lon_rate, lat_rate, cosphi, t_a, t_b, f, hor, max_d
     longest = 0.0
     n_down = 0
     n_cross = 0
-    out[5] = 0.0
     while t < t_b:
         if e > hmax:
             step = (e - hmax) / min(omega, erate0 / max(math.cos(math.radians(e)), 1e-6))
@@ -195,26 +210,34 @@ def _solve_body(coef, omega, lon_rate, lat_rate, cosphi, t_a, t_b, f, hor, max_d
         else:
             step = abs(g) / lband
         t2 = min(t + max(step, MIN_STEP_MIN), t_b)
-        g2, e2 = _g(coef, t2, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor)
+        g2, e2 = _g(coef, t2, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor, scale)
         evals += 1
         if (g2 >= 0) != up:
-            a, fa, b, fb = t, g, t2, g2
+            a = t
+            fa = g
+            b = t2
+            fb = g2
             side = 0
-            for _ in range(60):  # Illinois method
+            for _ in range(60):
                 if b - a <= TOL_MIN:
                     break
-                c = (a * fb - b * fa) / (fb - fa) if fb != fa else 0.5 * (a + b)
+                if fb != fa:
+                    c = (a * fb - b * fa) / (fb - fa)
+                else:
+                    c = 0.5 * (a + b)
                 if c <= a or c >= b:
                     c = 0.5 * (a + b)
-                fc, ec = _g(coef, c, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor)
+                fc, ec = _g(coef, c, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor, scale)
                 evals += 1
                 if (fc >= 0) == (fb >= 0):
-                    b, fb = c, fc
+                    b = c
+                    fb = fc
                     if side == -1:
                         fa *= 0.5
                     side = -1
                 else:
-                    a, fa = c, fc
+                    a = c
+                    fa = fc
                     if side == 1:
                         fb *= 0.5
                     side = 1
@@ -227,70 +250,181 @@ def _solve_body(coef, omega, lon_rate, lat_rate, cosphi, t_a, t_b, f, hor, max_d
                 longest = max(longest, tc - seg_start)
             seg_start = tc
             up = not up
-        t, g, e = t2, g2, e2
-        running_down = 0.0 if up else t - seg_start
-        if max(longest, running_down) > max_down or up_total + (t_b - seg_start if up else 0.0) + (0.0 if up else t_b - t) < min_up * span:
-            out[0], out[1], out[2], out[3], out[4], out[5] = up_total / span, max(longest, running_down), n_down, evals, n_cross, 1.0
+        t = t2
+        g = g2
+        e = e2
+        running_down = 0.0
+        if not up:
+            running_down = t - seg_start
+        best_up = up_total + (t_b - seg_start if up else t_b - t)
+        if max(longest, running_down) > max_down or best_up < min_up * span:
+            out[o0] = up_total / span
+            out[o0 + 1] = max(longest, running_down)
+            out[o0 + 2] = n_down
+            out[o0 + 3] = evals
+            out[o0 + 4] = n_cross
+            out[o0 + 5] = 1.0
             return
     if up:
         up_total += t_b - seg_start
     else:
         n_down += 1
         longest = max(longest, t_b - seg_start)
-    out[0], out[1], out[2], out[3], out[4] = up_total / span, longest, n_down, evals, n_cross
+    out[o0] = up_total / span
+    out[o0 + 1] = longest
+    out[o0 + 2] = n_down
+    out[o0 + 3] = evals
+    out[o0 + 4] = n_cross
+    out[o0 + 5] = 0.0
 
 
-@njit(parallel=True, cache=True, fastmath=True)
+@DEC
+def _needed_one(f, lo, hi, coef, omega, t_a, t_b, out_row):
+    ch = math.cos(math.radians(min(max(abs(hi), abs(lo)), 85.0)))
+    dt_in = 0.4 * ch / omega
+    t = t_a
+    while True:
+        e, az = _body(coef, t, f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11])
+        if e > hi:
+            step = (e - hi) / omega
+        elif e < lo:
+            step = (lo - e) / omega
+        else:
+            i = int(az)
+            for d in range(-2, 3):
+                out_row[(i + d) % 360] = 1
+            step = dt_in
+        if t >= t_b:
+            break
+        t = min(t + max(step, MIN_STEP_MIN), t_b)
+"""
+
+
+def _compile_kernels(dec):
+    ns = dict(math=math, DEC=dec, KNOT_MIN=KNOT_MIN, MIN_STEP_MIN=MIN_STEP_MIN, TOL_MIN=TOL_MIN)
+    exec(compile(_KERNEL_SRC, "<step14 kernels>", "exec"), ns)
+    return ns
+
+
+_CPU = _compile_kernels(njit(fastmath=True))
+_frame, _body, _g, _solve_body, _needed_one = (_CPU[k] for k in ("_frame", "_body", "_g", "_solve_body", "_needed_one"))
+
+
+@njit(parallel=True, fastmath=True)
+def _solve_cells_cpu(lat, lon, height_m, hor_i16, scale, sc, sw, slr, sla, ec_, ew, elr, ela, t_a, t_b, lim, res):
+    for p in prange(lat.shape[0]):
+        row = res[p]
+        if hor_i16[p, 0] == -32768:
+            for k in range(12):
+                row[k] = np.nan
+            continue
+        f = _frame(lat[p], lon[p], height_m[p])
+        _solve_body(sc, sw, slr, sla, f[12], t_a, t_b, f, hor_i16[p], scale, lim[0], lim[1], row, 0)
+        if row[5] == 1.0:
+            for k in range(6, 12):  # already failed on the Sun; Earth not needed
+                row[k] = np.nan
+            continue
+        _solve_body(ec_, ew, elr, ela, f[12], t_a, t_b, f, hor_i16[p], scale, lim[2], lim[3], row, 6)
+
+
+@njit(parallel=True, fastmath=True)
+def _needed_azimuths_cpu(lat, lon, height_m, lo_deg, hi_deg, coef, omega, t_a, t_b, out):
+    for p in prange(lat.shape[0]):
+        f = _frame(lat[p], lon[p], height_m[p])
+        _needed_one(f, lo_deg[p] - AZ_BAND_MARGIN, hi_deg[p] + AZ_BAND_MARGIN, coef, omega, t_a, t_b, out[p])
+
+
+# ---------------------------------------------------------------- GPU (NVIDIA, numba-cuda)
+# One thread per cell, double precision (results match the CPU to rounding; this part is light, so
+# float64 costs little even on GPUs with slow float64). Built on first use.
+BACKEND = "cpu"
+_GPU = {}
+
+
+def _gpu():
+    if _GPU:
+        return _GPU
+    ns = _compile_kernels(cuda.jit(device=True))
+    frame, solve_body, needed_one = ns["_frame"], ns["_solve_body"], ns["_needed_one"]
+    nan = math.nan
+
+    @cuda.jit
+    def solve_k(lat, lon, height_m, hor_i16, scale, sc, sw, slr, sla, ec_, ew, elr, ela, t_a, t_b, lim, res):
+        p = cuda.grid(1)
+        if p >= lat.shape[0]:
+            return
+        row = res[p]
+        if hor_i16[p, 0] == -32768:
+            for k in range(12):
+                row[k] = nan
+            return
+        f = frame(lat[p], lon[p], height_m[p])
+        solve_body(sc, sw, slr, sla, f[12], t_a, t_b, f, hor_i16[p], scale, lim[0], lim[1], row, 0)
+        if row[5] == 1.0:
+            for k in range(6, 12):
+                row[k] = nan
+            return
+        solve_body(ec_, ew, elr, ela, f[12], t_a, t_b, f, hor_i16[p], scale, lim[2], lim[3], row, 6)
+
+    @cuda.jit
+    def needed_k(lat, lon, height_m, lo_deg, hi_deg, coef, omega, t_a, t_b, margin, out):
+        p = cuda.grid(1)
+        if p >= lat.shape[0]:
+            return
+        f = frame(lat[p], lon[p], height_m[p])
+        needed_one(f, lo_deg[p] - margin, hi_deg[p] + margin, coef, omega, t_a, t_b, out[p])
+
+    _GPU.update(cuda=cuda, solve=solve_k, needed=needed_k, coef={})
+    return _GPU
+
+
+def _dev_coef(g, coef):
+    key = id(coef)
+    if key not in g["coef"]:
+        g["coef"][key] = (coef, g["cuda"].to_device(np.ascontiguousarray(coef)))
+    return g["coef"][key][1]
+
+
 def solve_cells(lat, lon, height_m, hor_i16, scale, sun, earth, t_a, t_b, lim, res):
     """hor_i16 (n, k): k = 360 for real skylines, 1 for a flat skyline. lim = [sun max_down, sun min_up,
     earth max_down, earth min_up]; NO_LIMIT / -1 to disable early stopping.
     res (n, 12): sun [frac, longest_min, n_dark, evals, cross, stopped], earth [same]."""
-    sc, sw, slr, sla = sun
-    ec_, ew, elr, ela = earth
-    for p in prange(lat.shape[0]):
-        if hor_i16[p, 0] == -32768:
-            for k in range(12):
-                res[p, k] = np.nan
-            continue
-        hor = hor_i16[p].astype(np.float64) * scale
-        f = _frame(lat[p], lon[p], height_m[p])
-        o = np.empty(6)
-        _solve_body(sc, sw, slr, sla, f[12], t_a, t_b, f, hor, lim[0], lim[1], o)
-        for k in range(6):
-            res[p, k] = o[k]
-        if o[5] == 1.0:
-            for k in range(6, 12):  # already failed on the Sun; Earth not needed
-                res[p, k] = np.nan
-            continue
-        _solve_body(ec_, ew, elr, ela, f[12], t_a, t_b, f, hor, lim[2], lim[3], o)
-        for k in range(6):
-            res[p, 6 + k] = o[k]
+    n = lat.shape[0]
+    if n == 0:
+        return
+    hor_i16 = np.ascontiguousarray(hor_i16, dtype=np.int16)
+    if BACKEND != "cuda":
+        _solve_cells_cpu(lat, lon, height_m, hor_i16, scale, sun[0], *sun[1:], earth[0], *earth[1:], t_a, t_b, lim, res)
+        return
+    g = _gpu()
+    cuda = g["cuda"]
+    d = [cuda.to_device(np.ascontiguousarray(x, dtype=np.float64)) for x in (lat, lon, height_m)]
+    d_res = cuda.device_array((n, 12), dtype=np.float64)
+    threads = 128
+    g["solve"][(n + threads - 1) // threads, threads](
+        d[0], d[1], d[2], cuda.to_device(hor_i16), np.float64(scale), _dev_coef(g, sun[0]), *map(np.float64, sun[1:]),
+        _dev_coef(g, earth[0]), *map(np.float64, earth[1:]), np.float64(t_a), np.float64(t_b),
+        cuda.to_device(np.asarray(lim, dtype=np.float64)), d_res)
+    res[:] = d_res.copy_to_host()
 
 
-@njit(parallel=True, cache=True, fastmath=True)
 def needed_azimuths(lat, lon, height_m, lo_deg, hi_deg, coef, omega, t_a, t_b, out):
-    """out[p, a] = True where body p's azimuth bin a (or a neighbour) is visited while its elevation is
-    within [lo - margin, hi + margin]: the only skyline values the solver can need for that body."""
-    for p in prange(lat.shape[0]):
-        f = _frame(lat[p], lon[p], height_m[p])
-        lo, hi = lo_deg[p] - AZ_BAND_MARGIN, hi_deg[p] + AZ_BAND_MARGIN
-        ch = math.cos(math.radians(min(max(abs(hi), abs(lo)), 85.0)))
-        dt_in = 0.4 * ch / omega  # azimuth moves < 0.4 deg and elevation < 0.4 deg per in-band step
-        t = t_a
-        while True:
-            e, az = _body(coef, t, f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11])
-            if e > hi:
-                step = (e - hi) / omega  # elevation cannot reach the band sooner
-            elif e < lo:
-                step = (lo - e) / omega
-            else:
-                i = int(az)
-                for d in range(-2, 3):
-                    out[p, (i + d) % 360] = True
-                step = dt_in
-            if t >= t_b:
-                break
-            t = min(t + max(step, MIN_STEP_MIN), t_b)
+    """out[p, a] = True where the body's azimuth bin a (or a neighbour) is visited while its elevation is
+    within the cell's skyline range +- AZ_BAND_MARGIN: the only skyline values the solver can need."""
+    n = lat.shape[0]
+    if n == 0:
+        return
+    if BACKEND != "cuda":
+        _needed_azimuths_cpu(lat, lon, height_m, lo_deg, hi_deg, coef, omega, t_a, t_b, out)
+        return
+    g = _gpu()
+    cuda = g["cuda"]
+    d_out = cuda.to_device(out.view(np.uint8))
+    threads = 128
+    g["needed"][(n + threads - 1) // threads, threads](
+        *(cuda.to_device(np.ascontiguousarray(x, dtype=np.float64)) for x in (lat, lon, height_m, lo_deg, hi_deg)),
+        _dev_coef(g, coef), np.float64(omega), np.float64(t_a), np.float64(t_b), np.float64(AZ_BAND_MARGIN), d_out)
+    out[:] = d_out.copy_to_host().view(np.bool_)
 
 
 # ---------------------------------------------------------------- skyline sources
@@ -535,8 +669,9 @@ def region(a):
     return r0, r1, c0, c1
 
 
-def chunks(r0, r1, rows_per=16):
-    """Row chunks that never cross a step 13 band boundary."""
+def chunks(r0, r1, rows_per=None):
+    """Row chunks that never cross a step 13 band boundary (whole bands on the GPU, 16 rows on the CPU)."""
+    rows_per = rows_per or (S13.BAND_ROWS if BACKEND == "cuda" else 16)
     r = r0
     while r < r1:
         e = min(r1, r + rows_per, (r // S13.BAND_ROWS + 1) * S13.BAND_ROWS)
@@ -637,7 +772,7 @@ def site_events(track, t_a, t_b, f, hor_deg):
     """Exact rise/set times for one site (Python loop over the same safe steps; for --site)."""
     events = []
     t = t_a
-    g, e = _g(track.coef, t, *f[:12], hor_deg)
+    g, e = _g(track.coef, t, *f[:12], hor_deg, 1.0)
     hmax, hmin = hor_deg.max(), hor_deg.min()
     smax = np.abs(np.diff(np.append(hor_deg, hor_deg[0]))).max()
     erate0 = track.lat_rate + f[12] * track.lon_rate
@@ -648,12 +783,12 @@ def site_events(track, t_a, t_b, f, hor_deg):
         rate = min(track.omega, erate0 / ce)
         step = (e - hmax) / rate if e > hmax else (hmin - e) / rate if e < hmin else abs(g) / lband
         t2 = min(t + max(step, MIN_STEP_MIN), t_b)
-        g2, e2 = _g(track.coef, t2, *f[:12], hor_deg)
+        g2, e2 = _g(track.coef, t2, *f[:12], hor_deg, 1.0)
         if (g2 >= 0) != (g >= 0):
             a_, b_ = t, t2
             for _ in range(40):
                 m = 0.5 * (a_ + b_)
-                if (_g(track.coef, m, *f[:12], hor_deg)[0] >= 0) == (g >= 0):
+                if (_g(track.coef, m, *f[:12], hor_deg, 1.0)[0] >= 0) == (g >= 0):
                     a_ = m
                 else:
                     b_ = m
@@ -717,7 +852,7 @@ def mode_validate(a, start, end):
         hdeg = hor[i].astype(np.float64) * S13.HORIZON_SCALE
         f = _frame(clat[i], clon[i], hgt[i])
         for k, tr in enumerate(tracks):
-            g = np.array([_g(tr.coef, t, *f[:12], hdeg)[0] for t in tb])
+            g = np.array([_g(tr.coef, t, *f[:12], hdeg, 1.0)[0] for t in tb])
             upm = g >= 0
             runs, cur = [], 0
             for v in ~upm:
@@ -798,6 +933,44 @@ def mode_validate_cascade(a, start, end, store):
     assert bad == 0, "cascade disagrees with the plain full solve"
 
 
+def gpu_check(a, start, end):
+    """Same random cells (live skylines) solved on CPU and GPU: decisions and metrics must agree."""
+    global BACKEND
+    rng = np.random.default_rng(5)
+    n = a.gpu_check
+    lat = np.concatenate([rng.uniform(-89.9, 89.9, n // 2), rng.uniform(-89.95, -80, n - n // 2)])
+    lon = rng.uniform(-180, 180, n)
+    rows = np.minimum(S13.H - 1, ((90 - lat) * S13.PPD).astype(int))
+    cols = (((lon + 180) % 360) * S13.PPD).astype(int) % S13.W
+    clat, clon = S13.cell_latlon(rows, cols)
+    hor = S13.to_int16(S13.horizons_cpu(TERRAIN(), clat, clon, S13.N_AZ, S13.MAX_DIST_M, S13.CELL_M))
+    hgt = TERRAIN()[rows, cols].astype(np.float64)
+    tracks = body_tracks(start, end)
+    t_a, t_b = (start - tracks[0].t0).total_seconds() / 60, (end - tracks[0].t0).total_seconds() / 60
+    lim = limits_of(a)
+    out = {}
+    for be in ("cpu", "cuda"):
+        BACKEND = be
+        res = np.empty((n, 12))
+        solve_cells(clat, clon, hgt, hor, S13.HORIZON_SCALE, tracks[0].args(), tracks[1].args(), t_a, t_b, lim, res)
+        t0 = time.perf_counter()
+        solve_cells(clat, clon, hgt, hor, S13.HORIZON_SCALE, tracks[0].args(), tracks[1].args(), t_a, t_b, lim, res)
+        dt = time.perf_counter() - t0
+        m = np.zeros((n, 360), dtype=np.bool_)
+        lo = hor.min(1) * S13.HORIZON_SCALE
+        hi = hor.max(1) * S13.HORIZON_SCALE
+        needed_azimuths(clat, clon, hgt, lo, hi, tracks[0].coef, tracks[0].omega, t_a, t_b, m)
+        out[be] = (res, m, dt)
+    (rc, mc, tc), (rg, mg, tg) = out["cpu"], out["cuda"]
+    same_nan = np.array_equal(np.isnan(rc), np.isnan(rg))
+    diff = np.nanmax(np.abs(rc[:, [0, 1, 6, 7]] - rg[:, [0, 1, 6, 7]]))
+    print(f"{n} cells: GPU vs CPU max metric difference {diff:.3g} (fraction / minutes), same NaN pattern {same_nan}, "
+          f"azimuth sets identical {np.array_equal(mc, mg)}; solve time CPU {tc*1e3:.0f} ms, GPU {tg*1e3:.0f} ms")
+    assert same_nan and diff < 0.05 and np.array_equal(mc, mg), "GPU and CPU disagree"
+    print("GPU CHECK PASSED")
+    BACKEND = "cuda"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--start", required=True, help="window start, UTC (YYYY-MM-DD or YYYY-MM-DDTHH:MM)")
@@ -815,6 +988,9 @@ def main():
     ap.add_argument("--skylines", default=None, help="folder with the skyline files (default per mode)")
     ap.add_argument("--top", type=int, default=50)
     ap.add_argument("--spacing-km", type=float, default=10.0)
+    ap.add_argument("--backend", choices=["auto", "cpu", "cuda"], default="auto",
+                    help="cuda = NVIDIA GPU (numba-cuda); auto picks it when available")
+    ap.add_argument("--gpu-check", type=int, default=0, help="N random cells on GPU and CPU, compare, then exit")
     ap.add_argument("--validate", type=int, default=0, help="N random cells vs brute force, then exit")
     ap.add_argument("--validate-cascade", action="store_true", help="cascade vs plain full solve on --lat/--lon")
     argv = sys.argv[1:]
@@ -825,7 +1001,18 @@ def main():
     start = parse_time(a.start)
     end = start + timedelta(days=a.days)
     store = Skylines("live" if a.live else "raw" if a.raw else "prepared", Path(a.skylines) if a.skylines else None)
-    if a.validate:
+    global BACKEND
+    if a.backend == "auto":
+        try:
+            BACKEND = "cuda" if cuda.is_available() else "cpu"
+        except Exception:
+            BACKEND = "cpu"
+    else:
+        BACKEND = a.backend
+    print(f"backend: {BACKEND}")
+    if a.gpu_check:
+        gpu_check(a, start, end)
+    elif a.validate:
         mode_validate(a, start, end)
     elif a.validate_cascade:
         mode_validate_cascade(a, start, end, store)
