@@ -19,6 +19,9 @@ steps/    one script per step, run in order
 | 6 | `steps/06_risk.py` | steps 3 and 5 | `out/risk.png` = one score from sunlight, Earth visibility and slope |
 | 7 | `steps/07_publish.py` | `out/*` | copies to `apps/web/public/layers` (or uploads to the object store) and writes `manifest.json` |
 | 8 | `steps/08_convert_gaia.py` | `catalog-gaia-dr3-tiny/` | `out/gaia/gaia-dr3-tiny-v1.bin` + metadata JSON, compact 3D star point cloud |
+| 9 | `steps/09_prepare_scene_textures.mjs` | NASA CGI Moon Kit TIFFs | browser Moon color/elevation maps |
+| 10 | `steps/10_prepare_esqueleton_site.mjs` | Gaia Sky 8k Moon maps + Site 04 5 m DEM under `raw/` | `apps/web/public/textures/moon-site04/*` |
+| 11 | `steps/11_publish_gaia_best.mjs` | `out/gaia/gaia-dr3-best-v1.*` | `apps/web/public/gaia/*` for `/explore` |
 
 Already wired into step 1 (real elevation, every pixel is a height):
 
@@ -43,9 +46,15 @@ hours), then height tiles for W2, then horizons for W3.
 All polar rasters stay in south polar stereographic metres. Do not reproject to lat/lon: the
 frontend converts with the manifest's `extentM`.
 
-The Gaia catalog is a separate 3D point-cloud product, not a map layer. The prepared catalog
-and its source descriptor are included under `data/gaia/`; the downloaded 197 MiB Gaia Sky
-package stays in ignored `raw/gaia/`. Regenerate the checked-in data with
-`python steps/08_convert_gaia.py --out data/gaia`. See `GAIA_DATA.md` for provenance and the
-binary layout. The frontend does not consume this asset yet: `manifest.json` only describes
-the existing raster layer types, so W2/W1 must wire the point cloud into the scene and deploy it.
+The Gaia catalog is a separate 3D point-cloud product, not a map layer. The tiny catalog and
+its source descriptor remain under `data/gaia/`. To regenerate the newly supplied best catalog
+and publish it for the viewer, run:
+
+```
+python steps/08_convert_gaia.py --source raw/catalog-gaia-dr3-best/catalog/gaia-dr3-best/particles --out out/gaia --output-prefix gaia-dr3-best-v1 --source-label "Gaia Sky gaia-dr3-best v1 / Gaia DR3 plus Hipparcos"
+node steps/11_publish_gaia_best.mjs
+```
+
+Run `node steps/10_prepare_esqueleton_site.mjs` to prepare the Gaia Sky 8k Moon albedo,
+height and normal maps and crop the supplied Site 04 elevation raster around its four ROI
+centers. The `/explore` mesh uses that 5 m/pixel float DEM at `esqueleton-point`.

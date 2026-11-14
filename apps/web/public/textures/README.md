@@ -17,7 +17,10 @@
   Earth base map. Source:
   <https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/>.
 
-The `/explore` scene currently uses the clouded Earth composite. Gaia is not a
-texture image: `@lunar/firstperson` plots the checked-in Gaia DR3-derived star
-catalog as colored 3D points. The per-site lunar relief in the scene is still
-procedural until W4 publishes local DEM tiles.
+The `/explore` scene uses the clouded Earth composite. Gaia is not a texture
+image: `@lunar/firstperson` plots Gaia DR3 catalog stars as colored 3D points.
+
+The `esqueleton-point` site also loads `moon-site04/albedo-8k.jpg`,
+`height-8k.jpg`, and `normal-4k.jpg` from the supplied Gaia Sky pack, plus a
+4 km crop of `Site04_final_adj_5mpp_surf.tif` at 5 m/pixel. This local DEM
+replaces the procedural relief at that site.

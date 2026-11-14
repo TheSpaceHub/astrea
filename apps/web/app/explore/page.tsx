@@ -1,32 +1,43 @@
 "use client";
 /** Phone view: look around from the surface. Owner: W5. Scene content comes from W2's SurfaceWorld. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { sites, siteById } from "@lunar/catalog";
-import type { EphemerisResponse } from "@lunar/contracts";
+import type { EphemerisSample } from "@lunar/contracts";
 import { createDeviceOrientationSource, createPointerSource, Starfield, type PoseSource } from "@lunar/firstperson";
-import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import { FirstPersonView, SurfaceWorld } from "@/components/scenes";
 import styles from "./gyro-controls.module.css";
+
+const SYNODIC_MONTH_DAYS = 29.530589;
+const J2000_MS = Date.UTC(2000, 0, 1, 12);
+const DAY_MS = 86_400_000;
+
+/** Real-time demo ephemeris; mirrors the API's current placeholder model. */
+function liveSample(latDeg: number, lonDeg: number, now: Date): EphemerisSample {
+  const days = (now.getTime() - J2000_MS) / DAY_MS;
+  const phase = (2 * Math.PI * (((days % SYNODIC_MONTH_DAYS) + SYNODIC_MONTH_DAYS) % SYNODIC_MONTH_DAYS)) / SYNODIC_MONTH_DAYS;
+  const colat = ((90 - Math.abs(latDeg)) * Math.PI) / 180;
+  const sunEl = (Math.asin(Math.sin(colat) * Math.cos(phase)) * 180) / Math.PI + 1.54 * Math.sin((2 * Math.PI * days) / 346.6);
+  const sunAz = ((phase * 180) / Math.PI) % 360;
+  const earthEl = (90 - Math.abs(latDeg)) * Math.cos((lonDeg * Math.PI) / 180) + 6.7 * Math.sin((2 * Math.PI * days) / 27.21);
+  const earthAz = (360 - lonDeg + 7.9 * Math.sin((2 * Math.PI * days) / 27.55) + 360) % 360;
+  return {
+    utc: now.toISOString().replace(".000Z", "Z"),
+    sun: { azDeg: sunAz, elDeg: sunEl, rangeKm: 149_597_870.7, visible: sunEl > 0 },
+    earth: { azDeg: earthAz, elDeg: earthEl, rangeKm: 384_400, visible: earthEl > 0 },
+  };
+}
 
 export default function ExplorePage() {
   const { siteId } = useAppState();
   const site = siteById(siteId) ?? sites[0];
   const stage = useRef<HTMLDivElement>(null);
-  const [eph, setEph] = useState<EphemerisResponse | null>(null);
-  // Prefer a time where both Sun and Earth are above the local horizon.
-  const skySample = eph?.samples.length
-    ? eph.samples.reduce((best, current) => {
-        const visibility = (sample: typeof current) =>
-          (sample.sun.elDeg > 0 ? 10_000 : 0) +
-          (sample.earth.elDeg > 0 ? 10_000 : 0) +
-          Math.max(0, sample.sun.elDeg) + Math.max(0, sample.earth.elDeg);
-        return visibility(current) > visibility(best) ? current : best;
-      })
-    : null;
-  const sunAngles = skySample?.sun ?? { azDeg: 42, elDeg: 27 };
-  const earthAngles = skySample?.earth ?? { azDeg: -13, elDeg: 26 };
+  const [now, setNow] = useState(() => new Date());
+  const skySample = useMemo(() => liveSample(site.latDeg, site.lonDeg, now), [site.latDeg, site.lonDeg, now]);
+  const sunAngles = skySample.sun;
+  const earthAngles = skySample.earth;
   const [source, setSource] = useState<PoseSource | null>(null);
+  const [site04Elevations, setSite04Elevations] = useState<Float32Array | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isTouch, setIsTouch] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
@@ -35,11 +46,26 @@ export default function ExplorePage() {
     setIsTouch("ontouchstart" in window || navigator.maxTouchPoints > 0);
   }, []);
   useEffect(() => {
-    api
-      .ephemeris({ site: { latDeg: site.latDeg, lonDeg: site.lonDeg }, startUtc: "2027-03-01T00:00:00Z", endUtc: "2027-03-02T00:00:00Z", stepMinutes: 60 })
-      .then(setEph)
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (site.id !== "esqueleton-point") {
+      setSite04Elevations(null);
+      return;
+    }
+    let cancelled = false;
+    fetch("/textures/moon-site04/site04-dem.f32")
+      .then((response) => {
+        if (!response.ok) throw new Error(`Site 04 terrain failed: ${response.status}`);
+        return response.arrayBuffer();
+      })
+      .then((buffer) => {
+        if (!cancelled) setSite04Elevations(new Float32Array(buffer));
+      })
       .catch(console.error);
-  }, [site.latDeg, site.lonDeg]);
+    return () => { cancelled = true; };
+  }, [site.id]);
   useEffect(() => () => source?.stop(), [source]);
 
   async function start(useMotion: boolean) {
@@ -88,11 +114,12 @@ export default function ExplorePage() {
         <>
           <FirstPersonView source={source}>
             <Starfield />
-            <SurfaceWorld sample={skySample} siteLatDeg={site.latDeg} siteLonDeg={site.lonDeg} />
+            <SurfaceWorld sample={skySample} siteId={site.id} siteLatDeg={site.latDeg} siteLonDeg={site.lonDeg} site04Elevations={site04Elevations} />
           </FirstPersonView>
           <div className={styles.activeControls}>
             <span className={styles.activeStatus} role="status" aria-live="polite">
               {source.kind === "device-orientation" ? "Movimiento del móvil activo" : "Control táctil activo"}
+              {" · "}{now.toISOString().slice(11, 19)} UTC
             </span>
             <div className={styles.activeActions}>
               {isTouch && source.kind === "device-orientation" && (

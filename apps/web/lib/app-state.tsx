@@ -18,7 +18,7 @@ const Ctx = createContext<AppState | null>(null);
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [advanced, setAdvanced] = useState(false);
-  const [siteId, setSiteId] = useState("shackleton-ridge");
+  const [siteId, setSiteId] = useState("esqueleton-point");
   const [spacecraftId, setSpacecraftId] = useState("placeholder-lander");
   const value = useMemo(
     () => ({ advanced, setAdvanced, siteId, setSiteId, spacecraftId, setSpacecraftId }),
