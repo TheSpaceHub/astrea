@@ -4,35 +4,41 @@ For every cell of the step 13 horizon grid (or a region, or one site) and a wind
     sun_lit_fraction         fraction of the window with the Sun's centre above the skyline
                              (= at least half the disc visible, the dark threshold of step 12)
     sun_longest_dark_h       longest continuous period with the Sun's centre below the skyline
-    sun_dark_periods         number of such periods (touching the window edges counts)
     earth_visible_fraction   the same for Earth (direct-to-Earth comms)
     earth_longest_blackout_h
-    earth_blackout_periods
-    pass                     1 where all the given constraints hold, else 0
+    decision                 how the cell was decided (DECISIONS); pass = decision 2 or 3
 
 Method (no time stepping):
-1. Sun and Earth positions in the Moon-fixed frame (DE440 + MOON_ME, same kernels as step 12) are
-   sampled every 6 h across the window and joined by cubic splines (error < 0.01 arcsec; one
-   evaluation = one division + three cubics).
-2. Per cell, g(t) = elevation of the body's centre - skyline at its azimuth (linear between the
-   360 stored azimuths). The body's direction moves at most OMEGA (max angular rate over the
-   window, x 1.3 margin), so no crossing g = 0 can happen sooner than:
-       (e - H_max)/OMEGA            while the body is above the highest skyline point,
-       (H_min - e)/OMEGA            while it is below the lowest one,
-       |g| / (OMEGA (1 + S/cos H_max))  in between (S = steepest skyline slope, deg per deg).
-   Steps of that size never jump over a crossing (except flickers shorter than MIN_STEP_MIN), are
-   large when the body is far from the skyline and shrink only near it. Each sign change is then
-   solved to 1 s by the Illinois method. Validated against 1-minute brute force (--validate).
+- Sun and Earth positions in the Moon-fixed frame (DE440 + MOON_ME, the kernels of step 12) every
+  6 h, joined by cubic splines (error < 0.01 arcsec; one evaluation = one division + 3 cubics).
+- Per cell, g(t) = body centre elevation - skyline at its azimuth (linear between the 360 stored
+  azimuths). The body moves at most OMEGA across the sky and its elevation changes at most
+  (|dlat/dt| + cos(phi) |dlon/dt|) / cos(e) (rates of its Moon-fixed latitude and longitude, x1.3),
+  so no crossing can happen sooner than (e - H_max)/rate above the highest skyline point,
+  (H_min - e)/rate below the lowest, |g| / (rate + S * OMEGA / cos H) in between (S = steepest
+  skyline slope). Steps of that size never jump over a crossing (except flickers shorter than
+  MIN_STEP_MIN); each sign change is solved to 1 s. Checked against 1-minute brute force (--validate).
 
-Horizons: the step 13 files (out/horizons_global/), or --live to compute them on the spot with
-step 13's own kernel (small regions; for tests before the GPU results arrive).
+Cascade for maps (each stage only for the cells the previous ones could not decide):
+  0. slope mask (--max-slope): cells with no 59/60 m pixel at or below the limit are skipped
+  1. flat skylines from the per-cell summary (lowest/highest skyline value, step 15):
+       optimistic (flat at the lowest value) fails  -> the real cell fails       (no skyline read)
+       pessimistic (flat at the highest value) passes -> the real cell passes   (no skyline read)
+  2. the real skyline, read only at the azimuths where the Sun/Earth can be within the cell's
+     skyline range during the window, then the full solve, stopping early once a cell has failed.
+  The top sites are re-solved exactly at the end. --validate-cascade checks the cascade against
+  the plain full solve.
+
+Skylines: step 15's prepared files (default), step 13's raw files (--raw), or --live (computed on
+the spot with step 13's kernel; small regions and tests before the GPU results arrive).
 
 Run (pipeline venv):
-    python steps/14_mission_window.py --start 2027-03-05 --days 4 --min-sun 0.95 --max-dark-h 6
+    python steps/14_mission_window.py --start 2027-03-05 --days 4 --min-sun 0.95 --max-dark-h 6 --max-slope 10
     python steps/14_mission_window.py --start 2027-03-05 --days 60 --max-dark-h 100 --lat -90,-80
-    python steps/14_mission_window.py --site -89.45,-137.0 --start 2027-03-05 --days 60 --live
-    python steps/14_mission_window.py --validate 300 --start 2027-03-05 --days 60    # vs brute force
-Output: out/mission_window/window_<start>_<days>d.tif (float32 bands, see BANDS), top sites CSV.
+    python steps/14_mission_window.py --site -89.45,-137.0 --start 2027-03-05 --days 60
+    python steps/14_mission_window.py --validate 300 --start 2027-03-05 --days 60            # vs brute force
+    python steps/14_mission_window.py --validate-cascade --start 2027-03-05 --days 4 --min-sun 0.9 --lat -90,-85
+Output: out/mission_window/window_<start>_<days>d.tif (float32, see BANDS) and a top sites CSV.
 """
 from __future__ import annotations
 
@@ -45,9 +51,14 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import os
+
+os.environ.setdefault("GDAL_NUM_THREADS", "ALL_CPUS")  # decompress skyline blocks on all cores (7x faster reads)
+
 import numpy as np
 import rasterio
 from numba import njit, prange
+from rasterio.windows import Window
 from scipy.interpolate import CubicSpline
 
 PIPELINE = Path(__file__).resolve().parents[1]
@@ -63,13 +74,17 @@ def _load(name, file):
 
 S12 = _load("step12", "12_visibility.py")
 S13 = _load("step13", "13_global_horizons.py")
+S15 = _load("step15", "15_prepare_horizons.py")
 
 KNOT_MIN = 360.0           # spline knots every 6 h
 MIN_STEP_MIN = 0.5         # crossings closer together than this may be skipped (flickers)
 TOL_MIN = 1.0 / 60.0       # crossing times solved to 1 s
 OMEGA_MARGIN = 1.3
-BANDS = ["sun_lit_fraction", "sun_longest_dark_h", "sun_dark_periods",
-         "earth_visible_fraction", "earth_longest_blackout_h", "earth_blackout_periods", "pass"]
+AZ_BAND_MARGIN = 0.5       # deg, around the skyline range when choosing which azimuths to read
+BANDS = ["sun_lit_fraction", "sun_longest_dark_h", "earth_visible_fraction", "earth_longest_blackout_h", "decision"]
+DECISIONS = {0: "excluded by slope mask", 1: "fails (optimistic bound)", 2: "passes (guaranteed bound)",
+             3: "passes (exact)", 4: "fails (exact)", 5: "fails (stopped early)"}
+NO_LIMIT = 1e30
 
 
 # ---------------------------------------------------------------- body tracks
@@ -81,20 +96,20 @@ class Track:
         t = np.arange(pos_km.shape[0]) * KNOT_MIN
         sp = CubicSpline(t, pos_km, axis=0)
         self.coef = np.ascontiguousarray(np.transpose(sp.c, (1, 2, 0)))  # (piece, xyz, [u^3, u^2, u, 1])
-        self.end_min = float(t[-1])
         tt = np.arange(0, t[-1], 30.0)
         d = sp(tt)
         v = sp(tt, 1)
         r = np.linalg.norm(d, axis=1)
-        rate = np.linalg.norm(v - d * ((d * v).sum(1) / r ** 2)[:, None], axis=1) / r  # rad/min, transverse
-        self.omega_deg_min = float(np.degrees(rate.max()) * OMEGA_MARGIN)
-        # rates of the body's Moon-fixed longitude and latitude (deg/min), for the per-latitude
-        # elevation bound |de/dt| <= (|dlat/dt| + cos(phi) cos(lat) |dlon/dt|) / cos(e)
+        rate = np.linalg.norm(v - d * ((d * v).sum(1) / r ** 2)[:, None], axis=1) / r
+        self.omega = float(np.degrees(rate.max()) * OMEGA_MARGIN)  # deg/min, any direction
         rho2 = d[:, 0] ** 2 + d[:, 1] ** 2
         dlon = (d[:, 0] * v[:, 1] - d[:, 1] * v[:, 0]) / rho2
         dlat = (v[:, 2] * rho2 - d[:, 2] * (d[:, 0] * v[:, 0] + d[:, 1] * v[:, 1])) / (r ** 2 * np.sqrt(rho2))
-        self.lon_rate = float(np.degrees(np.abs(dlon * np.sqrt(rho2) / r).max()) * OMEGA_MARGIN)  # times cos(lat)
+        self.lon_rate = float(np.degrees(np.abs(dlon * np.sqrt(rho2) / r).max()) * OMEGA_MARGIN)
         self.lat_rate = float(np.degrees(np.abs(dlat).max()) * OMEGA_MARGIN)
+
+    def args(self):
+        return self.coef, self.omega, self.lon_rate, self.lat_rate
 
 
 def body_tracks(start: datetime, end: datetime):
@@ -105,10 +120,18 @@ def body_tracks(start: datetime, end: datetime):
     return Track(t0, sun), Track(t0, earth)
 
 
-# ---------------------------------------------------------------- per-cell solver
+# ---------------------------------------------------------------- kernels
 @njit(cache=True, fastmath=True)
-def _g(coef, t, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor):
-    """Body centre elevation minus skyline (degrees) at time t (minutes from the track origin)."""
+def _frame(lat_deg, lon_deg, height_m):
+    la, lo = math.radians(lat_deg), math.radians(lon_deg)
+    cl, sl, co, so = math.cos(la), math.sin(la), math.cos(lo), math.sin(lo)
+    rr = 1737.4 + height_m / 1000.0
+    return (cl * co * rr, cl * so * rr, sl * rr, cl * co, cl * so, sl, -so, co, 0.0, -sl * co, -sl * so, cl, cl)
+
+
+@njit(cache=True, fastmath=True)
+def _body(coef, t, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz):
+    """Elevation and azimuth (deg) of the body seen from the observer at time t (min from track origin)."""
     k = int(t / KNOT_MIN)
     if k < 0:
         k = 0
@@ -119,39 +142,41 @@ def _g(coef, t, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor):
     y = ((coef[k, 1, 0] * u + coef[k, 1, 1]) * u + coef[k, 1, 2]) * u + coef[k, 1, 3] - py
     z = ((coef[k, 2, 0] * u + coef[k, 2, 1]) * u + coef[k, 2, 2]) * u + coef[k, 2, 3] - pz
     r = math.sqrt(x * x + y * y + z * z)
-    su = (x * ux + y * uy + z * uz) / r
-    e = math.degrees(math.asin(min(1.0, max(-1.0, su))))
+    e = math.degrees(math.asin(min(1.0, max(-1.0, (x * ux + y * uy + z * uz) / r))))
     az = math.degrees(math.atan2(x * ex + y * ey + z * ez, x * nx + y * ny + z * nz))
     if az < 0:
         az += 360.0
+    return e, az
+
+
+@njit(cache=True, fastmath=True)
+def _g(coef, t, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor):
+    """Body centre elevation minus skyline (deg), and the elevation."""
+    e, az = _body(coef, t, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz)
     n_az = hor.shape[0]
     fa = az * n_az / 360.0
     i0 = int(fa) % n_az
     w = fa - math.floor(fa)
-    h = (1 - w) * hor[i0] + w * hor[(i0 + 1) % n_az]
-    return e - h, e
+    return e - ((1 - w) * hor[i0] + w * hor[(i0 + 1) % n_az]), e
 
 
 @njit(cache=True, fastmath=True)
-def _solve_body(coef, omega, lon_rate, lat_rate, cosphi, t_a, t_b, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz,
-                hor, out):
-    """Scan [t_a, t_b] with guaranteed-safe steps; out = [up_fraction, longest_down_min, n_down, n_evals, n_cross]."""
-    hmax = -90.0
-    hmin = 90.0
-    smax = 0.0
+def _solve_body(coef, omega, lon_rate, lat_rate, cosphi, t_a, t_b, f, hor, max_down, min_up, out):
+    """Scan [t_a, t_b] with guaranteed-safe steps. out = [up_fraction, longest_down_min, n_down, evals,
+    n_cross, stopped_early]. Stops early (out[5] = 1) once longest_down > max_down or the up
+    fraction can no longer reach min_up; the partial values are then not the window's."""
+    px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz = f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11]
     n_az = hor.shape[0]
+    hmax, hmin, smax = -90.0, 90.0, 0.0
     for i in range(n_az):
         v = hor[i]
-        if v > hmax:
-            hmax = v
-        if v < hmin:
-            hmin = v
-        d = abs(hor[(i + 1) % n_az] - v) * n_az / 360.0
-        if d > smax:
-            smax = d
-    erate0 = lat_rate + cosphi * lon_rate  # elevation rate bound times cos(e)
+        hmax = max(hmax, v)
+        hmin = min(hmin, v)
+        smax = max(smax, abs(hor[(i + 1) % n_az] - v) * n_az / 360.0)
+    erate0 = lat_rate + cosphi * lon_rate
     ch = math.cos(math.radians(min(max(abs(hmax), abs(hmin)) + 1.0, 85.0)))
     lband = min(omega, erate0 / ch) + smax * omega / ch
+    span = t_b - t_a
     t = t_a
     g, e = _g(coef, t, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor)
     evals = 1
@@ -161,6 +186,7 @@ def _solve_body(coef, omega, lon_rate, lat_rate, cosphi, t_a, t_b, px, py, pz, u
     longest = 0.0
     n_down = 0
     n_cross = 0
+    out[5] = 0.0
     while t < t_b:
         if e > hmax:
             step = (e - hmax) / min(omega, erate0 / max(math.cos(math.radians(e)), 1e-6))
@@ -168,16 +194,13 @@ def _solve_body(coef, omega, lon_rate, lat_rate, cosphi, t_a, t_b, px, py, pz, u
             step = (hmin - e) / min(omega, erate0 / max(math.cos(math.radians(e)), 1e-6))
         else:
             step = abs(g) / lband
-        step = max(step, MIN_STEP_MIN)
-        t2 = min(t + step, t_b)
+        t2 = min(t + max(step, MIN_STEP_MIN), t_b)
         g2, e2 = _g(coef, t2, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor)
         evals += 1
         if (g2 >= 0) != up:
-            # Illinois (modified regula falsi) on [t, t2] to TOL_MIN
             a, fa, b, fb = t, g, t2, g2
             side = 0
-            c = b
-            for _ in range(60):
+            for _ in range(60):  # Illinois method
                 if b - a <= TOL_MIN:
                     break
                 c = (a * fb - b * fa) / (fb - fa) if fb != fa else 0.5 * (a + b)
@@ -200,107 +223,303 @@ def _solve_body(coef, omega, lon_rate, lat_rate, cosphi, t_a, t_b, px, py, pz, u
             if up:
                 up_total += tc - seg_start
             else:
-                dur = tc - seg_start
                 n_down += 1
-                if dur > longest:
-                    longest = dur
+                longest = max(longest, tc - seg_start)
             seg_start = tc
             up = not up
         t, g, e = t2, g2, e2
+        running_down = 0.0 if up else t - seg_start
+        if max(longest, running_down) > max_down or up_total + (t_b - seg_start if up else 0.0) + (0.0 if up else t_b - t) < min_up * span:
+            out[0], out[1], out[2], out[3], out[4], out[5] = up_total / span, max(longest, running_down), n_down, evals, n_cross, 1.0
+            return
     if up:
         up_total += t_b - seg_start
     else:
-        dur = t_b - seg_start
         n_down += 1
-        if dur > longest:
-            longest = dur
-    out[0] = up_total / (t_b - t_a)
-    out[1] = longest
-    out[2] = n_down
-    out[3] = evals
-    out[4] = n_cross
+        longest = max(longest, t_b - seg_start)
+    out[0], out[1], out[2], out[3], out[4] = up_total / span, longest, n_down, evals, n_cross
 
 
 @njit(parallel=True, cache=True, fastmath=True)
-def solve_cells(lat, lon, height_m, hor_i16, scale, sun_c, sun_w, sun_lon, sun_lat, earth_c, earth_w, earth_lon,
-                earth_lat, t_a, t_b, res):
-    """res (n, 10): sun [frac, longest_min, n_dark, evals, cross], earth [same]."""
-    n = lat.shape[0]
-    R = 1737.4
-    for p in prange(n):
-        hor = hor_i16[p].astype(np.float64) * scale
+def solve_cells(lat, lon, height_m, hor_i16, scale, sun, earth, t_a, t_b, lim, res):
+    """hor_i16 (n, k): k = 360 for real skylines, 1 for a flat skyline. lim = [sun max_down, sun min_up,
+    earth max_down, earth min_up]; NO_LIMIT / -1 to disable early stopping.
+    res (n, 12): sun [frac, longest_min, n_dark, evals, cross, stopped], earth [same]."""
+    sc, sw, slr, sla = sun
+    ec_, ew, elr, ela = earth
+    for p in prange(lat.shape[0]):
         if hor_i16[p, 0] == -32768:
-            for k in range(10):
+            for k in range(12):
                 res[p, k] = np.nan
             continue
-        la = math.radians(lat[p])
-        lo = math.radians(lon[p])
-        cl, sl, co, so = math.cos(la), math.sin(la), math.cos(lo), math.sin(lo)
-        ux, uy, uz = cl * co, cl * so, sl
-        ex, ey, ez = -so, co, 0.0
-        nx, ny, nz = -sl * co, -sl * so, cl
-        rr = R + height_m[p] / 1000.0
-        px, py, pz = ux * rr, uy * rr, uz * rr
-        o = np.empty(5)
-        _solve_body(sun_c, sun_w, sun_lon, sun_lat, cl, t_a, t_b, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor, o)
-        for k in range(5):
+        hor = hor_i16[p].astype(np.float64) * scale
+        f = _frame(lat[p], lon[p], height_m[p])
+        o = np.empty(6)
+        _solve_body(sc, sw, slr, sla, f[12], t_a, t_b, f, hor, lim[0], lim[1], o)
+        for k in range(6):
             res[p, k] = o[k]
-        _solve_body(earth_c, earth_w, earth_lon, earth_lat, cl, t_a, t_b, px, py, pz, ux, uy, uz, ex, ey, ez, nx, ny, nz, hor, o)
-        for k in range(5):
-            res[p, 5 + k] = o[k]
+        if o[5] == 1.0:
+            for k in range(6, 12):  # already failed on the Sun; Earth not needed
+                res[p, k] = np.nan
+            continue
+        _solve_body(ec_, ew, elr, ela, f[12], t_a, t_b, f, hor, lim[2], lim[3], o)
+        for k in range(6):
+            res[p, 6 + k] = o[k]
 
 
-# ---------------------------------------------------------------- inputs
-def window_minutes(track: Track, start: datetime, end: datetime):
-    return (start - track.t0).total_seconds() / 60.0, (end - track.t0).total_seconds() / 60.0
+@njit(parallel=True, cache=True, fastmath=True)
+def needed_azimuths(lat, lon, height_m, lo_deg, hi_deg, coef, omega, t_a, t_b, out):
+    """out[p, a] = True where body p's azimuth bin a (or a neighbour) is visited while its elevation is
+    within [lo - margin, hi + margin]: the only skyline values the solver can need for that body."""
+    for p in prange(lat.shape[0]):
+        f = _frame(lat[p], lon[p], height_m[p])
+        lo, hi = lo_deg[p] - AZ_BAND_MARGIN, hi_deg[p] + AZ_BAND_MARGIN
+        ch = math.cos(math.radians(min(max(abs(hi), abs(lo)), 85.0)))
+        dt_in = 0.4 * ch / omega  # azimuth moves < 0.4 deg and elevation < 0.4 deg per in-band step
+        t = t_a
+        while True:
+            e, az = _body(coef, t, f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11])
+            if e > hi:
+                step = (e - hi) / omega  # elevation cannot reach the band sooner
+            elif e < lo:
+                step = (lo - e) / omega
+            else:
+                i = int(az)
+                for d in range(-2, 3):
+                    out[p, (i + d) % 360] = True
+                step = dt_in
+            if t >= t_b:
+                break
+            t = min(t + max(step, MIN_STEP_MIN), t_b)
 
 
-def load_cells(rows: np.ndarray, cols: np.ndarray, live: bool, z: np.ndarray):
-    """Skylines (n, 360) int16 for grid cells, from the step 13 files or computed live."""
-    lat, lon = S13.cell_latlon(rows, cols)
-    if live:
-        h = S13.horizons_cpu(z, lat, lon, S13.N_AZ, S13.MAX_DIST_M, S13.CELL_M)
-        return lat, lon, S13.to_int16(h)
-    out = np.full((rows.size, S13.N_AZ), S13.HORIZON_NODATA, dtype=np.int16)
-    for a in np.unique((rows // S13.BAND_ROWS) * S13.BAND_ROWS):
-        path = S13.band_path(int(a))
-        if not path.exists():
-            raise SystemExit(f"missing {path.name} (step 13 output); use --live for small tests")
-        sel = np.nonzero((rows // S13.BAND_ROWS) * S13.BAND_ROWS == a)[0]
-        r0, r1 = rows[sel].min(), rows[sel].max() + 1
-        c0, c1 = cols[sel].min(), cols[sel].max() + 1
-        with rasterio.open(path) as ds:
-            block = ds.read(window=rasterio.windows.Window(c0, r0 - a, c1 - c0, r1 - r0))
-        out[sel] = block[:, rows[sel] - r0, cols[sel] - c0].T
-    return lat, lon, out
+# ---------------------------------------------------------------- skyline sources
+class Skylines:
+    """Skylines and their summaries for grid cells from step 15 (prepared), step 13 (raw) or live."""
+
+    def __init__(self, mode: str, folder: Path | None = None):
+        self.mode = mode
+        self.folder = folder or (S15.DST_DIR if mode == "prepared" else S13.OUT_DIR)
+        self.cache = {}
+
+    def _band(self, row: int) -> int:
+        return (row // S13.BAND_ROWS) * S13.BAND_ROWS
+
+    def _path(self, kind, a):
+        if self.mode == "prepared":
+            p = S15.az_path(self.folder, a) if kind == "az" else S15.summary_path(self.folder, a)
+        else:
+            p = self.folder / f"horizons_32ppd_r{a:04d}.tif"
+        if not p.exists():
+            raise SystemExit(f"missing {p} ({'run step 15' if self.mode == 'prepared' else 'step 13 output'}; "
+                             f"--live computes skylines on the spot for small regions)")
+        return p
+
+    def _live(self, r0, r1, c0, c1):
+        key = (r0, r1, c0, c1)
+        if key not in self.cache:
+            rows = np.repeat(np.arange(r0, r1), c1 - c0)
+            cols = np.tile(np.arange(c0, c1), r1 - r0)
+            lat, lon = S13.cell_latlon(rows, cols)
+            self.cache = {k: v for k, v in self.cache.items() if not isinstance(k, tuple)}
+            self.cache[key] = S13.to_int16(S13.horizons_cpu(TERRAIN(), lat, lon, S13.N_AZ, S13.MAX_DIST_M, S13.CELL_M))
+        return self.cache[key]
+
+    def full_reads_only(self, r0) -> bool:
+        """True when a band is stored pixel-interleaved (or raw/live): every read returns all azimuths."""
+        if self.mode != "prepared":
+            return True
+        a = self._band(r0)
+        if a not in self.cache:
+            with rasterio.open(self._path("az", a)) as ds:
+                self.cache[a] = ds.interleaving is not None and ds.interleaving.name.lower() == "pixel"
+        return self.cache[a]
+
+    def summary(self, r0, r1, c0, c1):
+        """(lowest, highest) skyline value, int16 0.01 deg, flattened row-major over the window."""
+        if self.mode == "live":
+            h = self._live(r0, r1, c0, c1)
+            nod = (h == S13.HORIZON_NODATA).any(1)
+            return np.where(nod, S13.HORIZON_NODATA, h.min(1)), np.where(nod, S13.HORIZON_NODATA, h.max(1))
+        a = self._band(r0)
+        if self.mode == "raw":
+            h = self.read(r0, r1, c0, c1)
+            nod = (h == S13.HORIZON_NODATA).any(1)
+            return np.where(nod, S13.HORIZON_NODATA, h.min(1)), np.where(nod, S13.HORIZON_NODATA, h.max(1))
+        with rasterio.open(self._path("summary", a)) as ds:
+            s = ds.read(window=Window(c0, r0 - a, c1 - c0, r1 - r0))
+        return s[0].ravel(), s[1].ravel()
+
+    def read(self, r0, r1, c0, c1, az_mask=None, fill=None, sel=None):
+        """(n, 360) int16 skylines for the window's cells (or only the cells `sel`, flattened indices);
+        with az_mask, only those azimuths are read and the others take the nearest read azimuth."""
+        if self.mode == "live":
+            h = self._live(r0, r1, c0, c1)
+            return h if sel is None else np.ascontiguousarray(h[sel])
+        a = self._band(r0)
+        win = Window(c0, r0 - a, c1 - c0, r1 - r0)
+        n = (r1 - r0) * (c1 - c0)
+        full = self.mode == "raw" or az_mask is None or az_mask.sum() > 300
+        if full or self.full_reads_only(r0):
+            with rasterio.open(self._path("az" if self.mode == "prepared" else "raw", a)) as ds:
+                h = ds.read(window=win).reshape(S13.N_AZ, n)
+            return np.ascontiguousarray((h if sel is None else h[:, sel]).T)
+        idx = np.nonzero(az_mask)[0]
+        if not idx.size:
+            f = fill if sel is None else fill[sel]
+            return np.repeat(f[:, None], S13.N_AZ, axis=1).astype(np.int16)
+        with rasterio.open(self._path("az", a)) as ds:
+            got = ds.read((idx + 1).tolist(), window=win).reshape(idx.size, n)
+        got = (got if sel is None else got[:, sel]).T
+        # azimuths not read take the value of the nearest azimuth that was: real skyline values, so
+        # no artificial steep edges (which would only shrink the solver's steps), and the body never
+        # meets the skyline at those azimuths (that is how the set was chosen)
+        az = np.arange(S13.N_AZ)
+        d = np.abs(az[:, None] - idx[None, :])
+        nearest = np.argmin(np.minimum(d, S13.N_AZ - d), axis=1)
+        return np.ascontiguousarray(got[:, nearest])
 
 
-def track_args(tracks):
-    sun, earth = tracks
-    return (sun.coef, sun.omega_deg_min, sun.lon_rate, sun.lat_rate,
-            earth.coef, earth.omega_deg_min, earth.lon_rate, earth.lat_rate)
+_TERRAIN = None
 
 
-def run_cells(rows, cols, tracks, start, end, live, z):
-    sun, earth = tracks
-    lat, lon, hor = load_cells(rows, cols, live, z)
-    t_a, t_b = window_minutes(sun, start, end)
-    res = np.empty((rows.size, 10))
-    solve_cells(lat, lon, z[rows, cols].astype(np.float64), hor, S13.HORIZON_SCALE, *track_args(tracks), t_a, t_b, res)
-    return lat, lon, hor, res
+def TERRAIN():
+    global _TERRAIN
+    if _TERRAIN is None:
+        _TERRAIN = S13.load_terrain()
+    return _TERRAIN
 
 
-def passes(res, a):
-    ok = np.isfinite(res[:, 0])
-    if a.min_sun is not None:
-        ok &= res[:, 0] >= a.min_sun
+_LANDABLE = {}
+
+
+def landable_ok(r0, r1, c0, c1, max_slope):
+    """True where the cell has at least one 59/60 m pixel at or below a limit >= max_slope (conservative).
+    The chosen band of the mask is read once per query and kept in memory (66 M bytes)."""
+    if max_slope is None:
+        return np.ones((r1 - r0) * (c1 - c0), dtype=bool)
+    limits = [s for s in S15.SLOPE_LIMITS if s >= max_slope]
+    if not limits:
+        return np.ones((r1 - r0) * (c1 - c0), dtype=bool)
+    if not S15.LANDABLE.exists():
+        raise SystemExit(f"--max-slope needs {S15.LANDABLE}: run steps/15_prepare_horizons.py --landable")
+    band = S15.SLOPE_LIMITS.index(limits[0]) + 1
+    if band not in _LANDABLE:
+        with rasterio.open(S15.LANDABLE) as ds:
+            v = ds.read(band)
+        _LANDABLE.clear()
+        _LANDABLE[band] = (v > 0) & (v != 255)
+    return _LANDABLE[band][r0:r1, c0:c1].ravel()
+
+
+# ---------------------------------------------------------------- cascade
+def limits_of(a):
+    lim = np.array([NO_LIMIT, -1.0, NO_LIMIT, -1.0])
     if a.max_dark_h is not None:
-        ok &= res[:, 1] / 60.0 <= a.max_dark_h
-    if a.min_earth is not None:
-        ok &= res[:, 5] >= a.min_earth
+        lim[0] = a.max_dark_h * 60
+    if a.min_sun is not None:
+        lim[1] = a.min_sun
     if a.max_blackout_h is not None:
-        ok &= res[:, 6] / 60.0 <= a.max_blackout_h
-    return ok
+        lim[2] = a.max_blackout_h * 60
+    if a.min_earth is not None:
+        lim[3] = a.min_earth
+    return lim
+
+
+def meets(res, lim):
+    """Constraints on solver output (n, 12); NaN Earth (skipped after a Sun failure) counts as failing."""
+    ok = np.isfinite(res[:, 0])
+    if lim[0] < NO_LIMIT:
+        ok &= res[:, 1] <= lim[0]
+    if lim[1] > -1:
+        ok &= res[:, 0] >= lim[1]
+    if lim[2] < NO_LIMIT:
+        ok &= res[:, 7] <= lim[2]
+    if lim[3] > -1:
+        ok &= res[:, 6] >= lim[3]
+    return ok & (res[:, 5] != 1) & ~(res[:, 11] == 1)
+
+
+def solve_chunk(store, r0, r1, c0, c1, tracks, t_a, t_b, lim, max_slope, cascade=True, stats=None):
+    """Decide every cell of a window. Returns lat, lon, out (n, 5 = BANDS), exact res (n, 12) or NaN."""
+    rows = np.repeat(np.arange(r0, r1), c1 - c0)
+    cols = np.tile(np.arange(c0, c1), r1 - r0)
+    lat, lon = S13.cell_latlon(rows, cols)
+    hgt = TERRAIN()[rows, cols].astype(np.float64)
+    n = rows.size
+    out = np.full((n, len(BANDS)), np.nan, dtype=np.float32)
+    exact = np.full((n, 12), np.nan)
+    sun, earth = tracks
+    have_limits = lim[0] < NO_LIMIT or lim[1] > -1 or lim[2] < NO_LIMIT or lim[3] > -1
+    todo = landable_ok(r0, r1, c0, c1, max_slope)
+    out[~todo, 4] = 0
+    t0 = time.perf_counter()
+    if cascade and have_limits:
+        lo, hi = store.summary(r0, r1, c0, c1)
+        valid = lo != S13.HORIZON_NODATA
+        out[~valid, 4] = np.nan
+        todo &= valid
+        idx = np.nonzero(todo)[0]
+        no_stop = np.array([NO_LIMIT, -1.0, NO_LIMIT, -1.0])
+        opt = np.empty((idx.size, 12))
+        pes = np.empty((idx.size, 12))
+        solve_cells(lat[idx], lon[idx], hgt[idx], lo[idx, None], S13.HORIZON_SCALE, sun.args(), earth.args(), t_a, t_b, lim, opt)
+        solve_cells(lat[idx], lon[idx], hgt[idx], hi[idx, None], S13.HORIZON_SCALE, sun.args(), earth.args(), t_a, t_b, no_stop, pes)
+        fail_b = ~meets(opt, lim)
+        pass_b = meets(pes, lim) & ~fail_b
+        out[idx[fail_b], 4] = 1
+        out[idx[pass_b], 4] = 2
+        for col, k in ((0, 0), (1, 1), (2, 6), (3, 7)):
+            out[idx[pass_b], col] = pes[pass_b, k] / (60 if k in (1, 7) else 1)
+        und = idx[~fail_b & ~pass_b]
+        if stats is not None:
+            stats["bound_fail"] += int(fail_b.sum())
+            stats["bound_pass"] += int(pass_b.sum())
+            stats["t_bounds"] += time.perf_counter() - t0
+        # azimuths the undecided cells can need, for either body
+        t1 = time.perf_counter()
+        mask = np.zeros((und.size, 360), dtype=np.bool_)
+        if store.full_reads_only(r0):
+            mask[:] = True  # pixel-interleaved band: all azimuths come in one read anyway
+        elif und.size:
+            lo_d = lo[und] * S13.HORIZON_SCALE
+            hi_d = hi[und] * S13.HORIZON_SCALE
+            needed_azimuths(lat[und], lon[und], hgt[und], lo_d, hi_d, sun.coef, sun.omega, t_a, t_b, mask)
+            needed_azimuths(lat[und], lon[und], hgt[und], lo_d, hi_d, earth.coef, earth.omega, t_a, t_b, mask)
+        az_mask = mask.any(0)
+        if stats is not None:
+            stats["t_azimuths"] += time.perf_counter() - t1
+            stats["az_read"] += int(az_mask.sum()) if und.size else 0
+            stats["chunks"] += 1
+        fill = lo
+    else:
+        und = np.nonzero(todo)[0]
+        az_mask = None
+        fill = None
+    if und.size:
+        t2 = time.perf_counter()
+        hor_und = store.read(r0, r1, c0, c1, az_mask, fill, sel=und)
+        if stats is not None:
+            stats["t_read"] += time.perf_counter() - t2
+        t3 = time.perf_counter()
+        res = np.empty((und.size, 12))
+        solve_cells(lat[und], lon[und], hgt[und], hor_und, S13.HORIZON_SCALE,
+                    sun.args(), earth.args(), t_a, t_b, lim if cascade else np.array([NO_LIMIT, -1.0, NO_LIMIT, -1.0]), res)
+        ok = meets(res, lim) if have_limits else np.isfinite(res[:, 0])
+        stopped = (res[:, 5] == 1) | (res[:, 11] == 1)
+        dec = np.where(ok, 3, np.where(stopped, 5, 4))
+        dec[~np.isfinite(res[:, 0])] = -1
+        out[und, 4] = np.where(dec >= 0, dec, np.nan)
+        full = ~stopped & np.isfinite(res[:, 0])
+        exact[und[full]] = res[full]
+        for col, k in ((0, 0), (1, 1), (2, 6), (3, 7)):
+            out[und[full], col] = res[full, k] / (60 if k in (1, 7) else 1)
+        if stats is not None:
+            stats["full"] += int(und.size)
+            stats["stopped"] += int(stopped.sum())
+            stats["t_solve"] += time.perf_counter() - t3
+            stats["evals"] += float(np.nansum(res[:, 3]) + np.nansum(res[:, 9]))
+    return lat, lon, out, exact
 
 
 # ---------------------------------------------------------------- modes
@@ -308,72 +527,104 @@ def parse_time(s: str) -> datetime:
     return datetime.fromisoformat(s.replace("Z", "")).replace(tzinfo=timezone.utc)
 
 
-def mode_map(a, start, end):
-    z = S13.load_terrain()
+def region(a):
     lat0, lat1 = sorted(float(v) for v in a.lat.split(",")) if a.lat else (-90.0, 90.0)
     lon0, lon1 = sorted(float(v) for v in a.lon.split(",")) if a.lon else (-180.0, 180.0)
-    r0, r1 = int((90 - lat1) * S13.PPD), int(math.ceil((90 - lat0) * S13.PPD))
-    c0, c1 = int((lon0 + 180) * S13.PPD), int(math.ceil((lon1 + 180) * S13.PPD))
-    r1, c1 = min(r1, S13.H), min(c1, S13.W)
+    r0, r1 = int((90 - lat1) * S13.PPD), min(S13.H, int(math.ceil((90 - lat0) * S13.PPD)))
+    c0, c1 = int((lon0 + 180) * S13.PPD), min(S13.W, int(math.ceil((lon1 + 180) * S13.PPD)))
+    return r0, r1, c0, c1
+
+
+def chunks(r0, r1, rows_per=16):
+    """Row chunks that never cross a step 13 band boundary."""
+    r = r0
+    while r < r1:
+        e = min(r1, r + rows_per, (r // S13.BAND_ROWS + 1) * S13.BAND_ROWS)
+        yield r, e
+        r = e
+
+
+def new_stats():
+    return dict(bound_fail=0, bound_pass=0, full=0, stopped=0, chunks=0, az_read=0, evals=0.0,
+                t_bounds=0.0, t_azimuths=0.0, t_read=0.0, t_solve=0.0)
+
+
+def mode_map(a, start, end, store):
+    r0, r1, c0, c1 = region(a)
     Hh, Ww = r1 - r0, c1 - c0
     t0 = time.monotonic()
     tracks = body_tracks(start, end)
+    t_a, t_b = (start - tracks[0].t0).total_seconds() / 60, (end - tracks[0].t0).total_seconds() / 60
+    lim = limits_of(a)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    tag = f"window_{start:%Y%m%dT%H%M}_{a.days:g}d" + ("_live" if a.live else "")
-    path = OUT_DIR / f"{tag}.tif"
+    path = OUT_DIR / f"window_{start:%Y%m%dT%H%M}_{a.days:g}d{'_live' if store.mode == 'live' else ''}.tif"
     from rasterio.crs import CRS
     from rasterio.transform import from_origin
-    profile = dict(driver="GTiff", width=Ww, height=Hh, count=len(BANDS), dtype="float32",
-                   crs=CRS.from_proj4(S13.GEO_WKT),
+    profile = dict(driver="GTiff", width=Ww, height=Hh, count=len(BANDS), dtype="float32", crs=CRS.from_proj4(S13.GEO_WKT),
                    transform=from_origin(-180 + c0 / S13.PPD, 90 - r0 / S13.PPD, 1 / S13.PPD, 1 / S13.PPD),
-                   nodata=np.nan, tiled=True, blockxsize=256, blockysize=256, compress="deflate", predictor=3,
+                   nodata=np.nan, tiled=True, blockxsize=256, blockysize=256, compress="zstd", predictor=3,
                    bigtiff="if_safer")
-    best = []
-    total_evals = 0
-    chunk_rows = max(1, 200_000 // Ww)
+    st = new_stats()
+    passing = []
     with rasterio.open(path, "w", **profile) as dst:
         for b, name in enumerate(BANDS, 1):
             dst.set_band_description(b, name)
-        dst.update_tags(start=start.isoformat(), end=end.isoformat(), min_sun=str(a.min_sun),
-                        max_dark_h=str(a.max_dark_h), min_earth=str(a.min_earth), max_blackout_h=str(a.max_blackout_h),
-                        horizons="live (step 13 kernel)" if a.live else "step 13 files")
-        for rr in range(r0, r1, chunk_rows):
-            re_ = min(r1, rr + chunk_rows)
-            rows = np.repeat(np.arange(rr, re_), Ww)
-            cols = np.tile(np.arange(c0, c1), re_ - rr)
-            lat, lon, _, res = run_cells(rows, cols, tracks, start, end, a.live, z)
-            ok = passes(res, a)
-            total_evals += np.nansum(res[:, 3]) + np.nansum(res[:, 8])
-            img = np.stack([res[:, 0], res[:, 1] / 60, res[:, 2], res[:, 5], res[:, 6] / 60, res[:, 7],
-                            np.where(np.isfinite(res[:, 0]), ok, np.nan)]).astype(np.float32)
-            dst.write(img.reshape(len(BANDS), re_ - rr, Ww), window=rasterio.windows.Window(0, rr - r0, Ww, re_ - rr))
-            for i in np.nonzero(ok)[0]:
-                best.append((res[i, 0], -res[i, 1], res[i, 5], lat[i], lon[i], res[i, 1] / 60, res[i, 6] / 60))
-            done = (re_ - r0) / Hh
+        dst.update_tags(start=start.isoformat(), end=end.isoformat(), min_sun=str(a.min_sun), max_dark_h=str(a.max_dark_h),
+                        min_earth=str(a.min_earth), max_blackout_h=str(a.max_blackout_h), max_slope=str(a.max_slope),
+                        decisions="; ".join(f"{k}={v}" for k, v in DECISIONS.items()),
+                        note="metrics are exact for decision 3/4, guaranteed bounds for 2 (lit at least, dark at most), "
+                             "absent otherwise")
+        for ra, rb in chunks(r0, r1):
+            lat, lon, out, _ = solve_chunk(store, ra, rb, c0, c1, tracks, t_a, t_b, lim, a.max_slope, True, st)
+            dst.write(out.T.reshape(len(BANDS), rb - ra, Ww), window=Window(0, ra - r0, Ww, rb - ra))
+            p = np.nonzero((out[:, 4] == 2) | (out[:, 4] == 3))[0]
+            passing += [(out[i, 0], -out[i, 1], lat[i], lon[i]) for i in p]
+            done = (rb - r0) / Hh
             el = time.monotonic() - t0
-            print(f"\r  {100 * done:5.1f}%  {el:6.0f} s  eta {el / done - el:6.0f} s  passing cells {len(best):,}",
-                  end="", flush=True)
+            print(f"\r  {100 * done:5.1f}%  {el:6.0f} s  eta {el / done - el:6.0f} s  passing {len(passing):,}", end="", flush=True)
     n = Hh * Ww
-    print(f"\n{n:,} cells in {time.monotonic() - t0:.0f} s ({total_evals / n:.0f} evaluations per cell, Sun + Earth); "
-          f"{len(best):,} pass -> {path}")
-    best.sort(reverse=True)
+    print(f"\n{n:,} cells in {time.monotonic() - t0:.0f} s -> {path}")
+    excluded = n - st['bound_fail'] - st['bound_pass'] - st['full']
+    print(f"  decided without reading skylines: slope mask/no data {excluded:,}, optimistic bound fails "
+          f"{st['bound_fail']:,}, guaranteed passes {st['bound_pass']:,}; full solve {st['full']:,} "
+          f"({st['stopped']:,} stopped early)")
+    if st["chunks"]:
+        print(f"  azimuths read per chunk: {st['az_read'] / st['chunks']:.0f} of 360 on average")
+    print(f"  time: bounds {st['t_bounds']:.1f} s, azimuth sets {st['t_azimuths']:.1f} s, reading {st['t_read']:.1f} s, "
+          f"solving {st['t_solve']:.1f} s")
+    top_sites(a, passing, tracks, t_a, t_b, store, path)
+
+
+def top_sites(a, passing, tracks, t_a, t_b, store, path):
+    """Re-solve the best passing cells exactly (full skylines) and keep sites --spacing-km apart."""
+    passing.sort(reverse=True)
     picked = []
-    for s in best:  # keep sites at least --spacing-km apart
-        if all(_dist_km(s[3], s[4], p[3], p[4]) >= a.spacing_km for p in picked):
-            picked.append(s)
+    lim = np.array([NO_LIMIT, -1.0, NO_LIMIT, -1.0])
+    for lit_bound, _, la, lo in passing[: a.top * 20]:
+        if any(_dist_km(la, lo, p[0], p[1]) < a.spacing_km for p in picked):
+            continue
+        r = min(S13.H - 1, int((90 - la) * S13.PPD))
+        c = int(((lo + 180) % 360) * S13.PPD) % S13.W
+        hor = store.read(r, r + 1, c, c + 1) if store.mode != "live" else S13.to_int16(
+            S13.horizons_cpu(TERRAIN(), np.array([la]), np.array([lo]), S13.N_AZ, S13.MAX_DIST_M, S13.CELL_M))
+        res = np.empty((1, 12))
+        solve_cells(np.array([la]), np.array([lo]), np.array([float(TERRAIN()[r, c])]), np.ascontiguousarray(hor),
+                    S13.HORIZON_SCALE, tracks[0].args(), tracks[1].args(), t_a, t_b, lim, res)
+        picked.append((la, lo, res[0, 0], res[0, 1] / 60, res[0, 6], res[0, 7] / 60))
         if len(picked) >= a.top:
             break
+    picked.sort(key=lambda s: (-s[2], s[3]))
     csv_path = path.with_suffix(".top.csv")
     with open(csv_path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["lat_deg", "lon_deg", "sun_lit_fraction", "sun_longest_dark_h", "earth_visible_fraction",
                     "earth_longest_blackout_h"])
         for s in picked:
-            w.writerow([f"{s[3]:.4f}", f"{s[4]:.4f}", f"{s[0]:.4f}", f"{s[5]:.2f}", f"{s[2]:.4f}", f"{s[6]:.2f}"])
+            w.writerow([f"{s[0]:.4f}", f"{s[1]:.4f}", f"{s[2]:.4f}", f"{s[3]:.2f}", f"{s[4]:.4f}", f"{s[5]:.2f}"])
     for s in picked[:10]:
-        print(f"  {s[3]:+8.3f} {s[4]:+9.3f}  sun {100 * s[0]:5.1f}%  longest dark {s[5]:6.1f} h  "
-              f"earth {100 * s[2]:5.1f}%  longest blackout {s[6]:6.1f} h")
-    print(f"top {len(picked)} sites ({a.spacing_km:g} km apart) -> {csv_path}")
+        print(f"  {s[0]:+8.3f} {s[1]:+9.3f}  sun {100 * s[2]:5.1f}%  longest dark {s[3]:6.1f} h  "
+              f"earth {100 * s[4]:5.1f}%  longest blackout {s[5]:6.1f} h")
+    print(f"top {len(picked)} sites ({a.spacing_km:g} km apart, exact) -> {csv_path}")
 
 
 def _dist_km(la1, lo1, la2, lo2):
@@ -382,68 +633,65 @@ def _dist_km(la1, lo1, la2, lo2):
     return 2 * 1737.4 * math.asin(math.sqrt(d))
 
 
-def crossing_times(track, start, end, lat, lon, height_m, hor_deg):
-    """Exact event list for one site (Python, for --site): [(time, 'rise'|'set')]."""
-    la, lo = math.radians(lat), math.radians(lon)
-    up = np.array([math.cos(la) * math.cos(lo), math.cos(la) * math.sin(lo), math.sin(la)])
-    east = np.array([-math.sin(lo), math.cos(lo), 0.0])
-    north = np.cross(up, east)
-    p = up * (1737.4 + height_m / 1000)
-    t_a, t_b = window_minutes(track, start, end)
-    args = (*p, *up, *east, *north, hor_deg)
+def site_events(track, t_a, t_b, f, hor_deg):
+    """Exact rise/set times for one site (Python loop over the same safe steps; for --site)."""
     events = []
     t = t_a
-    g, e = _g(track.coef, t, *args)
+    g, e = _g(track.coef, t, *f[:12], hor_deg)
     hmax, hmin = hor_deg.max(), hor_deg.min()
     smax = np.abs(np.diff(np.append(hor_deg, hor_deg[0]))).max()
-    w = track.omega_deg_min
-    erate0 = track.lat_rate + math.cos(math.radians(lat)) * track.lon_rate
+    erate0 = track.lat_rate + f[12] * track.lon_rate
     ch = math.cos(math.radians(min(max(abs(hmax), abs(hmin)) + 1, 85)))
-    lband = min(w, erate0 / ch) + smax * w / ch
+    lband = min(track.omega, erate0 / ch) + smax * track.omega / ch
     while t < t_b:
         ce = max(math.cos(math.radians(e)), 1e-6)
-        step = (e - hmax) / min(w, erate0 / ce) if e > hmax else (hmin - e) / min(w, erate0 / ce) if e < hmin else abs(g) / lband
+        rate = min(track.omega, erate0 / ce)
+        step = (e - hmax) / rate if e > hmax else (hmin - e) / rate if e < hmin else abs(g) / lband
         t2 = min(t + max(step, MIN_STEP_MIN), t_b)
-        g2, e2 = _g(track.coef, t2, *args)
+        g2, e2 = _g(track.coef, t2, *f[:12], hor_deg)
         if (g2 >= 0) != (g >= 0):
             a_, b_ = t, t2
             for _ in range(40):
                 m = 0.5 * (a_ + b_)
-                if (_g(track.coef, m, *args)[0] >= 0) == (g >= 0):
+                if (_g(track.coef, m, *f[:12], hor_deg)[0] >= 0) == (g >= 0):
                     a_ = m
                 else:
                     b_ = m
             events.append((track.t0 + timedelta(minutes=0.5 * (a_ + b_)), "rise" if g2 >= 0 else "set"))
         t, g, e = t2, g2, e2
-    return events, g  # g at the window start tells the initial state
+    return events
 
 
-def mode_site(a, start, end):
+def mode_site(a, start, end, store):
     lat, lon = (float(v) for v in a.site.split(","))
-    z = S13.load_terrain()
     row = min(S13.H - 1, max(0, int((90 - lat) * S13.PPD)))
     col = int(((lon + 180) % 360) * S13.PPD) % S13.W
     tracks = body_tracks(start, end)
-    clat, clon, hor, res = run_cells(np.array([row]), np.array([col]), tracks, start, end, a.live, z)
+    t_a, t_b = (start - tracks[0].t0).total_seconds() / 60, (end - tracks[0].t0).total_seconds() / 60
+    clat, clon = S13.cell_latlon(np.array([row]), np.array([col]))
+    hgt = float(TERRAIN()[row, col])
+    hor = store.read(row, row + 1, col, col + 1) if store.mode != "live" else S13.to_int16(
+        S13.horizons_cpu(TERRAIN(), clat, clon, S13.N_AZ, S13.MAX_DIST_M, S13.CELL_M))
+    res = np.empty((1, 12))
+    solve_cells(clat, clon, np.array([hgt]), np.ascontiguousarray(hor), S13.HORIZON_SCALE, tracks[0].args(),
+                tracks[1].args(), t_a, t_b, np.array([NO_LIMIT, -1.0, NO_LIMIT, -1.0]), res)
     hdeg = hor[0].astype(np.float64) * S13.HORIZON_SCALE
-    print(f"site {clat[0]:+.4f}, {clon[0]:+.4f} (cell {row},{col}), height {z[row, col]:.0f} m; "
-          f"window {start:%Y-%m-%d %H:%M} + {a.days:g} d; skyline {'live' if a.live else 'stored'}, "
-          f"max {hdeg.max():.2f} deg")
+    print(f"site {clat[0]:+.4f}, {clon[0]:+.4f} (cell {row},{col}), height {hgt:.0f} m; window {start:%Y-%m-%d %H:%M} "
+          f"+ {a.days:g} d; skyline {store.mode}, max {hdeg.max():.2f} deg")
+    f = _frame(clat[0], clon[0], hgt)
     for k, (name, verb) in enumerate((("Sun", "dark"), ("Earth", "blackout"))):
-        r = res[0, 5 * k:5 * k + 5]
+        r = res[0, 6 * k:6 * k + 6]
         print(f"  {name}: {'lit' if k == 0 else 'visible'} {100 * r[0]:.2f}% of the window, longest {verb} "
               f"{r[1] / 60:.2f} h, {int(r[2])} {verb} period(s), {int(r[4])} crossings ({int(r[3])} evaluations)")
-        events, _ = crossing_times(tracks[k], start, end, clat[0], clon[0], float(z[row, col]), hdeg)
-        for t, kind in events[:40]:
+        for t, kind in site_events(tracks[k], t_a, t_b, f, hdeg)[:40]:
             print(f"      {t:%Y-%m-%d %H:%M:%S} UTC  {name.lower()}{kind}")
-    ok = passes(res, a)[0]
-    if any(v is not None for v in (a.min_sun, a.max_dark_h, a.min_earth, a.max_blackout_h)):
-        print("  constraints:", "PASS" if ok else "FAIL")
+    lim = limits_of(a)
+    if (lim != np.array([NO_LIMIT, -1.0, NO_LIMIT, -1.0])).any():
+        print("  constraints:", "PASS" if meets(res, lim)[0] else "FAIL")
 
 
 def mode_validate(a, start, end):
     """Random real cells (live skylines, 40 % polar): solver vs brute force at 1-minute steps."""
-    z = S13.load_terrain()
     rng = np.random.default_rng(11)
     n = a.validate
     lat = np.concatenate([rng.uniform(-89.9, 89.9, n - 2 * (n * 2 // 10)),
@@ -451,28 +699,26 @@ def mode_validate(a, start, end):
     lon = rng.uniform(-180, 180, lat.size)
     rows = np.minimum(S13.H - 1, ((90 - lat) * S13.PPD).astype(int))
     cols = (((lon + 180) % 360) * S13.PPD).astype(int) % S13.W
+    clat, clon = S13.cell_latlon(rows, cols)
+    hor = S13.to_int16(S13.horizons_cpu(TERRAIN(), clat, clon, S13.N_AZ, S13.MAX_DIST_M, S13.CELL_M))
+    hgt = TERRAIN()[rows, cols].astype(np.float64)
     tracks = body_tracks(start, end)
-    t0 = time.monotonic()
-    clat, clon, hor, res = run_cells(rows, cols, tracks, start, end, True, z)
-    t_solve = time.monotonic()
-    solve_cells(clat, clon, z[rows, cols].astype(np.float64), hor, S13.HORIZON_SCALE, *track_args(tracks),
-                *window_minutes(tracks[0], start, end), res)
-    t_solve = time.monotonic() - t_solve
-    t_a, t_b = window_minutes(tracks[0], start, end)
+    t_a, t_b = (start - tracks[0].t0).total_seconds() / 60, (end - tracks[0].t0).total_seconds() / 60
+    res = np.empty((lat.size, 12))
+    nolim = np.array([NO_LIMIT, -1.0, NO_LIMIT, -1.0])
+    solve_cells(clat, clon, hgt, hor, S13.HORIZON_SCALE, tracks[0].args(), tracks[1].args(), t_a, t_b, nolim, res)
+    ts = time.monotonic()
+    solve_cells(clat, clon, hgt, hor, S13.HORIZON_SCALE, tracks[0].args(), tracks[1].args(), t_a, t_b, nolim, res)
+    t_solve = time.monotonic() - ts
     tb = np.arange(t_a, t_b, 1.0)
-    worst = np.zeros(4)
     mism = 0
+    worst = np.zeros(4)
     for i in range(lat.size):
         hdeg = hor[i].astype(np.float64) * S13.HORIZON_SCALE
-        la, lo = math.radians(clat[i]), math.radians(clon[i])
-        up = np.array([math.cos(la) * math.cos(lo), math.cos(la) * math.sin(lo), math.sin(la)])
-        east = np.array([-math.sin(lo), math.cos(lo), 0.0])
-        north = np.cross(up, east)
-        p = up * (1737.4 + z[rows[i], cols[i]] / 1000)
+        f = _frame(clat[i], clon[i], hgt[i])
         for k, tr in enumerate(tracks):
-            g = np.array([_g(tr.coef, t, *p, *up, *east, *north, hdeg)[0] for t in tb])
+            g = np.array([_g(tr.coef, t, *f[:12], hdeg)[0] for t in tb])
             upm = g >= 0
-            frac = upm.mean()
             runs, cur = [], 0
             for v in ~upm:
                 if v:
@@ -483,24 +729,73 @@ def mode_validate(a, start, end):
             if cur:
                 runs.append(cur)
             longest = max(runs) if runs else 0
-            d_frac = abs(frac - res[i, 5 * k]) * (t_b - t_a)  # minutes
-            d_long = abs(longest - res[i, 5 * k + 1])
+            d_frac = abs(upm.mean() - res[i, 6 * k]) * (t_b - t_a)
+            d_long = abs(longest - res[i, 6 * k + 1])
             worst[2 * k] = max(worst[2 * k], d_frac)
             worst[2 * k + 1] = max(worst[2 * k + 1], d_long)
-            tol = 1.0 + res[i, 5 * k + 4]  # 1-minute brute force: up to 1 min rounding per crossing
-            if len(runs) != res[i, 5 * k + 2] or d_long > 2 or d_frac > tol:
+            if len(runs) != res[i, 6 * k + 2] or d_long > 2 or d_frac > 1.0 + res[i, 6 * k + 4]:
                 mism += 1
                 print(f"   mismatch {clat[i]:+.3f},{clon[i]:+.3f} {('sun', 'earth')[k]}: brute {len(runs)} periods, "
-                      f"longest {longest} min, frac {frac:.5f} | solver {int(res[i, 5 * k + 2])}, "
-                      f"{res[i, 5 * k + 1]:.1f} min, {res[i, 5 * k]:.5f}")
-    ev = res[:, 3] + res[:, 8]
+                      f"longest {longest} min | solver {int(res[i, 6 * k + 2])}, {res[i, 6 * k + 1]:.1f} min")
+    ev = res[:, 3] + res[:, 9]
     print(f"{lat.size} cells x 2 bodies vs brute force ({tb.size:,} one-minute steps each): {mism} mismatches; "
           f"worst |lit time| diff Sun {worst[0]:.1f} min, Earth {worst[2]:.1f} min; worst |longest dark| diff "
           f"Sun {worst[1]:.1f} min, Earth {worst[3]:.1f} min")
     print(f"evaluations per cell (Sun + Earth): median {np.median(ev):.0f}, p95 {np.percentile(ev, 95):.0f}, "
-          f"max {ev.max():.0f}; solver time {t_solve / lat.size * 1e6:.1f} us per cell "
-          f"(whole Moon ~{t_solve / lat.size * S13.W * S13.H / 60:.0f} min on this machine, plus reading the skylines)")
+          f"max {ev.max():.0f}; {t_solve / lat.size * 1e6:.1f} us per cell")
     assert mism == 0, "solver disagrees with brute force"
+
+
+def mode_validate_cascade(a, start, end, store):
+    """The cascade (bounds, azimuth subsets, early stop) must decide every cell exactly like the plain
+    full solve on complete skylines, and give identical metrics where it solved fully."""
+    r0, r1, c0, c1 = region(a)
+    tracks = body_tracks(start, end)
+    t_a, t_b = (start - tracks[0].t0).total_seconds() / 60, (end - tracks[0].t0).total_seconds() / 60
+    lim = limits_of(a)
+    full_store = Skylines("live") if store.mode == "live" else Skylines("raw" if store.mode == "raw" else "prepared", store.folder)
+    st = new_stats()
+    tc = tp = 0.0
+    bad = n_all = 0
+    worst_s = 0.0
+    counts = np.zeros(6, dtype=int)
+    for ra, rb in chunks(r0, r1):
+        x = time.monotonic()
+        _, _, out_c, ex_c = solve_chunk(store, ra, rb, c0, c1, tracks, t_a, t_b, lim, a.max_slope, True, st)
+        tc += time.monotonic() - x
+        x = time.monotonic()
+        _, _, out_p, ex_p = solve_chunk(full_store, ra, rb, c0, c1, tracks, t_a, t_b, lim, a.max_slope, False, None)
+        tp += time.monotonic() - x
+        pc = np.isin(out_c[:, 4], (2, 3))
+        pp = np.isin(out_p[:, 4], (2, 3))
+        both = np.isfinite(ex_c[:, 0]) & np.isfinite(ex_p[:, 0])
+        span = t_b - t_a
+        # crossing times are solved to 1 s, so exact metrics may differ by about that per crossing
+        d_frac = np.abs(ex_c[both, 0] - ex_p[both, 0]) * span * 60  # seconds
+        d_long = np.abs(ex_c[both, 1] - ex_p[both, 1]) * 60
+        tol = 2.0 * (1 + ex_p[both, 4])
+        off = (d_frac > tol) | (d_long > 2.0)
+        diff_dec = np.nonzero(pc != pp)[0]
+        for i in diff_dec[:5]:
+            print(f"   decision differs at row {ra + i // (c1 - c0)}, col {c0 + i % (c1 - c0)}: cascade "
+                  f"{DECISIONS.get(int(out_c[i, 4]), out_c[i, 4])}, plain {DECISIONS.get(int(out_p[i, 4]), out_p[i, 4])}; "
+                  f"plain lit {out_p[i, 0]:.6f} dark {out_p[i, 1]:.4f} h earth {out_p[i, 2]:.6f}")
+        if off.any():
+            print(f"   {int(off.sum())} cells with metrics off by more than the solve tolerance "
+                  f"(max lit diff {d_frac.max():.1f} s, max dark diff {d_long.max():.1f} s)")
+        worst_s = max(worst_s, float(d_frac.max()) if d_frac.size else 0.0)
+        bad += int(diff_dec.size) + int(off.sum())
+        n_all += pc.size
+        for k in range(6):
+            counts[k] += int((out_c[:, 4] == k).sum())
+    print(f"{n_all:,} cells: cascade vs plain full solve: {bad} disagreements "
+          f"(largest lit-time difference where both solved exactly: {worst_s:.1f} s)")
+    for k, v in DECISIONS.items():
+        print(f"  {v:28s} {counts[k]:>10,}")
+    print(f"  time: cascade {tc:.1f} s (bounds {st['t_bounds']:.1f}, azimuth sets {st['t_azimuths']:.1f}, reading "
+          f"{st['t_read']:.1f}, solving {st['t_solve']:.1f}; {st['az_read'] / max(st['chunks'], 1):.0f} of 360 azimuths "
+          f"read per chunk) | plain full solve {tp:.1f} s")
+    assert bad == 0, "cascade disagrees with the plain full solve"
 
 
 def main():
@@ -511,13 +806,17 @@ def main():
     ap.add_argument("--max-dark-h", type=float, default=None, help="maximum continuous darkness (hours)")
     ap.add_argument("--min-earth", type=float, default=None, help="minimum Earth-visible fraction (0-1)")
     ap.add_argument("--max-blackout-h", type=float, default=None, help="maximum continuous comms blackout (hours)")
+    ap.add_argument("--max-slope", type=float, default=None, help="skip cells with no 59/60 m pixel at or below this (deg)")
     ap.add_argument("--lat", default=None, help="LAT0,LAT1 region (default whole Moon)")
     ap.add_argument("--lon", default=None, help="LON0,LON1 region (default all)")
     ap.add_argument("--site", default=None, help="LAT,LON: one site, with its rise/set times")
     ap.add_argument("--live", action="store_true", help="compute skylines on the spot (small regions, tests)")
+    ap.add_argument("--raw", action="store_true", help="read step 13's files directly instead of step 15's")
+    ap.add_argument("--skylines", default=None, help="folder with the skyline files (default per mode)")
     ap.add_argument("--top", type=int, default=50)
     ap.add_argument("--spacing-km", type=float, default=10.0)
     ap.add_argument("--validate", type=int, default=0, help="N random cells vs brute force, then exit")
+    ap.add_argument("--validate-cascade", action="store_true", help="cascade vs plain full solve on --lat/--lon")
     argv = sys.argv[1:]
     for i, arg in enumerate(argv[:-1]):
         if arg in ("--lat", "--lon", "--site") and argv[i + 1].startswith("-"):
@@ -525,12 +824,15 @@ def main():
     a = ap.parse_args(argv)
     start = parse_time(a.start)
     end = start + timedelta(days=a.days)
+    store = Skylines("live" if a.live else "raw" if a.raw else "prepared", Path(a.skylines) if a.skylines else None)
     if a.validate:
         mode_validate(a, start, end)
+    elif a.validate_cascade:
+        mode_validate_cascade(a, start, end, store)
     elif a.site:
-        mode_site(a, start, end)
+        mode_site(a, start, end, store)
     else:
-        mode_map(a, start, end)
+        mode_map(a, start, end, store)
 
 
 if __name__ == "__main__":
