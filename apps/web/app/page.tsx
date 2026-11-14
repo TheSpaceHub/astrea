@@ -7,11 +7,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { sites, siteById, spacecraftById } from "@lunar/catalog";
 import type { SpaceCameraFocus } from "@lunar/scene3d";
 import {
-  findLaunchWindows,
+  bodiesTrackUtcs,
   type BodiesResponse,
   type EphemerisResponse,
   type LatLon,
   type Layer,
+  type LaunchWindowsResponse,
   type Site,
   type TrajectoryResponse,
 } from "@lunar/contracts";
@@ -254,15 +255,28 @@ export default function HomePage() {
 
   const activeLaunchSite = FIXED_LAUNCH_SITE;
 
-  const launchOpportunity = useMemo(
-    () => findLaunchWindows(activeLaunchSite, site, stayMetrics.arrivalUtc),
-    [activeLaunchSite, site, stayMetrics.arrivalUtc],
-  );
-  const safeWindowIdx =
-    launchOpportunity.windows.length > 0
-      ? Math.min(launchWindowIndex, launchOpportunity.windows.length - 1)
-      : 0;
-  const selectedWindow = launchOpportunity.windows[safeWindowIdx] ?? null;
+  // Launch windows come from the API (services/api/app/core/launch_windows.py).
+  const [launchOpportunity, setLaunchOpportunity] = useState<LaunchWindowsResponse | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setLaunchOpportunity(null);
+    api
+      .launchWindows({
+        launch: { latDeg: activeLaunchSite.latDeg, lonDeg: activeLaunchSite.lonDeg },
+        landing: { latDeg: site.latDeg, lonDeg: site.lonDeg },
+        landingUtc: stayMetrics.arrivalUtc,
+      })
+      .then((r) => {
+        if (alive) setLaunchOpportunity(r);
+      })
+      .catch(console.error);
+    return () => {
+      alive = false;
+    };
+  }, [activeLaunchSite.latDeg, activeLaunchSite.lonDeg, site.latDeg, site.lonDeg, stayMetrics.arrivalUtc]);
+  const launchWindows = launchOpportunity?.windows ?? [];
+  const safeWindowIdx = launchWindows.length > 0 ? Math.min(launchWindowIndex, launchWindows.length - 1) : 0;
+  const selectedWindow = launchWindows[safeWindowIdx] ?? null;
   const effectiveDepartureUtc = selectedWindow ? selectedWindow.bestUtc : stayMetrics.departureUtc;
 
   const totalPropellantKg = useMemo(() => {
@@ -337,7 +351,27 @@ export default function HomePage() {
     api.bodies({ utc: BODIES_QUERY_UTCS }).then(setBodies).catch(console.error);
   }, []);
 
+  // Dense DE440 samples (hourly) across the flight, so the 3D Moon is exact at every instant.
+  const [moonTrack, setMoonTrack] = useState<BodiesResponse | null>(null);
   useEffect(() => {
+    if (!traj) {
+      setMoonTrack(null);
+      return;
+    }
+    let alive = true;
+    api
+      .bodies({ utc: bodiesTrackUtcs(traj.departureUtc, traj.arrivalUtc) })
+      .then((r) => {
+        if (alive) setMoonTrack(r);
+      })
+      .catch(console.error);
+    return () => {
+      alive = false;
+    };
+  }, [traj?.departureUtc, traj?.arrivalUtc]);
+
+  useEffect(() => {
+    let alive = true;
     setEph(null);
     api
       .ephemeris({
@@ -346,8 +380,13 @@ export default function HomePage() {
         endUtc: stayMetrics.surfaceEndUtc,
         stepMinutes: 720,
       })
-      .then(setEph)
+      .then((r) => {
+        if (alive) setEph(r);
+      })
       .catch(console.error);
+    return () => {
+      alive = false;
+    };
   }, [site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, stayMetrics.surfaceEndUtc]);
 
   useEffect(() => {
@@ -391,25 +430,12 @@ export default function HomePage() {
       })
       .then((res) => {
         if (cancelled) return;
-        if (activeArch && launchVehicle) {
-          const baseDv = res.totalDeltaVKmS;
-          const massScale = (launchVehicle.massT / Math.max(1, activeArch.massT) - 1) * 0.45;
-          const totalDeltaVKmS = Number(
-            Math.max(2.5, baseDv + massScale).toFixed(2),
-          );
-          const propellantUsedKg = Math.round(launchVehicle.massT * 1000 * 0.88);
-          const feasible = !twrInvalid && (launchVehicle.lunar?.lunarMarginT ?? 1) > 0;
-          setTraj({
-            ...res,
-            totalDeltaVKmS,
-            propellantUsedKg,
-            feasible,
-          });
-        } else {
-          setTraj(res);
-        }
+        setTraj(res);
       })
-      .catch(console.error)
+      .catch((err) => {
+        console.error(err);
+        if (!cancelled) setTraj(null);
+      })
       .finally(() => {
         if (!cancelled) setTrajLoading(false);
       });
@@ -428,7 +454,6 @@ export default function HomePage() {
     launchVehicle,
     activeArch,
     activePreset,
-    twrInvalid,
     customVehicle.dryMassKg,
     customVehicle.propellantMassKg,
     customVehicle.payloadMassKg,
@@ -608,6 +633,7 @@ export default function HomePage() {
       <div className="stage fullbleed-stage">
         <SpaceScene
           bodies={bodies}
+          moonTrack={moonTrack}
           timeIndex={stayMetrics.timeIndex}
           trajectory={traj}
           trajectoryProgress={progress}
@@ -751,11 +777,11 @@ export default function HomePage() {
                   </div>
                 )}
 
-                {launchOpportunity.windows.length > 0 && (
+                {launchWindows.length > 0 && (
                   <div className="mission-kv-row kv-win-row">
                     <span className="kv-label">Launch Win</span>
                     <div className="kv-win-pills">
-                      {launchOpportunity.windows.map((w, idx) => (
+                      {launchWindows.map((w, idx) => (
                         <button
                           key={w.bestUtc}
                           type="button"
@@ -960,10 +986,10 @@ export default function HomePage() {
             </span>
           </div>
 
-          {launchOpportunity.windows.length > 0 && (
+          {launchWindows.length > 0 && (
             <div className="dock-window-group" role="group" aria-label="Launch windows">
               <span className="dock-window-label">Win</span>
-              {launchOpportunity.windows.map((w, idx) => (
+              {launchWindows.map((w, idx) => (
                 <button
                   key={w.bestUtc}
                   type="button"

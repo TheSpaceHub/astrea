@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppState } from "@/lib/app-state";
+import { api } from "@/lib/api";
 
 export function Nav() {
   const pathname = usePathname();
@@ -49,6 +50,7 @@ export function Nav() {
       </div>
 
       <div className="nav-actions">
+        {api.mock && <span className="tag">mock data</span>}
         <label className="advanced-toggle">
           <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
           <span>Advanced</span>
