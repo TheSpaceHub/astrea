@@ -79,8 +79,22 @@ def _step14():
     return mod
 
 
+def _prepared_dir() -> Path:
+    return Path(os.environ.get("MISSION_SKYLINES_DIR", str(_pipeline_dir() / "out" / "horizons_prepared")))
+
+
+def _missing_bands(m, r0: int, r1: int) -> list[str]:
+    """Latitude ranges in rows [r0, r1) whose prepared skyline file is not on disk."""
+    S13, folder = m.S13, _prepared_dir()
+    out = []
+    for a in range((r0 // S13.BAND_ROWS) * S13.BAND_ROWS, r1, S13.BAND_ROWS):
+        if not m.S15.az_path(folder, a).exists():
+            out.append(f"{90 - (a + S13.BAND_ROWS) / S13.PPD:g}..{90 - a / S13.PPD:g} deg")
+    return out
+
+
 def _store(m, need_files: bool):
-    folder = Path(os.environ.get("MISSION_SKYLINES_DIR", str(_pipeline_dir() / "out" / "horizons_prepared")))
+    folder = _prepared_dir()
     if any(folder.glob("az_32ppd_r*.tif")):
         return m.Skylines("prepared", folder)
     if need_files:
@@ -117,6 +131,21 @@ def _window(m, start_utc: str, days: float):
 
 def site(req) -> dict:
     """Metrics and every rise/set of the Sun and Earth at one site during the window."""
+    try:
+        return _site(req)
+    except SystemExit as exc:  # the pipeline signals missing files this way
+        raise MissionDataUnavailable(str(exc)) from exc
+
+
+def map_query(req) -> dict:
+    """Pass/fail and metrics over a region for a window; stores a PNG and returns its id."""
+    try:
+        return _map_query(req)
+    except SystemExit as exc:
+        raise MissionDataUnavailable(str(exc)) from exc
+
+
+def _site(req) -> dict:
     m = _step14()
     S13 = m.S13
     store = _store(m, need_files=False)
@@ -127,7 +156,8 @@ def site(req) -> dict:
         col = int(((lon + 180) % 360) * S13.PPD) % S13.W
         clat, clon = S13.cell_latlon(np.array([row]), np.array([col]))
         hgt = float(m.TERRAIN()[row, col])
-        if store.mode == "live":
+        if store.mode == "live" or _missing_bands(m, row, row + 1):  # band not prepared (yet): compute this one
+            store = m.Skylines("live")
             hor = S13.to_int16(S13.horizons_cpu(m.TERRAIN(), clat, clon, S13.N_AZ, S13.MAX_DIST_M, S13.CELL_M))
         else:
             hor = store.read(row, row + 1, col, col + 1)
@@ -198,8 +228,7 @@ def _colorize(layer: str, out: np.ndarray, h: int, w: int) -> tuple[np.ndarray, 
     return rgba, {"min": lo, "max": hi, "note": "computed cells only: decided-by-bound cells show guaranteed values"}
 
 
-def map_query(req) -> dict:
-    """Pass/fail and metrics over a region for a window; stores a PNG and returns its id."""
+def _map_query(req) -> dict:
     m = _step14()
     S13 = m.S13
     store = _store(m, need_files=True)
@@ -209,6 +238,9 @@ def map_query(req) -> dict:
     r0, r1 = int((90 - lat1) * S13.PPD), min(S13.H, int(math.ceil((90 - lat0) * S13.PPD)))
     c0, c1 = int((lon0 + 180) * S13.PPD), min(S13.W, int(math.ceil((lon1 + 180) * S13.PPD)))
     H, W = r1 - r0, c1 - c0
+    missing = _missing_bands(m, r0, r1)
+    if missing:
+        raise MissionDataUnavailable(f"skylines not prepared yet for latitudes {', '.join(missing)} (pipeline step 15)")
     max_slope = req.constraints.maxSlopeDeg if req.constraints else None
     t0 = time.perf_counter()
     with _LOCK:
