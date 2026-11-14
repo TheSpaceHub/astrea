@@ -277,10 +277,14 @@ def _map_query(req) -> dict:
     rgba, legend = _colorize(req.layer, out, H, W)
     from PIL import Image
     img = Image.fromarray(rgba, "RGBA")
-    if W > req.maxImageWidth or H > req.maxImageWidth:
-        # each axis on its own: the image is a plain lat/lon box (bounds in `region`), so a narrow
-        # polar strip keeps its rows instead of collapsing to a few pixels
-        img = img.resize((min(W, req.maxImageWidth), min(H, req.maxImageWidth)), Image.NEAREST)
+    mx = req.maxImageWidth
+    if W > mx or H > mx:
+        if W > mx and H > mx:  # both too big: shrink evenly, keeping the region's shape
+            f = mx / max(W, H)
+            size = (max(1, round(W * f)), max(1, round(H * f)))
+        else:  # a thin strip: shrink only the long axis, so a polar strip keeps its rows
+            size = (min(W, mx), min(H, mx))
+        img = img.resize(size, Image.NEAREST)
     buf = io.BytesIO()
     img.save(buf, "PNG", optimize=True)
     image_id = uuid.uuid4().hex
