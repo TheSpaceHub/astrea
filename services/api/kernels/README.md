@@ -1,6 +1,19 @@
-Put SPICE kernels here (not committed, see .gitignore). Base URL:
-https://naif.jpl.nasa.gov/pub/naif/generic_kernels
+Put SPICE kernels here (not committed, see .gitignore). Download with:
 
-Needed: a planetary ephemeris SPK (spk/planets/, the short-span "s" file is the small one),
-the binary lunar orientation PCK and the Moon frame kernel that match it (pck/, fk/satellites/),
-and the leap-seconds kernel (lsk/). Read the aareadme.txt in each folder to pick current files.
+```bash
+cd services/api
+python tools_download_kernels.py
+```
+
+Base URL: https://naif.jpl.nasa.gov/pub/naif/generic_kernels
+
+Needed (matched DE421 set used by Skyfield `MOON_ME_DE421`):
+
+| File | Role |
+|---|---|
+| `de421.bsp` | Planetary ephemeris (Sun, Earth, Moon) |
+| `moon_pa_de421_1900-2050.bpc` | Lunar principal-axis orientation |
+| `moon_080317.tf` | Frame definitions (`MOON_ME`, `MOON_PA`, …) |
+| `pck00010.tpc` | Planetary constants (radii) |
+
+Skyfield also writes small timescale files (`delaunay.txt`, leap-second data) into this folder on first run.

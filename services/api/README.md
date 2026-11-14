@@ -11,9 +11,14 @@ FastAPI service. Three endpoints, all currently PLACEHOLDER physics with the fin
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
+python tools_download_kernels.py              # DE421 + lunar frames into kernels/
 uvicorn app.main:app --reload --port 8000     # docs at http://localhost:8000/docs
 pytest                                        # contract tests
 ```
+
+`/ephemeris` uses Skyfield (MOON_ME) for Sun/Earth az/el. With `useTerrain=true` it loads a
+skyline from `LUNAR_HORIZONS_DIR`, `pipeline/out/horizons`, or `data/horizons` (see pipeline step 04).
+Without kernels it falls back to a coarse analytic model so tests still pass.
 
 `app/models.py` mirrors `packages/contracts/src/schemas.ts`. `tests/test_contract.py` checks both
 the models and the live endpoints against the shared fixtures. After an agreed contract change,
