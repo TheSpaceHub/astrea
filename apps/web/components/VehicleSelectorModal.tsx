@@ -1,6 +1,7 @@
 "use client";
 /**
- * Launch vehicle selector, English edition with reference-sheet styling. Owner: W1.
+ * Lunar mission architecture selector (launcher + lander, lunar South Pole), English
+ * edition with reference-sheet styling. Owner: W1.
  *
  * - <VehicleSelectorModal>   full-screen selector; controlled through props.
  * - <VehicleSelectorTrigger> summary box + "Vehicle" button for the main screen; wires
@@ -8,14 +9,17 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { MASS_RANGE, liftoffAccel, liftoffTWR, massStep, type RocketId, type RocketSpec } from "@/data/rocketsData";
-import { ROCKETS_EN, enRange, fmtEn, rocketByIdEn } from "@/data/rocketsDataEn";
+import { MASS_RANGE, liftoffAccel, liftoffTWR, massStep, type RocketId } from "@/data/rocketsData";
+import { enRange, fmtEn } from "@/data/rocketsDataEn";
+import { ARCHITECTURES, architectureById, lunarMargin, type LunarArchitecture } from "@/data/lunarArchitectures";
 import { useAppState, type LaunchVehicleConfig } from "@/lib/app-state";
 import { LaunchpadScene } from "./LaunchpadScene";
 import { ROCKET_EXTENT, RocketDefs, RocketGraphic, RocketIllustration, useSvgPrefix } from "./RocketIllustrations";
 import s from "./VehicleSelectorModal.module.css";
 
-const ROCKETS = ROCKETS_EN;
+type RocketSpec = LunarArchitecture;
+const ROCKETS = ARCHITECTURES;
+const rocketByIdEn = architectureById;
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
 
 /** Common height for the comparative scale strip, metres. */
@@ -139,8 +143,67 @@ function ScaleStrip({ activeId, onPick }: { activeId: RocketId; onPick(id: Rocke
 /* Specification boxes                                                                   */
 /* ------------------------------------------------------------------------------------ */
 
-type Tint = "beige" | "orange" | "lavender" | "steel";
-const TINT: Record<Tint, string> = { beige: s.tintBeige, orange: s.tintOrange, lavender: s.tintLavender, steel: s.tintSteel };
+type Tint = "beige" | "orange" | "lavender" | "steel" | "gray";
+const TINT: Record<Tint, string> = { beige: s.tintBeige, orange: s.tintOrange, lavender: s.tintLavender, steel: s.tintSteel, gray: s.tintGray };
+
+/** Landing-slope gauge: tolerated range drawn as a wedge on a 0–20° scale. */
+function SlopeGauge({ range }: { range: { min: number; max: number } | null }) {
+  const W = 230;
+  const Hh = 92;
+  const ox = 18;
+  const oy = 80;
+  const r = 190;
+  const SCALE = 20;
+  const pt = (deg: number, rr = r) => {
+    const a = (deg * Math.PI) / 180;
+    return [ox + rr * Math.cos(a), oy - rr * Math.sin(a)] as const;
+  };
+  const arc = (d0: number, d1: number, rr: number) => {
+    const [x0, y0] = pt(d0, rr);
+    const [x1, y1] = pt(d1, rr);
+    return `M${ox},${oy} L${x0},${y0} A${rr},${rr} 0 0 0 ${x1},${y1} Z`;
+  };
+  return (
+    <svg viewBox={`0 0 ${W} ${Hh}`} className={s.gauge} role="img" aria-label="Maximum tolerable landing slope">
+      {range && <path d={arc(0, range.max, r)} fill="#e8e7f5" stroke="none" />}
+      {range && range.min < range.max && <path d={arc(range.min, range.max, r)} fill="#d6d4ee" stroke="none" />}
+      <line x1={ox} y1={oy} x2={ox + r + 8} y2={oy} stroke="#1b1b1b" strokeWidth={1.2} />
+      {[0, 5, 10, 15, 20].map((d) => {
+        const [x0, y0] = pt(d, r - 6);
+        const [x1, y1] = pt(d, r);
+        const [tx, ty] = pt(d, r + 9);
+        return (
+          <g key={d}>
+            <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="#6b6558" strokeWidth={1} />
+            {d > 0 && (
+              <text x={tx} y={ty + 3} fontSize={9} fill="#6b6558" textAnchor="middle" fontFamily="Helvetica, Arial, sans-serif">
+                {d}°
+              </text>
+            )}
+          </g>
+        );
+      })}
+      <path d={`M${pt(0, r)[0]},${pt(0, r)[1]} A${r},${r} 0 0 0 ${pt(SCALE, r)[0]},${pt(SCALE, r)[1]}`} fill="none" stroke="#b8a888" strokeWidth={1} />
+      {range && (
+        <>
+          <line x1={ox} y1={oy} x2={pt(range.max, r)[0]} y2={pt(range.max, r)[1]} stroke="#4d4890" strokeWidth={1.6} />
+          {/* Ground at the limiting slope */}
+          <path d={`M${ox},${oy} L${pt(range.max, r)[0]},${pt(range.max, r)[1]} L${pt(range.max, r)[0]},${oy} Z`} fill="url(#slope-hatch)" opacity={0.35} />
+        </>
+      )}
+      <defs>
+        <pattern id="slope-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2="6" stroke="#6b6558" strokeWidth="1" />
+        </pattern>
+      </defs>
+      {!range && (
+        <text x={ox + 10} y={oy - 12} fontSize={11} fill="#6b6558" fontFamily="Helvetica, Arial, sans-serif">
+          Set by the docked HLS lander
+        </text>
+      )}
+    </svg>
+  );
+}
 
 function SpecBoxes({ rocket }: { rocket: RocketSpec }) {
   const boxes: { title: string; tint: Tint; rows: [string, string, string?][] }[] = [
@@ -149,7 +212,7 @@ function SpecBoxes({ rocket }: { rocket: RocketSpec }) {
       tint: "beige",
       rows: [
         ["Height", `${rocket.heightLabel ?? fmtEn(rocket.heightM, 1)} m`],
-        ["Diameter", `${fmtEn(rocket.diameterM, 2)} m`, rocket.diameterNote],
+        ["Diameter", `${fmtEn(rocket.diameterM, 1)} m`, rocket.diameterNote],
       ],
     },
     {
@@ -161,11 +224,12 @@ function SpecBoxes({ rocket }: { rocket: RocketSpec }) {
       ],
     },
     {
-      title: "Payload capacity",
+      title: "Lunar capacity",
       tint: "lavender",
       rows: [
-        ["Low Earth orbit", rocket.leoLabel],
-        ["Lunar", rocket.lunarLabel],
+        ...(rocket.leoT !== null ? ([["Low Earth orbit", rocket.leoLabel]] as [string, string][]) : []),
+        ...(rocket.tliT !== null ? ([["Trans-lunar injection", rocket.tliLabel]] as [string, string][]) : []),
+        ["Lunar surface", rocket.surfaceLabel],
       ],
     },
     {
@@ -173,7 +237,8 @@ function SpecBoxes({ rocket }: { rocket: RocketSpec }) {
       tint: "steel",
       rows: [
         ["Stages", String(rocket.stageCount), rocket.stagesSummary],
-        ["Reusability", rocket.reusable],
+        ["Lander", rocket.lander],
+        ...(rocket.crew > 0 ? ([["Crew", `${rocket.crew} astronauts`]] as [string, string][]) : []),
       ],
     },
   ];
@@ -195,6 +260,26 @@ function SpecBoxes({ rocket }: { rocket: RocketSpec }) {
           </dl>
         </section>
       ))}
+      <section className={cx(s.box, s.tintGray, s.boxWide)}>
+        <h4 className={s.boxTitle}>South Pole viability</h4>
+        <div className={s.viability}>
+          <dl className={s.rows}>
+            <div>
+              <dt>Max. tolerable slope:</dt>
+              <dd>{rocket.slopeLabel}</dd>
+            </div>
+            <div>
+              <dt>Transfer:</dt>
+              <dd>{rocket.transferLabel}</dd>
+            </div>
+            <div>
+              <dt>Trajectory profile:</dt>
+              <dd>{rocket.trajectoryProfile}</dd>
+            </div>
+          </dl>
+          <SlopeGauge range={rocket.maxSlopeDeg} />
+        </div>
+      </section>
     </div>
   );
 }
@@ -249,13 +334,15 @@ function MassCustomizer({ rocket, mass, onMass }: { rocket: RocketSpec; mass: nu
   const modified = Math.abs(dPct) >= 0.05;
   const fillPct = ((mass - lo) / (hi - lo)) * 100;
   const nominalPct = ((rocket.massT - lo) / (hi - lo)) * 100;
+  const lm = lunarMargin(rocket, mass);
+  const lmDec = rocket.lunarBasisT < 20 ? 2 : 1;
 
   return (
     <section className={s.massBox}>
       <div className={s.massHead}>
         <span>Lift-off mass</span>
-        <span className={cx(s.status, !lifts ? s.statusCaution : modified && s.statusModified)}>
-          {!lifts ? "Insufficient thrust" : modified ? "Modified" : "Nominal"}
+        <span className={cx(s.status, !lifts || lm.status === "exhausted" ? s.statusCaution : modified && s.statusModified)}>
+          {!lifts ? "Insufficient thrust" : lm.status === "exhausted" ? "Lunar margin exhausted" : modified ? "Modified" : "Nominal"}
         </span>
       </div>
       <div className={s.massTop}>
@@ -344,6 +431,27 @@ function MassCustomizer({ rocket, mass, onMass }: { rocket: RocketSpec; mass: nu
           ))}
         </div>
       </div>
+
+      <div className={s.twrBar}>
+        <div className={s.twrHead}>
+          <b>Lunar manoeuvre margin · {rocket.lunarBasisLabel === "TLI" ? "payload to TLI" : "payload to the surface"}</b>
+          <span>
+            {fmtEn(Math.max(0, lm.marginT), lmDec)} of {fmtEn(rocket.lunarBasisT, lmDec)} t ·{" "}
+            {lm.surfaceT !== null ? `surface ≈ ${lm.surfaceT < 1 ? `${fmtEn(lm.surfaceT * 1000)} kg` : `${fmtEn(lm.surfaceT, 1)} t`}` : "surface set by HLS"}
+          </span>
+        </div>
+        <div className={s.twrTrack}>
+          <div
+            className={cx(s.twrFill, lm.status !== "ample" && s.twrFillCaution)}
+            style={{ width: `${Math.max(0, Math.min(1, lm.fraction)) * 100}%` }}
+          />
+        </div>
+        <p className={s.marginNote}>
+          {lm.status === "exhausted"
+            ? `The ${fmtEn(Math.max(0, dM), dec)} t added exceeds the lunar payload: no margin left for the mission.`
+            : "Assumes any mass added above nominal is carried to the Moon; a lighter stack is not credited with extra capacity."}
+        </p>
+      </div>
     </section>
   );
 }
@@ -383,7 +491,20 @@ export function VehicleSelectorModal({ open, initial, onClose, onConfirm }: Vehi
   const go = useCallback((delta: number) => setIdx((i) => (i + delta + ROCKETS.length) % ROCKETS.length), []);
   const pick = useCallback((id: RocketId) => setIdx(ROCKETS.findIndex((r) => r.id === id)), []);
   const setMass = useCallback((m: number) => setMasses((prev) => ({ ...prev, [rocket.id]: m })), [rocket.id]);
-  const confirm = useCallback(() => onConfirm({ id: rocket.id, massT: mass }), [onConfirm, rocket.id, mass]);
+  const confirm = useCallback(() => {
+    const lm = lunarMargin(rocket, mass);
+    onConfirm({
+      id: rocket.id,
+      massT: mass,
+      lunar: {
+        lunarMarginT: lm.marginT,
+        lunarBasis: rocket.lunarBasisLabel,
+        surfacePayloadT: lm.surfaceT,
+        maxSlopeDeg: rocket.maxSlopeDeg ? rocket.maxSlopeDeg.max : null,
+        liftoffTWR: liftoffTWR(rocket.thrustKN, mass),
+      },
+    });
+  }, [onConfirm, rocket, mass]);
 
   useEffect(() => {
     if (!open) return;
@@ -426,9 +547,9 @@ export function VehicleSelectorModal({ open, initial, onClose, onConfirm }: Vehi
       <div ref={dialogRef} className={s.dialog} role="dialog" aria-modal="true" aria-labelledby="veh-sel-title-en" tabIndex={-1}>
         <header className={s.header}>
           <span id="veh-sel-title-en" className={s.headerTitle}>
-            Launch vehicle configuration
+            Lunar mission architecture
           </span>
-          <span className={s.headerSub}>Select a vehicle and set its lift-off mass</span>
+          <span className={s.headerSub}>Launcher + lander for the lunar South Pole</span>
           <span className={s.spacer} />
           <button type="button" className={s.btnGhost} onClick={onClose}>
             Close<span className={s.kbd}>Esc</span>
@@ -457,7 +578,7 @@ export function VehicleSelectorModal({ open, initial, onClose, onConfirm }: Vehi
           <div className={s.dataCol}>
             <div className={s.idBar}>
               <div className={s.idCell}>
-                <span className={s.idLabel}>Vehicle</span>
+                <span className={s.idLabel}>Architecture</span>
                 <span className={s.idValue}>
                   {idx + 1} of {ROCKETS.length}
                 </span>
@@ -472,19 +593,19 @@ export function VehicleSelectorModal({ open, initial, onClose, onConfirm }: Vehi
               </div>
               <div className={s.idCell}>
                 <span className={s.idLabel}>Agency</span>
-                <span className={s.agency}>{rocket.agency === "SPACEX" ? "SpaceX" : "NASA"}</span>
+                <span className={s.agency}>{rocket.agencyLabel}</span>
               </div>
             </div>
 
             <div className={s.viewer}>
               <div className={s.stage}>
-                <button type="button" className={s.arrow} onClick={() => go(-1)} aria-label="Previous vehicle">
+                <button type="button" className={s.arrow} onClick={() => go(-1)} aria-label="Previous architecture">
                   ←
                 </button>
                 <div className={s.blueprint}>
                   <Blueprint rocket={rocket} />
                 </div>
-                <button type="button" className={s.arrow} onClick={() => go(1)} aria-label="Next vehicle">
+                <button type="button" className={s.arrow} onClick={() => go(1)} aria-label="Next architecture">
                   →
                 </button>
                 <div className={s.stageCaption}>
@@ -546,7 +667,7 @@ export function VehicleSelectorModal({ open, initial, onClose, onConfirm }: Vehi
               <button type="button" className={s.btnGhost} onClick={() => setMass(rocket.massT)}>
                 Reset to nominal
               </button>
-              <span className={s.footerHint}>← → change vehicle · Esc close</span>
+              <span className={s.footerHint}>← → change architecture · Esc close</span>
               <button type="button" className={s.btnPrimary} onClick={confirm}>
                 Confirm vehicle
               </button>
@@ -578,12 +699,12 @@ export function VehicleSelectorTrigger() {
 
   return (
     <div className={s.trigger}>
-      <div className={s.triggerTitle}>Launch vehicle</div>
+      <div className={s.triggerTitle}>Lunar mission architecture</div>
       <dl className={s.triggerRows}>
         {active && launchVehicle ? (
           <>
             <div>
-              <dt>Vehicle:</dt>
+              <dt>Architecture:</dt>
               <dd>{active.name}</dd>
             </div>
             <div>
@@ -594,16 +715,27 @@ export function VehicleSelectorTrigger() {
               <dt>Lift-off TWR:</dt>
               <dd>{fmtEn(liftoffTWR(active.thrustKN, launchVehicle.massT), 2)}</dd>
             </div>
+            <div>
+              <dt>Lunar margin:</dt>
+              <dd>
+                {fmtEn(Math.max(0, lunarMargin(active, launchVehicle.massT).marginT), active.lunarBasisT < 20 ? 2 : 1)} t (
+                {active.lunarBasisLabel})
+              </dd>
+            </div>
+            <div>
+              <dt>Max. slope:</dt>
+              <dd>{active.slopeLabel}</dd>
+            </div>
           </>
         ) : (
           <div>
-            <dt>Vehicle:</dt>
+            <dt>Architecture:</dt>
             <dd>not configured</dd>
           </div>
         )}
       </dl>
       <button type="button" className={s.triggerBtn} onClick={() => setOpen(true)}>
-        Vehicle · configure
+        Vehicle · configure architecture
       </button>
       <VehicleSelectorModal open={open} initial={launchVehicle} onClose={close} onConfirm={confirm} />
     </div>

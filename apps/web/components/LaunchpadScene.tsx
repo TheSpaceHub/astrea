@@ -72,6 +72,42 @@ const PADS: Record<RocketId, PadConfig> = {
       { h: 60, r: 2.6 },
     ],
   },
+  "falcon-9-clps": {
+    mountH: 4.5,
+    towerH: 81,
+    towerW: 10,
+    arms: [
+      { h: 50, r: 1.85 },
+      { h: 60, r: 2.6 },
+    ],
+  },
+  "vulcan-vc6": {
+    mountH: 7,
+    towerH: 54,
+    towerW: 9,
+    arms: [
+      { h: 30, r: 2.7 },
+      { h: 41, r: 2.7 },
+    ],
+  },
+  "new-glenn": {
+    mountH: 8,
+    towerH: 92,
+    towerW: 11,
+    arms: [
+      { h: 55, r: 3.5 },
+      { h: 70, r: 3.5 },
+    ],
+  },
+  "starship-hls": {
+    mountH: 9,
+    towerH: 146,
+    towerW: 11,
+    arms: [
+      { h: 66, r: 4.5, kind: "chopstick" },
+      { h: 95, r: 4.5 },
+    ],
+  },
   starship: {
     mountH: 9,
     towerH: 146,

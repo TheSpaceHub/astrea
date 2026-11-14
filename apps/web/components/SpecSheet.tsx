@@ -46,7 +46,7 @@ function AnnotatedDrawing({ rocket }: { rocket: RocketSpec }) {
   const gap = 5.6 * u;
   const colGap = 9 * u;
 
-  const raw: PlacedLabel[] = SHEETS[rocket.id].callouts.map((c) => ({
+  const raw: PlacedLabel[] = (SHEETS[rocket.id]?.callouts ?? []).map((c) => ({
     ...c,
     side: c.x < 0 ? "L" : "R",
     ty: H - c.h,
@@ -105,6 +105,7 @@ function AnnotatedDrawing({ rocket }: { rocket: RocketSpec }) {
 
 export function SpecSheet({ rocket }: { rocket: RocketSpec }) {
   const sheet = SHEETS[rocket.id];
+  if (!sheet) return null;
   return (
     <article className={s.sheet}>
       <h3 className={s.title}>Configuración del {rocket.name}</h3>

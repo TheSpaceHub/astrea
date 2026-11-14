@@ -5,12 +5,25 @@
  * not add a state library without telling the team.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { rocketById, type RocketId } from "@/data/rocketsData";
+import { isRocketId, type RocketId } from "@/data/rocketsData";
 
-/** Launch vehicle chosen in the "NAVE" selector, with the user's lift-off mass. */
+/** Lunar South Pole viability saved with the chosen architecture. */
+export interface LunarViability {
+  /** Lunar payload left after the user's mass change, tonnes. */
+  lunarMarginT: number;
+  lunarBasis: "TLI" | "Surface";
+  /** Estimated surface payload, tonnes (null when set by another vehicle). */
+  surfacePayloadT: number | null;
+  /** Maximum tolerable landing slope, degrees (null when set by the HLS lander). */
+  maxSlopeDeg: number | null;
+  liftoffTWR: number;
+}
+
+/** Launch vehicle chosen in the vehicle selector, with the user's lift-off mass. */
 export interface LaunchVehicleConfig {
   id: RocketId;
   massT: number;
+  lunar?: LunarViability;
 }
 
 const LV_STORAGE_KEY = "lunar-planner.launchVehicle.v1";
@@ -32,8 +45,8 @@ function readStoredVehicle(): LaunchVehicleConfig | null {
     const raw = window.localStorage.getItem(LV_STORAGE_KEY);
     if (!raw) return null;
     const v = JSON.parse(raw) as Partial<LaunchVehicleConfig>;
-    if (typeof v.id !== "string" || typeof v.massT !== "number" || !Number.isFinite(v.massT)) return null;
-    return rocketById(v.id) ? { id: v.id as RocketId, massT: v.massT } : null;
+    if (!isRocketId(v.id) || typeof v.massT !== "number" || !Number.isFinite(v.massT)) return null;
+    return { id: v.id, massT: v.massT, lunar: v.lunar };
   } catch {
     return null;
   }

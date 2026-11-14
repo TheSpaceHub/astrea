@@ -9,7 +9,7 @@ type TextFields = Pick<
   "name" | "role" | "diameterNote" | "massNote" | "stagesSummary" | "stages" | "leoLabel" | "lunarLabel" | "missionProfile" | "reusable" | "launchSite"
 >;
 
-const TEXT: Record<RocketSpec["id"], TextFields> = {
+const TEXT: Partial<Record<RocketSpec["id"], TextFields>> = {
   "mercury-redstone": {
     name: "Mercury-Redstone",
     role: "Suborbital launcher built for the first US crewed flights (Project Mercury).",

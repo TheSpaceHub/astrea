@@ -29,7 +29,7 @@ export interface RocketSheet {
   boxes: SheetBox[];
 }
 
-export const SHEETS: Record<RocketId, RocketSheet> = {
+export const SHEETS: Partial<Record<RocketId, RocketSheet>> = {
   "mercury-redstone": {
     callouts: [
       { label: "Torre de escape", h: 23.2, x: 0.12 },

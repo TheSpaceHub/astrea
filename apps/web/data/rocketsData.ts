@@ -6,8 +6,25 @@
  * for trajectory work.
  */
 
-export type Agency = "NASA" | "SPACEX";
-export type RocketId = "mercury-redstone" | "saturn-v" | "sls-block-1" | "falcon-9" | "starship";
+export type Agency = string;
+
+/** Every vehicle the drawings know about (historic set + lunar architectures). */
+export const ROCKET_IDS = [
+  "mercury-redstone",
+  "saturn-v",
+  "sls-block-1",
+  "falcon-9",
+  "starship",
+  "falcon-9-clps",
+  "vulcan-vc6",
+  "new-glenn",
+  "starship-hls",
+] as const;
+export type RocketId = (typeof ROCKET_IDS)[number];
+
+export function isRocketId(v: unknown): v is RocketId {
+  return typeof v === "string" && (ROCKET_IDS as readonly string[]).includes(v);
+}
 
 export interface StageSpec {
   /** Short stage name as engineers would label it on a console. */

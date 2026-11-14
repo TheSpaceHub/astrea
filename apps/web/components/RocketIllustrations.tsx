@@ -25,6 +25,10 @@ export const ROCKET_EXTENT: Record<RocketId, { heightM: number; halfWidthM: numb
   "sls-block-1": { heightM: 98, halfWidthM: 9.0, bodyDiameterM: 8.4 },
   "falcon-9": { heightM: 70, halfWidthM: 2.95, bodyDiameterM: 3.7 },
   starship: { heightM: 123, halfWidthM: 7.4, bodyDiameterM: 9 },
+  "falcon-9-clps": { heightM: 70, halfWidthM: 2.95, bodyDiameterM: 3.7 },
+  "vulcan-vc6": { heightM: 61.6, halfWidthM: 4.4, bodyDiameterM: 5.4 },
+  "new-glenn": { heightM: 98, halfWidthM: 5.2, bodyDiameterM: 7 },
+  "starship-hls": { heightM: 123, halfWidthM: 7.4, bodyDiameterM: 9 },
 };
 
 /* ------------------------------------------------------------------------------------ */
@@ -518,6 +522,150 @@ function Starship({ p }: { p: string }) {
   );
 }
 
+
+function VulcanVC6({ p }: { p: string }) {
+  const c: Ctx = { p, H: 61.6 };
+  const D = 5.4;
+  const R = D / 2;
+  const sd = 1.6; // GEM 63XL diameter
+  const gem = (x: number, k: string) => (
+    <g key={k}>
+      <Bell c={c} x={x} hTop={1.2} hBot={0} dt={0.5} de={1.05} m="steelDark" />
+      <Cyl c={c} h0={1.0} h1={20.4} d={sd} m="white" x={x} />
+      {[6.5, 13.5].map((h) => (
+        <Seam key={h} c={c} h={h} d={sd} x={x} />
+      ))}
+      <Band c={c} h0={18.9} h1={19.5} x0={x - sd / 2} x1={x + sd / 2} m="black" />
+      <Frustum c={c} h0={20.4} d0={sd} h1={22.5} d1={0.18} m="white" x={x} />
+    </g>
+  );
+  return (
+    <g>
+      {/* Outboard solid boosters behind the core */}
+      {gem(-(R + 0.82), "lo")}
+      {gem(R + 0.82, "ro")}
+      {/* BE-4 engines */}
+      <Bell c={c} x={-1.25} hTop={3.0} hBot={0} dt={0.8} de={1.9} />
+      <Bell c={c} x={1.25} hTop={3.0} hBot={0} dt={0.8} de={1.9} />
+      {/* Booster (core) stage */}
+      <Cyl c={c} h0={2.6} h1={34.0} d={D} m="orange" />
+      <Corrugation c={c} h0={2.6} h1={6.0} d={D} pitch={0.6} o="rgba(40,15,0,0.28)" />
+      <Corrugation c={c} h0={18.8} h1={21.2} d={D} pitch={0.6} o="rgba(40,15,0,0.28)" />
+      {[6.0, 18.8, 21.2, 32.2].map((h) => (
+        <Seam key={h} c={c} h={h} d={D} o="rgba(40,15,0,0.45)" />
+      ))}
+      {/* Interstage */}
+      <Cyl c={c} h0={34.0} h1={36.6} d={D} m="white" />
+      <Corrugation c={c} h0={34.0} h1={36.6} d={D} pitch={0.6} />
+      {/* Centaur V upper stage */}
+      <Cyl c={c} h0={36.6} h1={45.4} d={D} m="silver" />
+      {[39.4, 42.6].map((h) => (
+        <Seam key={h} c={c} h={h} d={D} />
+      ))}
+      {/* Payload fairing */}
+      <Cyl c={c} h0={45.4} h1={54.4} d={D} m="white" />
+      <Ogive c={c} h0={54.4} r0={R} L={7.2} m="white" blunt={0.3} />
+      <line x1={0} y1={Y(c, 45.4)} x2={0} y2={Y(c, 61.3)} stroke={SEAM} strokeWidth={0.7} vectorEffect="non-scaling-stroke" />
+      {/* Front pair of solid boosters */}
+      {gem(-1.45, "lf")}
+      {gem(1.45, "rf")}
+    </g>
+  );
+}
+
+function NewGlenn({ p }: { p: string }) {
+  const c: Ctx = { p, H: 98 };
+  const D = 7;
+  const R = D / 2;
+  return (
+    <g>
+      {/* BE-4 engines (front row of seven) */}
+      {[-2.6, -0.87, 0.87, 2.6].map((x) => (
+        <Bell key={x} c={c} x={x} hTop={3.2} hBot={0} dt={0.75} de={1.7} />
+      ))}
+      {/* Aft strakes */}
+      <Fin c={c} m="white" pts={[[-R, 6], [-R - 0.9, 7.2], [-R - 0.9, 20], [-R, 24]]} />
+      <Fin c={c} m="white" pts={[[R, 6], [R + 0.9, 7.2], [R + 0.9, 20], [R, 24]]} />
+      {/* First stage */}
+      <Cyl c={c} h0={2.8} h1={57.5} d={D} m="white" />
+      <Band c={c} h0={2.8} h1={4.2} x0={-R} x1={R} m="steelDark" />
+      {[12, 24, 36, 48].map((h) => (
+        <Seam key={h} c={c} h={h} d={D} />
+      ))}
+      {/* Folded landing legs */}
+      <Rect0 c={c} h0={2.0} h1={10.5} x0={-R - 0.25} x1={-R + 0.25} m="carbon" />
+      <Rect0 c={c} h0={2.0} h1={10.5} x0={R - 0.25} x1={R + 0.25} m="carbon" />
+      <Rect0 c={c} h0={2.0} h1={10.5} x0={-0.45} x1={0.45} m="carbon" />
+      {/* Forward fins */}
+      <Fin c={c} m="steelDark" pts={[[-R, 52.4], [-R - 1.65, 53.4], [-R - 1.65, 56.2], [-R, 57.1]]} />
+      <Fin c={c} m="steelDark" pts={[[R, 52.4], [R + 1.65, 53.4], [R + 1.65, 56.2], [R, 57.1]]} />
+      {/* Second stage */}
+      <Band c={c} h0={57.5} h1={58.3} x0={-R} x1={R} m="steelDark" />
+      <Cyl c={c} h0={58.3} h1={76.0} d={D} m="white" />
+      {[64, 70.5].map((h) => (
+        <Seam key={h} c={c} h={h} d={D} />
+      ))}
+      {/* Payload fairing (7 m) */}
+      <Cyl c={c} h0={76.0} h1={86.5} d={D} m="white" />
+      <Ogive c={c} h0={86.5} r0={R} L={11.5} m="white" blunt={0.4} />
+      <line x1={0} y1={Y(c, 76)} x2={0} y2={Y(c, 97.6)} stroke={SEAM} strokeWidth={0.7} vectorEffect="non-scaling-stroke" />
+    </g>
+  );
+}
+
+function StarshipHLS({ p }: { p: string }) {
+  const c: Ctx = { p, H: 123 };
+  const D = 9;
+  const R = D / 2;
+  const noseL = 19;
+  const shipBase = 71;
+  const noseBase = 104;
+  const rAt = (h: number) => (h <= noseBase ? R : ogiveR(R, noseL, h - noseBase));
+  return (
+    <g>
+      {/* Super Heavy booster (as on the standard stack) */}
+      {[-3.75, -2.5, -1.25, 0, 1.25, 2.5, 3.75].map((x) => (
+        <Bell key={x} c={c} x={x} hTop={2.6} hBot={0} dt={0.55} de={1.28} />
+      ))}
+      <Cyl c={c} h0={2.4} h1={7.0} d={D} m="steelDark" />
+      <Cyl c={c} h0={7.0} h1={69.0} d={D} m="steel" />
+      {Array.from({ length: 34 }, (_, i) => 7.0 + i * 1.83).map((h) => (
+        <Seam key={h} c={c} h={h} d={D} o="rgba(0,0,0,0.13)" />
+      ))}
+      <Rect0 c={c} h0={7.5} h1={66.5} x0={2.3} x1={2.75} m="steelDark" />
+      <GridFin c={c} x0={-R - 2.9} x1={-R} h0={63.6} h1={67.4} cells={6} />
+      <GridFin c={c} x0={R} x1={R + 2.9} h0={63.6} h1={67.4} cells={6} />
+      <Cyl c={c} h0={69.0} h1={71.0} d={D} m="steel" />
+      {Array.from({ length: 15 }, (_, i) => -R + 0.45 + i * 0.58).map((x) => (
+        <rect key={x} x={x} y={Y(c, 70.75)} width={0.26} height={1.5} fill="#0b0c0d" />
+      ))}
+      {/* Ship HLS: steel aft section, white crew/cargo section, no flaps or heat shield */}
+      <Cyl c={c} h0={shipBase} h1={86} d={D} m="steel" />
+      {Array.from({ length: 8 }, (_, i) => shipBase + 1.83 * (i + 1)).map((h) => (
+        <Seam key={h} c={c} h={h} d={D} o="rgba(0,0,0,0.12)" />
+      ))}
+      <Cyl c={c} h0={86} h1={noseBase} d={D} m="white" />
+      <Ogive c={c} h0={noseBase} r0={R} L={noseL} m="white" blunt={0.6} />
+      {/* Body-mounted solar array band */}
+      <Band c={c} h0={91.5} h1={95.5} x0={-R} x1={R} m="carbon" />
+      <Corrugation c={c} h0={91.5} h1={95.5} d={D} pitch={0.55} o="rgba(120,140,170,0.35)" />
+      {/* Landing thrusters ring */}
+      <Band c={c} h0={99.8} h1={101.8} x0={-R} x1={R} m="silver" />
+      {[-2.6, -0.85, 0.85, 2.6].map((x) => (
+        <rect key={x} x={x - 0.36} y={Y(c, 101.5)} width={0.72} height={1.4} fill="#141517" />
+      ))}
+      <Fin c={c} m="steelDark" pts={[[-R, 100.1], [-R - 0.55, 100.3], [-R - 0.55, 101.3], [-R, 101.5]]} />
+      <Fin c={c} m="steelDark" pts={[[R, 100.1], [R + 0.55, 100.3], [R + 0.55, 101.3], [R, 101.5]]} />
+      {/* Crew cabin windows */}
+      {[-1.5, -0.75, 0, 0.75, 1.5].map((x) => (
+        <rect key={x} x={x - 0.2} y={Y(c, 110.6)} width={0.4} height={0.45} fill="#1b2430" stroke="#0b0c0d" strokeWidth={0.5} vectorEffect="non-scaling-stroke" />
+      ))}
+      {/* Airlock / elevator door */}
+      <rect x={-rAt(96.5) + 0.6} y={Y(c, 90.5)} width={1.6} height={3.2} fill="none" stroke="rgba(0,0,0,0.35)" strokeWidth={0.6} vectorEffect="non-scaling-stroke" />
+    </g>
+  );
+}
+
 /* ------------------------------------------------------------------------------------ */
 /* Public components                                                                    */
 /* ------------------------------------------------------------------------------------ */
@@ -535,6 +683,14 @@ export function RocketGraphic({ id, p }: { id: RocketId; p: string }) {
       return <Falcon9 p={p} />;
     case "starship":
       return <Starship p={p} />;
+    case "falcon-9-clps":
+      return <Falcon9 p={p} />;
+    case "vulcan-vc6":
+      return <VulcanVC6 p={p} />;
+    case "new-glenn":
+      return <NewGlenn p={p} />;
+    case "starship-hls":
+      return <StarshipHLS p={p} />;
   }
 }
 
