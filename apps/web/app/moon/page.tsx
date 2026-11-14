@@ -5,6 +5,7 @@
  * /bodies is real, feed it in instead of `computeSystemState`.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { siteById, sites } from "@lunar/catalog";
 // The pure model is imported by path so the server bundle never pulls in three.js.
 import {
   computeSystemState, dateFromDays, daysSinceJ2000, localSky,
@@ -12,6 +13,7 @@ import {
 } from "@lunar/scene3d/src/moon-centric/model";
 import type { CameraPreset } from "@lunar/scene3d/src/moon-centric/system";
 import { MoonCentricScene } from "@/components/scenes";
+import { useAppState } from "@/lib/app-state";
 
 const SPEEDS = [
   { label: "Paused", v: 0 }, { label: "1 h/s", v: 1 / 24 }, { label: "6 h/s", v: 0.25 },
@@ -25,7 +27,17 @@ const fmtLL = (p: LatLon) =>
   `${Math.abs(p.latDeg).toFixed(2)}°${p.latDeg >= 0 ? "N" : "S"} ${Math.abs(p.lonDeg).toFixed(2)}°${p.lonDeg >= 0 ? "E" : "W"}`;
 
 export default function MoonPage() {
-  const tRef = useRef(daysSinceJ2000(new Date()));       // live clock, read by the scene every frame
+  const { siteId, setSiteId, stayStartDate } = useAppState();
+  const initialDate = useMemo(() => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(stayStartDate)) {
+      const parsed = new Date(`${stayStartDate}T00:00:00Z`);
+      if (!Number.isNaN(parsed.getTime())) return parsed;
+    }
+    return new Date();
+  }, [stayStartDate]);
+  const activeCatalogSite = siteById(siteId) ?? sites[0];
+
+  const tRef = useRef(daysSinceJ2000(initialDate));       // live clock, read by the scene every frame
   const [tDays, setTDaysState] = useState(tRef.current);  // panel copy, refreshed ~8x per second
   const setTDays = (t: number) => { tRef.current = t; setTDaysState(t); };
   const [speed, setSpeed] = useState(1);
@@ -34,7 +46,17 @@ export default function MoonPage() {
   const [preset, setPreset] = useState<{ kind: CameraPreset; nonce: number }>({ kind: "moon", nonce: 0 });
   const [follow, setFollow] = useState(false);
   const [brightness, setBrightness] = useState(0.72);
-  const [picked, setPicked] = useState<LatLon | null>({ latDeg: -89.5, lonDeg: 0 }); // south pole by default
+  const [picked, setPicked] = useState<LatLon | null>({
+    latDeg: activeCatalogSite.latDeg,
+    lonDeg: activeCatalogSite.lonDeg,
+  });
+
+  useEffect(() => {
+    const s = siteById(siteId);
+    if (s) {
+      setPicked({ latDeg: s.latDeg, lonDeg: s.lonDeg });
+    }
+  }, [siteId]);
 
   // time loop
   const speedRef = useRef(speed);
@@ -142,6 +164,27 @@ export default function MoonPage() {
         </dl>
 
         <h2>Surface point (click the Moon)</h2>
+        <div className="row">
+          <select
+            aria-label="Catalog landing site"
+            value={activeCatalogSite.id}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setSiteId(nextId);
+              const nextSite = siteById(nextId);
+              if (nextSite) {
+                setPicked({ latDeg: nextSite.latDeg, lonDeg: nextSite.lonDeg });
+              }
+            }}
+            style={{ width: "100%" }}
+          >
+            {sites.map((site) => (
+              <option key={site.id} value={site.id}>
+                {site.name}
+              </option>
+            ))}
+          </select>
+        </div>
         {picked && sky && (
           <dl>
             <dt>Point</dt><dd>{fmtLL(picked)}</dd>

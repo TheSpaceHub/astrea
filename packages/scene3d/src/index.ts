@@ -1,4 +1,9 @@
-export { SpaceScene, type SpaceSceneProps } from "./SpaceScene";
+export {
+  SpaceScene,
+  type SpaceCameraFocus,
+  type SpaceLayerOverlay,
+  type SpaceSceneProps,
+} from "./SpaceScene";
 export { SurfaceWorld, TouchdownDust, type SurfaceWorldProps, type SiteTerrain, type TerrainTile } from "./SurfaceWorld";
 export { MoonCentricScene, type MoonCentricSceneProps } from "./MoonCentricScene";
 export {

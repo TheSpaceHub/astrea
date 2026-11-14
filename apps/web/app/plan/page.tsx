@@ -1,137 +1,380 @@
 "use client";
 /**
- * Plan a launch: the destination is the site picked on the Sites map (a yellow point).
- * Launch computes the trajectory to that site's coordinates, plays the flight, and on
- * landing hands over to Stand on the Moon at the same site.
+ * Plan a launch: minimal full-screen orbital trajectory view with compact floating controls.
  */
-import { useEffect, useState } from "react";
-import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { sites, siteById, spacecraftById } from "@lunar/catalog";
+import type { SpaceCameraFocus } from "@lunar/scene3d";
 import { useRouter } from "next/navigation";
-import { spacecraft, sites, siteById } from "@lunar/catalog";
 import type { BodiesResponse, TrajectoryResponse } from "@lunar/contracts";
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import { SpaceScene } from "@/components/scenes";
-
-const DEPARTURE = "2027-03-01T00:00:00Z";
-const LAUNCH_SITE = { latDeg: 28.573, lonDeg: -80.649 }; // Kennedy Space Center (fixed)
-const FLIGHT_MS = 5000;
-
-const EVENT_LABEL: Record<TrajectoryResponse["events"][number]["name"], string> = {
-  launch: "Launch", parking_orbit: "Parking orbit", tli: "Trans-lunar injection", midcourse: "Midcourse correction",
-  loi: "Lunar orbit insertion", descent: "Powered descent", landing: "Landing",
-};
+import { architectureById } from "@/data/lunarArchitectures";
+import { liftoffTWR } from "@/data/rocketsData";
+import {
+  BODIES_QUERY_UTCS,
+  FIXED_LAUNCH_SITE,
+  computeStayWindowMetrics,
+} from "@/lib/mission-data";
 
 export default function PlanPage() {
+  const {
+    siteId,
+    setSiteId,
+    spacecraftId,
+    isCustomVehicle,
+    customVehicle,
+    hasSelectedVehicle,
+    launchVehicle,
+    setVehicleModalOpen,
+    setHasSelectedVehicle,
+    stayStartDate,
+    stayEndDate,
+    advanced,
+    setLandingPending,
+    setArrivalUtc,
+  } = useAppState();
   const router = useRouter();
-  const { siteId, spacecraftId, setSpacecraftId, advanced, setLandingPending, setArrivalUtc } = useAppState();
+
   const site = siteById(siteId) ?? sites[0];
+  const stayMetrics = useMemo(
+    () => computeStayWindowMetrics(stayStartDate, stayEndDate),
+    [stayStartDate, stayEndDate],
+  );
+  const activeArch = launchVehicle ? architectureById(launchVehicle.id) : undefined;
+  const activePreset = spacecraftById(spacecraftId);
+  const activeLaunchSite = FIXED_LAUNCH_SITE;
+  const vehicleTwr =
+    activeArch && launchVehicle
+      ? (launchVehicle.lunar?.liftoffTWR ?? liftoffTWR(activeArch.thrustKN, launchVehicle.massT))
+      : null;
+  const twrInvalid = vehicleTwr !== null && vehicleTwr <= 1;
+
+  const activeVehicleName =
+    activeArch && launchVehicle
+      ? `${activeArch.code} · ${activeArch.name.split(" +")[0]} (${Math.round(launchVehicle.massT)} t)`
+      : isCustomVehicle
+        ? customVehicle.name
+        : (activePreset?.name.split(" (")[0] ?? spacecraftId);
+
   const [bodies, setBodies] = useState<BodiesResponse | null>(null);
   const [traj, setTraj] = useState<TrajectoryResponse | null>(null);
+  const [trajLoading, setTrajLoading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [landed, setLanded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [launched, setLaunched] = useState(false);
+  const [hoveringLaunch, setHoveringLaunch] = useState(false);
+  const [cameraOverride, setCameraOverride] = useState<SpaceCameraFocus | null>(null);
+  const hoverTimeoutRef = useRef<number | null>(null);
+  /** True once a launched flight has played to the end (not when the scrubber is dragged). */
+  const [arrived, setArrived] = useState(false);
 
   useEffect(() => {
-    api.bodies({ utc: [DEPARTURE] }).then(setBodies).catch(console.error);
+    return () => {
+      if (hoverTimeoutRef.current !== null) window.clearTimeout(hoverTimeoutRef.current);
+    };
   }, []);
 
   useEffect(() => {
-    if (!playing) return;
-    const t0 = performance.now();
-    let raf = 0;
-    const tick = () => {
-      const p = Math.min(1, (performance.now() - t0) / FLIGHT_MS);
-      setProgress(p);
-      if (p < 1) raf = requestAnimationFrame(tick);
-      else { setPlaying(false); setLanded(true); }
+    api.bodies({ utc: BODIES_QUERY_UTCS }).then(setBodies).catch(console.error);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setTrajLoading(true);
+    setPlaying(false);
+    setLaunched(false);
+    setProgress(0);
+
+    let trajOverrides:
+      | { dryMassKg?: number; propellantMassKg?: number; payloadMassKg?: number }
+      | undefined;
+
+    if (isCustomVehicle) {
+      trajOverrides = {
+        dryMassKg: customVehicle.dryMassKg,
+        propellantMassKg: customVehicle.propellantMassKg,
+        payloadMassKg: customVehicle.payloadMassKg,
+      };
+    } else if (activeArch && launchVehicle && activePreset) {
+      const scale = launchVehicle.massT / Math.max(1, activeArch.massT);
+      trajOverrides = {
+        dryMassKg: Math.round(activePreset.dryMassKg * scale),
+        propellantMassKg: Math.round(activePreset.propellantMassKg * scale),
+        payloadMassKg:
+          launchVehicle.lunar?.surfacePayloadT != null
+            ? Math.round(Math.max(0, launchVehicle.lunar.surfacePayloadT) * 1000)
+            : undefined,
+      };
+    }
+
+    api
+      .trajectory({
+        launch: { latDeg: activeLaunchSite.latDeg, lonDeg: activeLaunchSite.lonDeg },
+        landing: { latDeg: site.latDeg, lonDeg: site.lonDeg },
+        departureUtc: stayMetrics.departureUtc,
+        spacecraftId: isCustomVehicle ? "placeholder-lander" : spacecraftId,
+        overrides: trajOverrides,
+      })
+      .then((t) => {
+        if (!cancelled) {
+          setTraj(t);
+        }
+      })
+      .catch(console.error)
+      .finally(() => {
+        if (!cancelled) setTrajLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+  }, [
+    activeLaunchSite.latDeg,
+    activeLaunchSite.lonDeg,
+    site.latDeg,
+    site.lonDeg,
+    stayMetrics.departureUtc,
+    stayMetrics.arrivalUtc,
+    spacecraftId,
+    isCustomVehicle,
+    launchVehicle,
+    activeArch,
+    activePreset,
+    customVehicle.dryMassKg,
+    customVehicle.propellantMassKg,
+    customVehicle.payloadMassKg,
+  ]);
+
+  useEffect(() => {
+    if (!playing) return;
+    let rafId = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 0.1);
+      last = now;
+      setProgress((prev) => {
+        const next = prev + dt * 0.058;
+        if (next >= 1) {
+          setPlaying(false);
+          setArrived(true);
+          return 1;
+        }
+        return next;
+      });
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
   }, [playing]);
 
-  // Touchdown: hand over to the surface view at the same site.
-  useEffect(() => {
-    if (!landed || !traj) return;
-    const id = setTimeout(() => goToSurface(traj), 900);
-    return () => clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [landed, traj]);
-
-  function goToSurface(t: TrajectoryResponse) {
-    setArrivalUtc(t.arrivalUtc);
+  // Touchdown: hand over to Stand on the Moon at the same site and arrival time.
+  function goToSurface() {
+    if (traj) setArrivalUtc(traj.arrivalUtc);
     setLandingPending(true);
     router.push("/explore?landing=1");
   }
 
-  async function launch() {
-    setError(null);
-    setLanded(false);
-    try {
-      const t = await api.trajectory({
-        launch: LAUNCH_SITE,
-        landing: { latDeg: site.latDeg, lonDeg: site.lonDeg },
-        departureUtc: DEPARTURE,
-        spacecraftId,
-      });
-      setTraj(t);
-      setProgress(0);
-      setPlaying(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+  useEffect(() => {
+    if (!arrived || !launched || !traj) return;
+    const id = window.setTimeout(goToSurface, 1200);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrived, launched, traj]);
+
+  function handleLaunchMouseEnter() {
+    if (hoverTimeoutRef.current !== null) {
+      window.clearTimeout(hoverTimeoutRef.current);
+      hoverTimeoutRef.current = null;
     }
+    setCameraOverride(null);
+    setHoveringLaunch(true);
   }
 
-  const lastT = traj?.points.length ? traj.points[traj.points.length - 1].tS : 0;
-  const phase = traj
-    ? [...traj.events].reverse().find((e) => e.tS <= progress * lastT)?.name ?? "launch"
-    : null;
+  function handleLaunchMouseLeave() {
+    if (hoverTimeoutRef.current !== null) {
+      window.clearTimeout(hoverTimeoutRef.current);
+    }
+    hoverTimeoutRef.current = window.setTimeout(() => {
+      setHoveringLaunch(false);
+      hoverTimeoutRef.current = null;
+    }, 100);
+  }
+
+  function launch() {
+    if (hoverTimeoutRef.current !== null) {
+      window.clearTimeout(hoverTimeoutRef.current);
+      hoverTimeoutRef.current = null;
+    }
+    if (!traj || twrInvalid) return;
+    setHasSelectedVehicle(true);
+    if (progress >= 1) setProgress(0);
+    setCameraOverride(null);
+    setHoveringLaunch(false);
+    setArrived(false);
+    setLaunched(true);
+    setPlaying(true);
+  }
+
+  const autoFocus: SpaceCameraFocus = hoveringLaunch
+    ? "earth"
+    : launched
+      ? progress >= 0.86
+        ? "arrival"
+        : "earth"
+      : "moon";
+  const effectiveFocus: SpaceCameraFocus = cameraOverride ?? autoFocus;
 
   return (
-    <>
-      <div className="stage">
-        <SpaceScene bodies={bodies} trajectory={traj} trajectoryProgress={progress} focus="earth" />
+    <div className="fullbleed-shell">
+      <div className="stage fullbleed-stage">
+        <SpaceScene
+          bodies={bodies}
+          timeIndex={stayMetrics.timeIndex}
+          trajectory={traj}
+          trajectoryProgress={progress}
+          sites={sites}
+          selectedSiteId={site.id}
+          onSelectSite={setSiteId}
+          focus={effectiveFocus}
+          launchSite={activeLaunchSite}
+          isLaunching={launched && playing}
+        />
       </div>
-      <aside className="panel">
-        <h2>Vehicle</h2>
-        <select value={spacecraftId} onChange={(e) => setSpacecraftId(e.target.value)} style={{ width: "100%", marginBottom: 12 }}>
-          {spacecraft.map((s) => (
-            <option key={s.id} value={s.id}>{s.name}</option>
-          ))}
-        </select>
 
-        <h2>Destination</h2>
-        <dl>
-          <dt>Site</dt><dd>{site.name}</dd>
-          <dt>Latitude</dt><dd>{site.latDeg.toFixed(3)}°</dd>
-          <dt>Longitude</dt><dd>{site.lonDeg.toFixed(3)}°</dd>
-        </dl>
-        <p style={{ fontSize: 12, opacity: 0.75, marginTop: -8 }}>
-          Pick another yellow point on <Link href="/">Sites</Link> to change it.
-        </p>
+      <aside className="minimal-panel plan-panel" aria-label="Launch control">
+        <div className="panel-body">
+          <div className="site-hero-compact">
+            <div className="site-title-row">
+              <h2>Flight Plan</h2>
+              {traj && (
+                <span className={`score-badge ${traj.feasible ? "risk-low" : "risk-high"}`}>
+                  Δv {traj.totalDeltaVKmS.toFixed(1)} km/s
+                </span>
+              )}
+            </div>
+          </div>
 
-        <button onClick={launch} disabled={playing}>{playing ? "In flight…" : "Launch"}</button>
-        {error && <p style={{ color: "#f66" }}>{error}</p>}
+          <button
+            type="button"
+            className="btn-vehicle-compact"
+            style={{ width: "100%", maxWidth: "none" }}
+            onClick={() => setVehicleModalOpen(true)}
+          >
+            {hasSelectedVehicle ? activeVehicleName : "Select Spacecraft"}
+          </button>
 
-        {traj && (
-          <>
-            <dl style={{ marginTop: 16 }}>
-              <dt>Phase</dt><dd>{phase ? EVENT_LABEL[phase] : "—"}</dd>
-              <dt>Flight</dt><dd>{Math.round(progress * 100)}%</dd>
-              <dt>Arrival</dt><dd>{traj.arrivalUtc.slice(0, 16).replace("T", " ")}</dd>
-              <dt>Total Δv</dt><dd>{traj.totalDeltaVKmS.toFixed(2)} km/s</dd>
-              <dt>Feasible</dt><dd>{traj.feasible ? "yes" : "no"}</dd>
-              {advanced && (<><dt>Solver</dt><dd>{traj.solver}</dd><dt>Points</dt><dd>{traj.points.length}</dd></>)}
-            </dl>
-            {landed ? (
-              <p style={{ fontSize: 13 }}>Touchdown at {site.name} — descending to the surface…</p>
-            ) : (
-              <button onClick={() => goToSurface(traj)} style={{ fontSize: 12 }}>Skip to surface</button>
-            )}
-          </>
-        )}
+          <label className="field">
+            <span>Destination</span>
+            <select value={site.id} onChange={(e) => setSiteId(e.target.value)}>
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            type="button"
+            className={`btn-launch-cta ${!twrInvalid ? "ready" : ""}`}
+            style={{ width: "100%" }}
+            onMouseEnter={handleLaunchMouseEnter}
+            onMouseLeave={handleLaunchMouseLeave}
+            onClick={launch}
+            disabled={trajLoading || twrInvalid}
+          >
+            {twrInvalid ? "TWR < 1" : trajLoading ? "···" : launched && playing ? "In Flight" : "Launch"}
+          </button>
+
+          {traj && (
+            <>
+              <div className="view-pills plan-view-pills" role="group" aria-label="Camera view">
+                {([
+                  { id: "moon", label: "Moon", title: "Real Moon view" },
+                  { id: "earth", label: "Full", title: "Full trajectory & orbit view" },
+                  { id: "arrival", label: "Arrival", title: "Translucent Moon & landing view" },
+                ] as const).map((view) => (
+                  <button
+                    key={view.id}
+                    type="button"
+                    className={`view-pill ${effectiveFocus === view.id ? "active" : ""}`}
+                    onClick={() => setCameraOverride(view.id)}
+                    title={view.title}
+                  >
+                    {view.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="dock-playback-row">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setPlaying((p) => !p)}
+                  aria-label={playing ? "Pause" : "Play"}
+                >
+                  {playing ? "⏸" : "▶"}
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => {
+                    if (hoverTimeoutRef.current !== null) {
+                      window.clearTimeout(hoverTimeoutRef.current);
+                      hoverTimeoutRef.current = null;
+                    }
+                    setPlaying(false);
+                    setArrived(false);
+                    setLaunched(false);
+                    setHoveringLaunch(false);
+                    setCameraOverride(null);
+                    setProgress(0);
+                  }}
+                  aria-label="Reset"
+                >
+                  ↺
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.002}
+                  value={progress}
+                  aria-label="Progress"
+                  className="dock-scrubber"
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (!launched && v > 0) setLaunched(true);
+                    setProgress(v);
+                  }}
+                />
+              </div>
+
+              <button type="button" className="text-action-btn" onClick={goToSurface}>
+                {arrived ? `Touchdown · ${site.name} — landing…` : `Land at ${site.name} \u2192`}
+              </button>
+
+              <details className="details-dropdown">
+                <summary>Telemetry</summary>
+                <div className="details-content">
+                  <dl className="compact-dl">
+                    <dt>Origin</dt><dd>{activeLaunchSite.shortName}</dd>
+                    <dt>Departure</dt><dd>{traj.departureUtc.slice(0, 16).replace("T", " ")}</dd>
+                    <dt>Arrival</dt><dd>{traj.arrivalUtc.slice(0, 16).replace("T", " ")}</dd>
+                    <dt>Feasible</dt><dd>{traj.feasible ? "Yes" : "No"}</dd>
+                    {advanced && (
+                      <>
+                        <dt>Solver</dt><dd>{traj.solver}</dd>
+                        <dt>Points</dt><dd>{traj.points.length}</dd>
+                      </>
+                    )}
+                  </dl>
+                </div>
+              </details>
+            </>
+          )}
+        </div>
       </aside>
-    </>
+    </div>
   );
 }

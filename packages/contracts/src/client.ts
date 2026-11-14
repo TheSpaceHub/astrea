@@ -3,9 +3,7 @@
  * With no baseUrl it answers from fixtures, so UI and 3D work never wait for the API.
  */
 import * as S from "./schemas";
-import ephemerisFixture from "../fixtures/ephemeris.response.json";
-import bodiesFixture from "../fixtures/bodies.response.json";
-import trajectoryFixture from "../fixtures/trajectory.response.json";
+import { solveBodies, solveEphemeris, solveTargetedTrajectory } from "./targeting";
 import layersFixture from "../fixtures/layers.manifest.json";
 
 export interface ApiClient {
@@ -33,9 +31,9 @@ export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } =
   if (!baseUrl) {
     return {
       mock: true,
-      ephemeris: async () => S.EphemerisResponse.parse(ephemerisFixture),
-      bodies: async () => S.BodiesResponse.parse(bodiesFixture),
-      trajectory: async () => S.TrajectoryResponse.parse(trajectoryFixture),
+      ephemeris: async (req) => S.EphemerisResponse.parse(solveEphemeris(S.EphemerisRequest.parse(req))),
+      bodies: async (req) => S.BodiesResponse.parse(solveBodies(S.BodiesRequest.parse(req))),
+      trajectory: async (req) => solveTargetedTrajectory(S.TrajectoryRequest.parse(req)),
       layers: async () => S.LayerManifest.parse(layersFixture),
     };
   }
