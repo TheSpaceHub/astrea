@@ -45,6 +45,7 @@ const SHORT_LAYER_LABELS: Record<Layer["id"], string> = {
   illumination: "Solar",
   earth_visibility: "Earth DTE",
   slope: "Slope",
+  roughness: "Roughness",
   elevation: "Elevation",
 };
 
@@ -654,7 +655,7 @@ export default function HomePage() {
           focus={effectiveFocus}
           launchSite={activeLaunchSite}
           isLaunching={launched && playing}
-          activeLayer={is3DHeatmapActive ? activeLayerId : "none"}
+          activeLayer={is3DHeatmapActive && activeLayerId !== "roughness" ? activeLayerId : "none"}
           showGrid={advanced}
           subSolar={stayMetrics.subSolar}
           subEarth={stayMetrics.subEarth}
@@ -1362,6 +1363,11 @@ const MAP_RAMPS: Record<Layer["id"], RgbStop[]> = {
     [1.0, 56, 189, 248],
   ],
   slope: [
+    [0.0, 16, 185, 129],
+    [0.65, 249, 115, 22],
+    [1.0, 220, 38, 38],
+  ],
+  roughness: [
     [0.0, 16, 185, 129],
     [0.65, 249, 115, 22],
     [1.0, 220, 38, 38],
