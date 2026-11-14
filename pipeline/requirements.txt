@@ -2,3 +2,8 @@ numpy
 pillow
 rasterio
 requests
+matplotlib
+scipy
+numba
+skyfield
+jplephem

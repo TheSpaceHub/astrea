@@ -3,15 +3,16 @@ import os
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from dataclasses import asdict
 
-from .core import bodies, ephemeris, launch_windows, risk, trajectory
+from .core import bodies, ephemeris, launch_windows, mission_window, risk, trajectory
 from .core.kernels import KernelsMissing, OutOfCoverage
 from .models import (BodiesRequest, BodiesResponse, EphemerisRequest, EphemerisResponse,
                      TrajectoryRequest, TrajectoryResponse,
                      LaunchWindowsRequest, LaunchWindowsResponse,
+                     MissionSiteRequest, MissionSiteResponse, MissionMapRequest, MissionMapResponse,
                      RiskEvaluateRequest, RiskEvaluateResponse, RiskMapRequest, RiskMapResponse)
 
 app = FastAPI(title="Lunar planner API", version="0.1.0")
@@ -31,6 +32,11 @@ def kernels_missing(_: Request, exc: KernelsMissing) -> JSONResponse:
 @app.exception_handler(OutOfCoverage)
 def out_of_coverage(_: Request, exc: OutOfCoverage) -> JSONResponse:
     return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
+@app.exception_handler(mission_window.MissionDataUnavailable)
+def mission_data_unavailable(_: Request, exc: mission_window.MissionDataUnavailable) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 @app.get("/health")
@@ -62,6 +68,45 @@ def post_launch_windows(req: LaunchWindowsRequest) -> LaunchWindowsResponse:
     op = launch_windows.find_launch_windows((req.launch.latDeg, req.launch.lonDeg),
                                             (req.landing.latDeg, req.landing.lonDeg), req.landingUtc)
     return LaunchWindowsResponse(**asdict(op))
+
+
+def _check_window(start_utc: str, days: float) -> None:
+    from datetime import timedelta
+    from .core.kernels import check_coverage
+    from .core.timeutil import parse_utc
+    try:
+        start = parse_utc(start_utc)
+    except ValueError as exc:
+        raise HTTPException(422, f"bad startUtc: {exc}") from exc
+    check_coverage(start)
+    check_coverage(start + timedelta(days=days))
+
+
+@app.post("/mission/site", response_model=MissionSiteResponse)
+def post_mission_site(req: MissionSiteRequest) -> MissionSiteResponse:
+    """Sun (power) and Earth (comms) at one site during [startUtc, startUtc + days]: visible fraction,
+    longest hidden period and every rise/set, from the 1 km skyline (pipeline step 14)."""
+    _check_window(req.startUtc, req.days)
+    return MissionSiteResponse(**mission_window.site(req))
+
+
+@app.post("/mission/map", response_model=MissionMapResponse)
+def post_mission_map(req: MissionMapRequest) -> MissionMapResponse:
+    """Which 1 km cells meet the power/comms constraints during the window, as a PNG layer (GET
+    imageUrl) plus the best sites. Whole Moon by default; needs the prepared skylines (steps 13, 15)."""
+    _check_window(req.startUtc, req.days)
+    r = req.region
+    if r and (r.latMinDeg >= r.latMaxDeg or r.lonMinDeg >= r.lonMaxDeg):
+        raise HTTPException(422, "region: min must be below max")
+    return MissionMapResponse(**mission_window.map_query(req))
+
+
+@app.get("/mission/map/{image_id}.png")
+def get_mission_map_image(image_id: str) -> Response:
+    data = mission_window.image(image_id)
+    if data is None:
+        raise HTTPException(404, "map image expired or unknown (images are kept for the last 32 maps)")
+    return Response(content=data, media_type="image/png")
 
 
 @app.post("/risk", response_model=RiskEvaluateResponse)

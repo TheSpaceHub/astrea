@@ -1,0 +1,71 @@
+{
+ "site": {
+  "latDeg": -89.453125,
+  "lonDeg": -136.984375
+ },
+ "heightM": 1944.4134521484375,
+ "startUtc": "2027-03-05T00:00:00Z",
+ "endUtc": "2027-03-19T00:00:00Z",
+ "skyline": {
+  "source": "stored",
+  "maxDeg": -0.86,
+  "minDeg": -3.74
+ },
+ "sun": {
+  "visibleFraction": 0.9434284198684617,
+  "longestHiddenHours": 19.00805092419693,
+  "hiddenPeriods": 1,
+  "events": [
+   {
+    "utc": "2027-03-17T10:49:13Z",
+    "kind": "set"
+   },
+   {
+    "utc": "2027-03-18T05:49:42Z",
+    "kind": "rise"
+   }
+  ]
+ },
+ "earth": {
+  "visibleFraction": 0.9639865462555056,
+  "longestHiddenHours": 12.100520458150072,
+  "hiddenPeriods": 1,
+  "events": [
+   {
+    "utc": "2027-03-05T12:06:01Z",
+    "kind": "rise"
+   }
+  ]
+ },
+ "landable": [
+  {
+   "maxSlopeDeg": 5.0,
+   "landablePct": 67.0
+  },
+  {
+   "maxSlopeDeg": 8.0,
+   "landablePct": 95.0
+  },
+  {
+   "maxSlopeDeg": 10.0,
+   "landablePct": 100.0
+  },
+  {
+   "maxSlopeDeg": 12.0,
+   "landablePct": 100.0
+  },
+  {
+   "maxSlopeDeg": 15.0,
+   "landablePct": 100.0
+  },
+  {
+   "maxSlopeDeg": 20.0,
+   "landablePct": 100.0
+  },
+  {
+   "maxSlopeDeg": 25.0,
+   "landablePct": 100.0
+  }
+ ],
+ "meetsConstraints": true
+}

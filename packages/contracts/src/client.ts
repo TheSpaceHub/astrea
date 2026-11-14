@@ -15,6 +15,8 @@ import bodiesFixture from "../fixtures/bodies.response.json";
 import ephemerisFixture from "../fixtures/ephemeris.response.json";
 import launchWindowsFixture from "../fixtures/launch-windows.response.json";
 import layersFixture from "../fixtures/layers.manifest.json";
+import missionMapFixture from "../fixtures/mission-map.response.json";
+import missionSiteFixture from "../fixtures/mission-site.response.json";
 import trajectoryFixture from "../fixtures/trajectory.response.json";
 
 export interface ApiClient {
@@ -23,6 +25,12 @@ export interface ApiClient {
   bodies(req: S.BodiesRequest): Promise<S.BodiesResponse>;
   trajectory(req: S.TrajectoryRequest): Promise<S.TrajectoryResponse>;
   launchWindows(req: S.LaunchWindowsRequest): Promise<S.LaunchWindowsResponse>;
+  /** Power (Sun) and comms (Earth) at one site during a mission window. */
+  missionSite(req: S.MissionSiteRequest): Promise<S.MissionSiteResponse>;
+  /** Which cells meet the power/comms constraints during a window; image at mapImageUrl(res). */
+  missionMap(req: S.MissionMapRequest): Promise<S.MissionMapResponse>;
+  /** Absolute URL of a mission map image (null in mock mode: there is no image). */
+  mapImageUrl(res: S.MissionMapResponse): string | null;
   risk(req: S.RiskEvaluateRequest): Promise<S.RiskEvaluateResponse>;
   /** Parametric south-polar viability map; regenerates when craft / window change. */
   riskMap(req: S.RiskMapRequest): Promise<S.RiskMapResponse>;
@@ -114,6 +122,9 @@ export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } =
       bodies: async () => S.BodiesResponse.parse(bodiesFixture),
       trajectory: async () => S.TrajectoryResponse.parse(trajectoryFixture),
       launchWindows: async () => S.LaunchWindowsResponse.parse(launchWindowsFixture),
+      missionSite: async () => S.MissionSiteResponse.parse(missionSiteFixture),
+      missionMap: async () => S.MissionMapResponse.parse(missionMapFixture),
+      mapImageUrl: () => null,
       risk: async (req) => mockRisk(S.RiskEvaluateRequest.parse(req)),
       riskMap: async (req) => mockRiskMap(S.RiskMapRequest.parse(req)),
       layers: async () => S.LayerManifest.parse(layersFixture),
@@ -125,6 +136,9 @@ export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } =
     bodies: (req) => post("/bodies", req, S.BodiesResponse),
     trajectory: (req) => post("/trajectory", req, S.TrajectoryResponse),
     launchWindows: (req) => post("/launch-windows", req, S.LaunchWindowsResponse),
+    missionSite: (req) => post("/mission/site", req, S.MissionSiteResponse),
+    missionMap: (req) => post("/mission/map", req, S.MissionMapResponse),
+    mapImageUrl: (res) => `${baseUrl}${res.imageUrl}`,
     risk: (req) => post("/risk", req, S.RiskEvaluateResponse),
     riskMap: (req) => post("/risk/map", req, S.RiskMapResponse),
     layers: async () => {
