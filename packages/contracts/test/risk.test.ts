@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildParametricRiskMap,
+  diskSampleOffsetsM,
+  evaluateLandingRisk,
+  marginScore,
+  maxContinuousGapHours,
+  RISK_WEIGHTS,
+} from "../src/risk";
+
+const limits = {
+  batteryAutonomyHours: 72,
+  maxCommsOutageHours: 6,
+  maxLandingSlopeDeg: 15,
+  maxRoughnessM: 0.5,
+  landingAccuracyM: 100,
+};
+
+describe("risk scoring", () => {
+  it("returns viability 0 when any gate fails", () => {
+    const r = evaluateLandingRisk(limits, {
+      slopeWorstDeg: 16,
+      roughnessWorstM: 0.1,
+      maxDarkGapHours: 10,
+      maxNoEarthGapHours: 1,
+    });
+    expect(r.suitable).toBe(false);
+    expect(r.viability).toBe(0);
+    expect(r.failedGates).toContain("slope");
+  });
+
+  it("weights margins when all gates pass", () => {
+    const r = evaluateLandingRisk(limits, {
+      slopeWorstDeg: 0,
+      roughnessWorstM: 0,
+      maxDarkGapHours: 0,
+      maxNoEarthGapHours: 0,
+    });
+    expect(r.suitable).toBe(true);
+    expect(r.viability).toBeCloseTo(100);
+    expect(r.risk).toBeCloseTo(0);
+    expect(r.weights).toEqual(RISK_WEIGHTS);
+  });
+
+  it("marginScore clamps to 0..100", () => {
+    expect(marginScore(0, 15)).toBe(100);
+    expect(marginScore(15, 15)).toBe(0);
+    expect(marginScore(30, 15)).toBe(0);
+  });
+
+  it("maxContinuousGapHours finds longest dark run", () => {
+    // 1 h steps: false,false,true,false,false,false => 3 h
+    expect(maxContinuousGapHours([false, false, true, false, false, false], 1)).toBe(3);
+  });
+
+  it("diskSampleOffsetsM includes centre and stays inside radius", () => {
+    const pts = diskSampleOffsetsM(10, 5);
+    expect(pts.some((p) => p.eastM === 0 && p.northM === 0)).toBe(true);
+    for (const p of pts) {
+      expect(p.eastM * p.eastM + p.northM * p.northM).toBeLessThanOrEqual(100 + 1e-6);
+    }
+  });
+
+  it("buildParametricRiskMap reacts to craft limits", () => {
+    const ctx = { landingUtc: "2027-03-15T12:00:00Z", surfaceStayHours: 336 };
+    const loose = buildParametricRiskMap(
+      { ...limits, maxLandingSlopeDeg: 30 },
+      ctx,
+      { resolutionM: 80_000 },
+    );
+    const tight = buildParametricRiskMap(
+      { ...limits, maxLandingSlopeDeg: 5 },
+      ctx,
+      { resolutionM: 80_000 },
+    );
+    expect(loose.values.length).toBe(loose.width * loose.height);
+    const mean = (vals: number[]) => {
+      const ok = vals.filter((v) => v >= 0);
+      return ok.reduce((a, b) => a + b, 0) / ok.length;
+    };
+    expect(mean(loose.values)).toBeGreaterThan(mean(tight.values));
+  });
+});

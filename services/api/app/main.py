@@ -1,17 +1,18 @@
 """Lunar planner API. Run: uvicorn app.main:app --reload --port 8000 (from services/api)."""
 import os
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from dataclasses import asdict
 
-from .core import bodies, ephemeris, launch_windows, trajectory
+from .core import bodies, ephemeris, launch_windows, risk, trajectory
 from .core.kernels import KernelsMissing, OutOfCoverage
 from .models import (BodiesRequest, BodiesResponse, EphemerisRequest, EphemerisResponse,
                      TrajectoryRequest, TrajectoryResponse,
-                     LaunchWindowsRequest, LaunchWindowsResponse)
+                     LaunchWindowsRequest, LaunchWindowsResponse,
+                     RiskEvaluateRequest, RiskEvaluateResponse, RiskMapRequest, RiskMapResponse)
 
 app = FastAPI(title="Lunar planner API", version="0.1.0")
 app.add_middleware(
@@ -61,3 +62,19 @@ def post_launch_windows(req: LaunchWindowsRequest) -> LaunchWindowsResponse:
     op = launch_windows.find_launch_windows((req.launch.latDeg, req.launch.lonDeg),
                                             (req.landing.latDeg, req.landing.lonDeg), req.landingUtc)
     return LaunchWindowsResponse(**asdict(op))
+
+
+@app.post("/risk", response_model=RiskEvaluateResponse)
+def post_risk(req: RiskEvaluateRequest) -> RiskEvaluateResponse:
+    try:
+        return risk.compute(req)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@app.post("/risk/map", response_model=RiskMapResponse)
+def post_risk_map(req: RiskMapRequest) -> RiskMapResponse:
+    try:
+        return risk.compute_map(req)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e

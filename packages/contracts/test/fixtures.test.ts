@@ -17,6 +17,10 @@ const cases: [string, { parse(v: unknown): unknown }][] = [
   ["trajectory.response.json", S.TrajectoryResponse],
   ["launch-windows.request.json", S.LaunchWindowsRequest],
   ["launch-windows.response.json", S.LaunchWindowsResponse],
+  ["risk.request.json", S.RiskEvaluateRequest],
+  ["risk.response.json", S.RiskEvaluateResponse],
+  ["risk.map.request.json", S.RiskMapRequest],
+  ["risk.map.response.json", S.RiskMapResponse],
   ["layers.manifest.json", S.LayerManifest],
 ];
 

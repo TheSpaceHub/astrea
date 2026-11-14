@@ -1,0 +1,16 @@
+{
+  "viability": 72,
+  "risk": 28,
+  "suitable": true,
+  "failedGates": [],
+  "factors": {
+    "slope": { "score": 70, "gateFailed": false, "worst": 4.5, "limit": 15 },
+    "roughness": { "score": 80, "gateFailed": false, "worst": 0.1, "limit": 0.5 },
+    "power": { "score": 75, "gateFailed": false, "worst": 18, "limit": 72 },
+    "comms": { "score": 60, "gateFailed": false, "worst": 2.4, "limit": 6 }
+  },
+  "weights": { "slope": 0.3, "roughness": 0.25, "power": 0.25, "comms": 0.2 },
+  "diskRadiusM": 100,
+  "placeholder": true,
+  "notes": "PLACEHOLDER measurements; replace with DEM disk stats + ephemeris gap series."
+}

@@ -30,6 +30,100 @@ export const Spacecraft = z.object({
   maxThrustN: z.number().positive().optional(),
   notes: z.string().optional(),
   verified: z.boolean(),
+  /** Hours the lander survives without sunlight (battery + margins). */
+  batteryAutonomyHours: z.number().positive().optional(),
+  /** Max continuous hours without Earth line-of-sight. Default mission rule: 6 h. */
+  maxCommsOutageHours: z.number().positive().optional(),
+  /** Steepest local slope the lander can touch down on (degrees). */
+  maxLandingSlopeDeg: z.number().positive().optional(),
+  /** Tallest surface hazard / roughness amplitude the landing gear tolerates (metres). */
+  maxRoughnessM: z.number().nonnegative().optional(),
+  /** Landing position 3σ-style accuracy radius (metres); slope/roughness checked in this disk. */
+  landingAccuracyM: z.number().positive().optional(),
+  /** UI default for how long the crew/asset stays on the surface after t0. */
+  defaultSurfaceStayHours: z.number().positive().optional(),
+});
+
+/* ---------- POST /risk : landing viability at a site / instant ---------- */
+export const RiskGateId = z.enum(["slope", "roughness", "power", "comms"]);
+export const RiskFactorResult = z.object({
+  score: z.number().min(0).max(100),
+  gateFailed: z.boolean(),
+  worst: z.number(),
+  limit: z.number(),
+});
+export const RiskOverrides = z
+  .object({
+    batteryAutonomyHours: z.number().positive().optional(),
+    maxCommsOutageHours: z.number().positive().optional(),
+    maxLandingSlopeDeg: z.number().positive().optional(),
+    maxRoughnessM: z.number().nonnegative().optional(),
+    landingAccuracyM: z.number().positive().optional(),
+  })
+  .optional();
+export const RiskEvaluateRequest = z.object({
+  site: LatLon,
+  /** Landing epoch t0 (UTC). Travel time from Earth is computed elsewhere. */
+  landingUtc: Utc,
+  surfaceStayHours: z.number().positive(),
+  spacecraftId: z.string(),
+  overrides: RiskOverrides,
+});
+export const RiskEvaluateResponse = z.object({
+  /** 0 = unsuitable (gate fail), 100 = best margins. */
+  viability: z.number().min(0).max(100),
+  /** 100 - viability (convenient for red=bad palettes). */
+  risk: z.number().min(0).max(100),
+  suitable: z.boolean(),
+  failedGates: z.array(RiskGateId),
+  factors: z.object({
+    slope: RiskFactorResult,
+    roughness: RiskFactorResult,
+    power: RiskFactorResult,
+    comms: RiskFactorResult,
+  }),
+  weights: z.object({
+    slope: z.number(),
+    roughness: z.number(),
+    power: z.number(),
+    comms: z.number(),
+  }),
+  diskRadiusM: z.number().nonnegative(),
+  /** true while DEM / illumination / Earth-vis series are still stubs. */
+  placeholder: z.boolean(),
+  notes: z.string().optional(),
+});
+
+/**
+ * POST /risk/map — full south-polar viability raster for the chosen craft + mission window.
+ * Real impl fills DEM/ephemeris; until then `placeholder: true` and synthetic fields.
+ * Provide at least one of: `url`, `pngBase64`, `values` (row-major, length width*height).
+ */
+export const RiskMapRequest = z.object({
+  landingUtc: Utc,
+  surfaceStayHours: z.number().positive(),
+  spacecraftId: z.string(),
+  overrides: RiskOverrides,
+  /** Optional coarser grid for previews (metres). Default ~ pipeline placeholder. */
+  resolutionM: z.number().positive().optional(),
+});
+export const RiskMapResponse = z.object({
+  projection: z.literal("SOUTH_POLAR_STEREO"),
+  extentM: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+  resolutionM: z.number().positive(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  valueMin: z.number(),
+  valueMax: z.number(),
+  units: z.string(),
+  /** Published static/object-store path relative to layers base, if any. */
+  url: z.string().optional(),
+  /** Inline PNG (no alpha); preferred for ephemeral parametric maps. */
+  pngBase64: z.string().optional(),
+  /** Row-major viability samples; use -1 for outside the polar disk / nodata. */
+  values: z.array(z.number()).optional(),
+  placeholder: z.boolean(),
+  notes: z.string().optional(),
 });
 
 /* ---------- POST /ephemeris : Sun and Earth as seen from a site ---------- */
@@ -135,7 +229,14 @@ export const LaunchWindowsResponse = z.object({
 });
 
 /* ---------- static map layers (written by pipeline/, read by the web app) ---------- */
-export const LayerId = z.enum(["risk", "illumination", "earth_visibility", "slope", "elevation"]);
+export const LayerId = z.enum([
+  "risk",
+  "illumination",
+  "earth_visibility",
+  "slope",
+  "roughness",
+  "elevation",
+]);
 export const Layer = z.object({
   id: LayerId,
   title: z.string(),
@@ -165,5 +266,9 @@ export type TrajectoryResponse = z.infer<typeof TrajectoryResponse>;
 export type LaunchWindowsRequest = z.infer<typeof LaunchWindowsRequest>;
 export type LaunchWindow = z.infer<typeof LaunchWindow>;
 export type LaunchWindowsResponse = z.infer<typeof LaunchWindowsResponse>;
+export type RiskEvaluateRequest = z.input<typeof RiskEvaluateRequest>;
+export type RiskEvaluateResponse = z.infer<typeof RiskEvaluateResponse>;
+export type RiskMapRequest = z.input<typeof RiskMapRequest>;
+export type RiskMapResponse = z.infer<typeof RiskMapResponse>;
 export type Layer = z.infer<typeof Layer>;
 export type LayerManifest = z.infer<typeof LayerManifest>;

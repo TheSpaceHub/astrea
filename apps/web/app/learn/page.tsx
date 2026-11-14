@@ -17,7 +17,11 @@ export default function LearnPage() {
         <li>Why the south pole is special: 1.5° axial tilt, grazing sunlight, libration</li>
         <li>Solar power versus Sun elevation</li>
         <li>Getting there: transfer orbits and the rocket equation</li>
-        <li>How the risk score is built</li>
+        <li>
+          Risk / viability: hard gates (slope &amp; roughness in the accuracy disk, dark gap vs
+          battery, Earth outage vs 6&nbsp;h) then weighted margins 30/25/25/20 — see{" "}
+          <code>packages/contracts/src/risk.ts</code> and <a href="/risk">/risk</a>
+        </li>
       </ol>
     </div>
   );

@@ -153,9 +153,86 @@ class LaunchWindowsResponse(Model):
     windows: list[LaunchWindow]
 
 
+# ---- /risk
+RiskGateId = Literal["slope", "roughness", "power", "comms"]
+
+
+class RiskOverrides(Model):
+    batteryAutonomyHours: Optional[float] = Field(default=None, gt=0)
+    maxCommsOutageHours: Optional[float] = Field(default=None, gt=0)
+    maxLandingSlopeDeg: Optional[float] = Field(default=None, gt=0)
+    maxRoughnessM: Optional[float] = Field(default=None, ge=0)
+    landingAccuracyM: Optional[float] = Field(default=None, gt=0)
+
+
+class RiskEvaluateRequest(Model):
+    site: LatLon
+    landingUtc: str
+    surfaceStayHours: float = Field(gt=0)
+    spacecraftId: str
+    overrides: Optional[RiskOverrides] = None
+
+
+class RiskMapRequest(Model):
+    landingUtc: str
+    surfaceStayHours: float = Field(gt=0)
+    spacecraftId: str
+    overrides: Optional[RiskOverrides] = None
+    resolutionM: Optional[float] = Field(default=None, gt=0)
+
+
+class RiskMapResponse(Model):
+    projection: Literal["SOUTH_POLAR_STEREO"] = "SOUTH_POLAR_STEREO"
+    extentM: tuple[float, float, float, float]
+    resolutionM: float = Field(gt=0)
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+    valueMin: float
+    valueMax: float
+    units: str
+    url: Optional[str] = None
+    pngBase64: Optional[str] = None
+    values: Optional[list[float]] = None
+    placeholder: bool
+    notes: Optional[str] = None
+
+
+class RiskFactorResult(Model):
+    score: float = Field(ge=0, le=100)
+    gateFailed: bool
+    worst: float
+    limit: float
+
+
+class RiskWeights(Model):
+    slope: float
+    roughness: float
+    power: float
+    comms: float
+
+
+class RiskFactors(Model):
+    slope: RiskFactorResult
+    roughness: RiskFactorResult
+    power: RiskFactorResult
+    comms: RiskFactorResult
+
+
+class RiskEvaluateResponse(Model):
+    viability: float = Field(ge=0, le=100)
+    risk: float = Field(ge=0, le=100)
+    suitable: bool
+    failedGates: list[RiskGateId]
+    factors: RiskFactors
+    weights: RiskWeights
+    diskRadiusM: float = Field(ge=0)
+    placeholder: bool
+    notes: Optional[str] = None
+
+
 # ---- static layer manifest (written by pipeline/)
 class Layer(Model):
-    id: Literal["risk", "illumination", "earth_visibility", "slope", "elevation"]
+    id: Literal["risk", "illumination", "earth_visibility", "slope", "roughness", "elevation"]
     title: str
     url: str
     format: Literal["png8", "png16"]

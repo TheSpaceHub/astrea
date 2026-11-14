@@ -6,3 +6,4 @@ export const SpaceScene = dynamic(() => import("@lunar/scene3d").then((m) => m.S
 export const SurfaceWorld = dynamic(() => import("@lunar/scene3d").then((m) => m.SurfaceWorld), { ssr: false });
 export const FirstPersonView = dynamic(() => import("@lunar/firstperson").then((m) => m.FirstPersonView), { ssr: false });
 export const MoonCentricScene = dynamic(() => import("@lunar/scene3d").then((m) => m.MoonCentricScene), { ssr: false });
+export const PolarRiskMap3D = dynamic(() => import("@lunar/scene3d").then((m) => m.PolarRiskMap3D), { ssr: false });
