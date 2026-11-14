@@ -9,7 +9,7 @@
  * Terrain = the repo's DEMs for the site (+ procedural micro-relief below their resolution);
  * Sun/Earth = ephemeris samples for the site. Arriving from Plan a launch plays the touchdown.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { sites, siteById } from "@lunar/catalog";
 import type { EphemerisResponse } from "@lunar/contracts";
@@ -27,8 +27,8 @@ import styles from "@/app/explore/explore.module.css";
 
 type Landing = "none" | "waiting" | "dust";
 const DUST_S = 3.2;
-/** Observer height: the top hatch of a lander, high enough to see into nearby craters. */
-export const SURFACE_EYE_HEIGHT_M = 20;
+/** Observer height: astronaut eye level standing on the lunar surface. */
+export const SURFACE_EYE_HEIGHT_M = 2.2;
 
 /** Mounted once in the root layout; shows the viewer whenever app state asks for it. */
 export function SurfaceViewerHost() {
@@ -53,7 +53,7 @@ function SurfaceViewer() {
   const [terrainError, setTerrainError] = useState<string | null>(null);
   const [source, setSource] = useState<PoseSource | null>(null);
   const [landing, setLanding] = useState<Landing>("none");
-  const [surveyMesh, setSurveyMesh] = useState(true);
+  const [surveyMesh, setSurveyMesh] = useState(false);
   const [skyGuides, setSkyGuides] = useState(true);
   const arrivalApplied = useRef(false);
   const step = clampStepMinutes(startUtc, endUtc, stepMinutes);
@@ -87,7 +87,7 @@ function SurfaceViewer() {
 
   // Drag-to-look is live in both the preview and full screen (360° yaw, ±86° pitch).
   useEffect(() => {
-    const s = createPointerSource(() => viewport.current, SURFACE_EYE_HEIGHT_M, 0, -8);
+    const s = createPointerSource(() => viewport.current, SURFACE_EYE_HEIGHT_M, 0, -3);
     let alive = true;
     s.start().then(() => { if (alive) setSource(s); });
     return () => { alive = false; s.stop(); };
@@ -98,18 +98,18 @@ function SurfaceViewer() {
   const i = n ? Math.min(timeIndex, n - 1) : 0;
   const sample = samples[i] ?? null;
 
-  // On opening: if it is night at the selected time, move to the nearest daylight sample with the
-  // Sun 1–35° up (long, readable shadows), then face the Sun.
+  // On opening: if the Sun is too low (< 8°), move to the nearest daylight sample with the
+  // Sun 8–35° up (clean, readable lunar shadows without grazing shadow-acne), then face the Sun.
   const aimed = useRef(false);
   useEffect(() => {
     if (aimed.current || !source || !sample || landing !== "none") return;
     aimed.current = true;
     let target = sample;
-    if (!sample.sun.visible || sample.sun.elDeg < 2) {
+    if (!sample.sun.visible || sample.sun.elDeg < 8) {
       let best = -1;
       for (let k = 0; k < samples.length; k += 1) {
         const el = samples[k].sun.elDeg;
-        if (el < 1 || el > 35) continue;
+        if (el < 8 || el > 35) continue;
         if (best < 0 || Math.abs(k - i) < Math.abs(best - i)) best = k;
       }
       if (best >= 0) { setTimeIndex(best); target = samples[best]; }
@@ -170,7 +170,9 @@ function SurfaceViewer() {
       <div ref={viewport} className={styles.viewport}>
         {source && (
           <FirstPersonView source={source}>
-            <Starfield />
+            <Suspense fallback={null}>
+              <Starfield daylight={Boolean(sample && sample.sun.elDeg > -0.27)} />
+            </Suspense>
             <SurfaceWorld
               sample={sample} samples={samples} siteId={site.id} siteLatDeg={site.latDeg} siteLonDeg={site.lonDeg}
               terrain={terrain} surveyMesh={surveyMesh} skyGuides={skyGuides}

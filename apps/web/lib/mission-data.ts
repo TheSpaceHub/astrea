@@ -4,7 +4,7 @@ import {
   daysSinceJ2000,
   localSky,
   type PhaseName,
-} from "@lunar/scene3d/src/moon-centric/model";
+} from "@lunar/scene3d";
 
 const PHASE_LABELS: Record<PhaseName, string> = {
   new: "New Moon",

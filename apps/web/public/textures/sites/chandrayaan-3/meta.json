@@ -1,0 +1,25 @@
+{
+  "siteId": "chandrayaan-3",
+  "latDeg": -69.373,
+  "lonDeg": 32.319,
+  "sourceDem": "LDEM_60S_60M.LBL",
+  "nativeResolutionM": 60,
+  "centerElevationM": 528.2311777407369,
+  "near": {
+    "width": 401,
+    "height": 401,
+    "extentM": 4000
+  },
+  "mid": {
+    "width": 401,
+    "height": 401,
+    "extentM": 40000
+  },
+  "horizon": {
+    "file": "horizon.bin",
+    "size": 128,
+    "extentM": 4000,
+    "sectors": 16
+  },
+  "wacColor": "wac-40km.jpg"
+}

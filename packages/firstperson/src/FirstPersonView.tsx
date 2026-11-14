@@ -20,7 +20,7 @@ function PoseCamera({ source }: { source: PoseSource }) {
 export function FirstPersonView({ source, children }: { source: PoseSource; children: ReactNode }) {
   return (
     <Canvas
-      camera={{ fov: 82, near: 0.05, far: 20000, position: [0, 1.7, 0] }}
+      camera={{ fov: 54, near: 0.15, far: 140000, position: [0, 2.2, 0] }}
       dpr={[1, 1.6]}
       shadows
       onCreated={({ gl }) => {

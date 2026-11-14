@@ -3,7 +3,7 @@
  * repo's own moon-centric model when the fixtures belong to a different site).
  */
 import type { EphemerisResponse, EphemerisSample, Site } from "@lunar/contracts";
-import { computeSystemState, daysSinceJ2000, localSky } from "@lunar/scene3d/src/moon-centric/model";
+import { computeSystemState, daysSinceJ2000, localSky } from "@lunar/scene3d";
 import { estimateSamples, parseUtcMs, toUtcIso } from "./time-range";
 
 type Body = "sun" | "earth";

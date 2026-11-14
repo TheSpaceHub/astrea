@@ -41,6 +41,20 @@ export function offsetLatLon(latDeg: number, lonDeg: number, east: number, north
 /** A band of rows of the global LOLA raster, lightly smoothed to soften its 128 m steps. */
 interface GlobalBand { row0: number; rows: number; data: Float32Array }
 
+let lolaBlobPromise: Promise<Blob> | null = null;
+function fetchLolaBlob(): Promise<Blob> {
+  if (!lolaBlobPromise) {
+    lolaBlobPromise = fetch(LOLA.url).then((res) => {
+      if (!res.ok) {
+        lolaBlobPromise = null;
+        throw new Error(`Global LOLA raster failed to load (${res.status})`);
+      }
+      return res.blob();
+    });
+  }
+  return lolaBlobPromise;
+}
+
 async function loadGlobalBand(latDeg: number, radiusM: number): Promise<GlobalBand> {
   const marginDeg = (radiusM * 1.5) / MOON_RADIUS_M / DEG + 0.5;
   const north = Math.min(90, latDeg + marginDeg);
@@ -49,9 +63,7 @@ async function loadGlobalBand(latDeg: number, radiusM: number): Promise<GlobalBa
   const row1 = Math.min(LOLA.height, Math.ceil((90 - south) * LOLA.pixelsPerDegree) + 2);
   const rows = row1 - row0;
 
-  const res = await fetch(LOLA.url);
-  if (!res.ok) throw new Error(`Global LOLA raster failed to load (${res.status})`);
-  const bitmap = await createImageBitmap(await res.blob(), 0, row0, LOLA.width, rows, {
+  const bitmap = await createImageBitmap(await fetchLolaBlob(), 0, row0, LOLA.width, rows, {
     colorSpaceConversion: "none",
     premultiplyAlpha: "none",
   });
@@ -66,25 +78,36 @@ async function loadGlobalBand(latDeg: number, radiusM: number): Promise<GlobalBa
 
   const raw = new Float32Array(LOLA.width * rows);
   for (let i = 0; i < raw.length; i += 1) raw[i] = rgba[i * 4] * LOLA.metresPerValue + LOLA.offsetM;
-  // [1 2 1] separable smoothing: removes the quantisation staircase, keeps the relief.
+  // 5-tap Gaussian [1 4 6 4 1]/16 separable smoothing: removes 128 m quantisation staircases cleanly.
   const tmp = new Float32Array(raw.length);
   const w = LOLA.width;
   for (let r = 0; r < rows; r += 1) {
     for (let c = 0; c < w; c += 1) {
-      const l = raw[r * w + ((c - 1 + w) % w)], m = raw[r * w + c], rr = raw[r * w + ((c + 1) % w)];
-      tmp[r * w + c] = (l + 2 * m + rr) / 4;
+      const l2 = raw[r * w + ((c - 2 + w) % w)], l1 = raw[r * w + ((c - 1 + w) % w)];
+      const m = raw[r * w + c];
+      const r1 = raw[r * w + ((c + 1) % w)], r2 = raw[r * w + ((c + 2) % w)];
+      tmp[r * w + c] = (l2 + 4 * l1 + 6 * m + 4 * r1 + r2) / 16;
     }
   }
   const data = new Float32Array(raw.length);
   for (let r = 0; r < rows; r += 1) {
-    const up = Math.max(0, r - 1), dn = Math.min(rows - 1, r + 1);
-    for (let c = 0; c < w; c += 1) data[r * w + c] = (tmp[up * w + c] + 2 * tmp[r * w + c] + tmp[dn * w + c]) / 4;
+    const u2 = Math.max(0, r - 2), u1 = Math.max(0, r - 1);
+    const d1 = Math.min(rows - 1, r + 1), d2 = Math.min(rows - 1, r + 2);
+    for (let c = 0; c < w; c += 1) {
+      data[r * w + c] = (tmp[u2 * w + c] + 4 * tmp[u1 * w + c] + 6 * tmp[r * w + c] + 4 * tmp[d1 * w + c] + tmp[d2 * w + c]) / 16;
+    }
   }
   return { row0, rows, data };
 }
 
-function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number) {
-  return p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+/** Non-overshooting cubic B-spline interpolation (eliminates ringing at steep 128 m LOLA steps). */
+function cubicBspline(p0: number, p1: number, p2: number, p3: number, t: number) {
+  const t2 = t * t, t3 = t2 * t, mt = 1 - t;
+  const w0 = (mt * mt * mt) / 6;
+  const w1 = (3 * t3 - 6 * t2 + 4) / 6;
+  const w2 = (-3 * t3 + 3 * t2 + 3 * t + 1) / 6;
+  const w3 = t3 / 6;
+  return w0 * p0 + w1 * p1 + w2 * p2 + w3 * p3;
 }
 
 function heightAt(band: GlobalBand, latDeg: number, lonDeg: number): number {
@@ -94,13 +117,16 @@ function heightAt(band: GlobalBand, latDeg: number, lonDeg: number): number {
   const fx = x - x0, fy = y - y0;
   const w = LOLA.width;
   const at = (r: number, c: number) => band.data[Math.max(0, Math.min(band.rows - 1, r)) * w + (((c % w) + w) % w)];
-  const row = (r: number) => catmullRom(at(r, x0 - 1), at(r, x0), at(r, x0 + 1), at(r, x0 + 2), fx);
-  return catmullRom(row(y0 - 1), row(y0), row(y0 + 1), row(y0 + 2), fy);
+  const row = (r: number) => cubicBspline(at(r, x0 - 1), at(r, x0), at(r, x0 + 1), at(r, x0 + 2), fx);
+  return cubicBspline(row(y0 - 1), row(y0), row(y0 + 1), row(y0 + 2), fy);
 }
 
-/* ---------- procedural crater field (visual detail below the DEM's resolution) ---------- */
+/* ---------- data-constrained procedural relief (below the DEM's resolution) ---------- */
 
-interface Crater { east: number; north: number; r: number; depth: number; rim: number }
+interface Crater {
+  east: number; north: number; r: number; depth: number; rim: number;
+  flatness: number; p1: number; p2: number; a1: number; a2: number;
+}
 
 function hashSeed(text: string): number {
   let h = 2166136261;
@@ -108,13 +134,92 @@ function hashSeed(text: string): number {
   return h >>> 0;
 }
 
+function hash2(ix: number, iy: number, seed: number): number {
+  let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function valueNoise2D(x: number, y: number, seed: number): number {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const a = hash2(ix, iy, seed), b = hash2(ix + 1, iy, seed);
+  const c = hash2(ix, iy + 1, seed), d = hash2(ix + 1, iy + 1, seed);
+  return ((a * (1 - ux) + b * ux) * (1 - uy) + (c * (1 - ux) + d * ux) * uy) * 2 - 1;
+}
+
+/**
+ * Zero-mean band-limited fBm + ridged multifractal, modulated by the real local LOLA slope so
+ * flat maria stay gently undulating while crater walls and polar ridges gain crisp craggy detail.
+ */
+function addSlopeConstrainedDetail(
+  tile: TerrainTile,
+  siteId: string,
+  minLambdaM: number,
+  maxLambdaM: number,
+  baseAmpM: number,
+  slopeGain: number,
+  featherEdge: boolean,
+): TerrainTile {
+  const { width: w, height: hgt, extentM, heights } = tile;
+  const step = extentM / (w - 1);
+  const half = extentM / 2;
+  const seed = hashSeed(`${siteId}:fbm`) || 7;
+
+  // Estimate local real slope magnitude from the base DEM before adding sub-pixel detail.
+  const slopes = new Float32Array(w * hgt);
+  for (let row = 0; row < hgt; row += 1) {
+    const r0 = Math.max(0, row - 1), r1 = Math.min(hgt - 1, row + 1);
+    const dy = (r1 - r0) * step || step;
+    for (let col = 0; col < w; col += 1) {
+      const c0 = Math.max(0, col - 1), c1 = Math.min(w - 1, col + 1);
+      const dx = (c1 - c0) * step || step;
+      const gx = (heights[row * w + c1] - heights[row * w + c0]) / dx;
+      const gy = (heights[r1 * w + col] - heights[r0 * w + col]) / dy;
+      slopes[row * w + col] = Math.hypot(gx, gy);
+    }
+  }
+
+  for (let row = 0; row < hgt; row += 1) {
+    const north = half - row * step;
+    for (let col = 0; col < w; col += 1) {
+      const east = -half + col * step;
+      let edgeTaper = 1;
+      if (featherEdge) {
+        const edgeFrac = Math.max(Math.abs(east), Math.abs(north)) / half;
+        if (edgeFrac > 0.85) {
+          const t = Math.min(1, (edgeFrac - 0.85) / 0.15);
+          edgeTaper = 1 - t * t * (3 - 2 * t);
+        }
+      }
+      if (edgeTaper <= 0) continue;
+
+      const slope = Math.min(0.35, slopes[row * w + col]);
+      const amp = baseAmpM + slope * slopeGain;
+      let sum = 0, norm = 0, wOct = 1, lam = maxLambdaM;
+      for (let oct = 0; oct < 4 && lam >= minLambdaM; oct += 1) {
+        const n = valueNoise2D(east / lam + oct * 31.7, north / lam - oct * 19.3, seed + oct * 131);
+        sum += wOct * n;
+        norm += wOct;
+        wOct *= 0.48;
+        lam *= 0.5;
+      }
+      // Keep the immediate touchdown pad (within 12 m) at exact 0 m, ramping smoothly to 38 m.
+      const dist = Math.hypot(east, north);
+      const padFade = dist < 12 ? 0 : dist < 38 ? (dist - 12) / 26 : 1;
+      heights[row * w + col] += (sum / (norm || 1)) * amp * edgeTaper * padFade;
+    }
+  }
+  return tile;
+}
+
 /**
  * Deterministic per site (seeded by its id), so every site gets its own field. Sizes follow the
- * lunar production function, N(>D) ~ D^-2; fresh bowls are ~0.2 D deep with a raised rim. The
- * lander pad (60 m around the centre) is kept clear. Only used where the DEM is coarser than the
- * craters it adds (the LOLA sites), never on the 5 m DTMs.
+ * lunar production function, N(>D) ~ D^-2; fresh bowls have raised rims + ejecta skirts and
+ * subtle rim asymmetry so they read as natural impact craters rather than geometric circles.
  */
-function craterField(siteId: string, extentM: number, count: number, rMin: number, rMax: number, keepClearM = 60): Crater[] {
+function craterField(siteId: string, extentM: number, count: number, rMin: number, rMax: number, keepClearM = 45): Crater[] {
   let seed = hashSeed(siteId) || 1;
   const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const out: Crater[] = [];
@@ -123,31 +228,58 @@ function craterField(siteId: string, extentM: number, count: number, rMin: numbe
     const r = rMin / Math.sqrt(1 - u * (1 - (rMin / rMax) ** 2));
     const east = (random() - 0.5) * extentM;
     const north = (random() - 0.5) * extentM;
-    if (Math.hypot(east, north) < keepClearM + r * 2.4) continue;
+    if (Math.hypot(east, north) < keepClearM + r * 2.5) continue;
     const fresh = random();
-    out.push({ east, north, r, depth: r * (0.12 + 0.28 * fresh), rim: r * (0.02 + 0.06 * fresh) });
+    out.push({
+      east,
+      north,
+      r,
+      depth: r * (0.08 + 0.14 * fresh),
+      rim: r * (0.015 + 0.035 * fresh),
+      flatness: r > 55 ? 0.12 + 0.25 * (1 - fresh) : 0,
+      p1: random() * Math.PI * 2,
+      p2: random() * Math.PI * 2,
+      a1: 0.02 + random() * 0.04,
+      a2: 0.015 + random() * 0.025,
+    });
   }
   return out;
 }
 
-function addCraters(tile: TerrainTile, craters: Crater[]): TerrainTile {
+function addCraters(tile: TerrainTile, craters: Crater[], featherEdge = false): TerrainTile {
   const { width: w, height: hgt, extentM, heights } = tile;
   const step = extentM / (w - 1);
+  const half = extentM / 2;
   for (const c of craters) {
-    const reach = c.r * 2.4;
-    const c0 = Math.max(0, Math.floor((c.east - reach + extentM / 2) / step));
-    const c1 = Math.min(w - 1, Math.ceil((c.east + reach + extentM / 2) / step));
-    const r0 = Math.max(0, Math.floor((extentM / 2 - (c.north + reach)) / step));
-    const r1 = Math.min(hgt - 1, Math.ceil((extentM / 2 - (c.north - reach)) / step));
+    const reach = c.r * 2.6;
+    const c0 = Math.max(0, Math.floor((c.east - reach + half) / step));
+    const c1 = Math.min(w - 1, Math.ceil((c.east + reach + half) / step));
+    const r0 = Math.max(0, Math.floor((half - (c.north + reach)) / step));
+    const r1 = Math.min(hgt - 1, Math.ceil((half - (c.north - reach)) / step));
     for (let row = r0; row <= r1; row += 1) {
-      const dy = extentM / 2 - row * step - c.north;
+      const north = half - row * step;
+      const dy = north - c.north;
       for (let col = c0; col <= c1; col += 1) {
-        const dx = -extentM / 2 + col * step - c.east;
-        const x = Math.sqrt(dx * dx + dy * dy) / c.r;
-        if (x > 2.4) continue;
-        heights[row * w + col] += x < 1
-          ? -c.depth * (1 - x * x) + c.rim * x ** 6
-          : c.rim * Math.exp(-(((x - 1) / 0.35) ** 2)) * (1 - (x - 1) / 1.4);
+        const east = -half + col * step;
+        const dx = east - c.east;
+        const dist = Math.hypot(dx, dy);
+        const theta = Math.atan2(dy, dx);
+        const rEff = c.r * (1 + c.a1 * Math.cos(3 * theta + c.p1) + c.a2 * Math.sin(5 * theta + c.p2));
+        const x = dist / rEff;
+        if (x > 2.6) continue;
+        let edgeTaper = 1;
+        if (featherEdge) {
+          const edgeFrac = Math.max(Math.abs(east), Math.abs(north)) / half;
+          if (edgeFrac > 0.85) {
+            const t = Math.min(1, (edgeFrac - 0.85) / 0.15);
+            edgeTaper = 1 - t * t * (3 - 2 * t);
+          }
+        }
+        if (edgeTaper <= 0) continue;
+        const delta = x < 1
+          ? -c.depth * Math.min(1 - c.flatness, 1 - x * x) + c.rim * x ** 6
+          : c.rim * Math.exp(-(((x - 1) / 0.38) ** 2)) * (1 - (x - 1) / 1.6);
+        heights[row * w + col] += delta * edgeTaper;
       }
     }
   }
@@ -224,6 +356,56 @@ function localTile(height: (east: number, north: number) => number, extentM: num
 /** Visible terrain reaches the camera's far plane (20 km), so the outermost ring spans 40 km. */
 const FAR_EXTENT_M = 40000;
 
+interface SiteDemMeta {
+  sourceDem: string;
+  nativeResolutionM: number;
+  near: { width: number; height: number; extentM: number };
+  mid: { width: number; height: number; extentM: number };
+  horizon?: { file: string; size: number; extentM: number; sectors: number };
+  wacColor: string;
+}
+
+async function u8(url: string): Promise<Uint8Array | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    return new Uint8Array(await res.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+async function tryLoadPreparedSite(site: Site): Promise<SiteTerrain | null> {
+  const base = `/textures/sites/${site.id}`;
+  const metaRes = await fetch(`${base}/meta.json`);
+  if (!metaRes.ok) return null;
+  const meta = (await metaRes.json()) as SiteDemMeta;
+  const [nearHeights, midHeights, horizonData] = await Promise.all([
+    f32(`${base}/near.f32`, meta.near.width * meta.near.height),
+    f32(`${base}/mid.f32`, meta.mid.width * meta.mid.height),
+    meta.horizon ? u8(`${base}/${meta.horizon.file}`) : Promise.resolve(null),
+  ]);
+  const near: TerrainTile = { heights: nearHeights, ...meta.near };
+  const mid: TerrainTile = { heights: midHeights, ...meta.mid };
+  // Pure real data for 5 m/px LOLA polar sites; only sub-pixel micro-craters (< native res) for 20–60 m/px sites.
+  if (meta.nativeResolutionM > 5) {
+    addSlopeConstrainedDetail(near, site.id, 22, 140, 0.18, 1.4, true);
+    addCraters(near, craterField(site.id, 3500, 420, 16, Math.max(36, meta.nativeResolutionM * 0.9), 42), true);
+  }
+  const demTag = meta.sourceDem.replace(/_FLOAT\.LBL$|\.LBL$/i, "");
+  const horizonMap = meta.horizon && horizonData && horizonData.length === meta.horizon.size * meta.horizon.size * meta.horizon.sectors
+    ? { data: horizonData, size: meta.horizon.size, extentM: meta.horizon.extentM, sectors: meta.horizon.sectors }
+    : null;
+  return {
+    near,
+    mid,
+    midColorUrl: `${base}/${meta.wacColor}`,
+    rocks: true,
+    horizonMap,
+    label: `${demTag} (${meta.nativeResolutionM} m/px) · WAC 100 m`,
+  };
+}
+
 export async function loadSiteTerrain(site: Site): Promise<SiteTerrain> {
   if (site.id === "apollo-17") {
     const [near, outer] = await Promise.all([
@@ -241,6 +423,11 @@ export async function loadSiteTerrain(site: Site): Promise<SiteTerrain> {
     };
   }
 
+  if (site.id !== "esqueleton-point") {
+    const prepared = await tryLoadPreparedSite(site);
+    if (prepared) return prepared;
+  }
+
   const band = await loadGlobalBand(site.latDeg, FAR_EXTENT_M);
 
   if (site.id === "esqueleton-point") {
@@ -253,14 +440,25 @@ export async function loadSiteTerrain(site: Site): Promise<SiteTerrain> {
       near: localTile(height, 4000, 801),
       mid: localTile(height, 12000, 241),
       far: globalTile(band, site, FAR_EXTENT_M, 201),
+      rocks: true,
       label: "Site 04 DTM 5 m · 50 m ring to 12 km · LOLA beyond",
     };
   }
 
+  const near = addCraters(
+    addSlopeConstrainedDetail(globalTile(band, site, 4000, 513), site.id, 32, 480, 0.28, 3.5, true),
+    craterField(site.id, 3500, 420, 18, 220, 42),
+    true,
+  );
+  const mid = addCraters(
+    addSlopeConstrainedDetail(globalTile(band, site, FAR_EXTENT_M, 281), `${site.id}:mid`, 260, 1600, 1.1, 6, false),
+    craterField(`${site.id}:mid`, FAR_EXTENT_M, 180, 340, 2400, 2700),
+    false,
+  );
   return {
-    // 10 m vertices; relief from LOLA, craters below its 1.9 km pixel added procedurally.
-    near: addCraters(globalTile(band, site, 4000, 401), craterField(site.id, 4000, 700, 14, 260)),
-    mid: addCraters(globalTile(band, site, FAR_EXTENT_M, 241), craterField(`${site.id}:mid`, FAR_EXTENT_M, 220, 380, 2600, 2900)),
-    label: "LOLA global DEM 16 px/deg (~1.9 km/px) · procedural craters < 2 km",
+    near,
+    mid,
+    rocks: true,
+    label: "LOLA global DEM (~1.9 km/px) · slope-guided micro-relief",
   };
 }

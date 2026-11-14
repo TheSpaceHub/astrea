@@ -20,7 +20,8 @@ import {
 } from "three";
 import catalog from "./data/gaia-visible-v1.json";
 
-const SKY_RADIUS = 15000;
+const SKY_RADIUS = 75000;
+const GALAXY_SCALE = SKY_RADIUS / 15000;
 /**
  * Milky Way panorama: equirectangular, J2000 equatorial (RA 0→360° left to right, Dec +90°
  * at the top), with the galactic plane at its real position, so it lines up with the Gaia
@@ -161,7 +162,7 @@ function makeGlowTexture() {
 }
 
 /** Gaia DR3 stars plotted by their equatorial direction, apparent magnitude, and source color. */
-export function Starfield() {
+export function Starfield({ daylight = false }: { daylight?: boolean }) {
   const sky = useRef<Group>(null);
   const [geometry, setGeometry] = useState(() => makeStarGeometry());
   const glow = useMemo(makeGlowTexture, []);
@@ -172,7 +173,10 @@ export function Starfield() {
   milkyWay.anisotropy = 8;
   const celestialSphere = useMemo(() => makeCelestialSphere(SKY_RADIUS * 0.985), []);
   useEffect(() => () => celestialSphere.dispose(), [celestialSphere]);
-  const exposure = useMemo(() => new Color(MILKY_WAY_EXPOSURE, MILKY_WAY_EXPOSURE, MILKY_WAY_EXPOSURE), []);
+  const exposure = useMemo(() => {
+    const k = daylight ? 0.14 : MILKY_WAY_EXPOSURE;
+    return new Color(k, k, k);
+  }, [daylight]);
   useEffect(() => {
     let cancelled = false;
     fetch("/gaia/gaia-dr3-best-v1.bin")
@@ -201,13 +205,13 @@ export function Starfield() {
         map: glow ?? undefined,
         vertexColors: true,
         transparent: true,
-        opacity: 0.94,
+        opacity: daylight ? 0.28 : 0.94,
         depthWrite: false,
         sizeAttenuation: false,
         blending: AdditiveBlending,
         toneMapped: false,
       }),
-    [glow],
+    [glow, daylight],
   );
 
   return (
@@ -233,7 +237,7 @@ export function Starfield() {
             quaternion={facing}
             renderOrder={-1}
           >
-            <planeGeometry args={[galaxy.size[0], galaxy.size[1]]} />
+            <planeGeometry args={[galaxy.size[0] * GALAXY_SCALE, galaxy.size[1] * GALAXY_SCALE]} />
             <meshBasicMaterial
               map={galaxyTextures[galaxy.texture]}
               color={galaxy.color}

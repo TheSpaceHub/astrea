@@ -1,0 +1,25 @@
+{
+  "siteId": "apollo-16",
+  "latDeg": -8.973,
+  "lonDeg": 15.5,
+  "sourceDem": "NAC_DTM_APOLLO16.TIF",
+  "nativeResolutionM": 2,
+  "centerElevationM": 9.856188665033294,
+  "near": {
+    "width": 801,
+    "height": 801,
+    "extentM": 4000
+  },
+  "mid": {
+    "width": 401,
+    "height": 401,
+    "extentM": 40000
+  },
+  "horizon": {
+    "file": "horizon.bin",
+    "size": 128,
+    "extentM": 4000,
+    "sectors": 16
+  },
+  "wacColor": "wac-40km.jpg"
+}

@@ -6,13 +6,14 @@
  * own DEMs: the LROC NAC DTM at Apollo 17, the Site 04 DTM at Esqueleton Point, and the
  * global LOLA raster everywhere else. Sun and Earth sit where the ephemeris samples say.
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html, Line, useTexture } from "@react-three/drei";
 import {
-  AdditiveBlending, BackSide, BufferGeometry, Color, Float32BufferAttribute, Group, IcosahedronGeometry,
-  InstancedMesh, MeshStandardMaterial, NormalBlending, Object3D, PlaneGeometry, RepeatWrapping, SRGBColorSpace,
-  ShaderMaterial, type Texture,
+  AdditiveBlending, BackSide, BufferGeometry, ClampToEdgeWrapping, Color, DataTexture, Float32BufferAttribute, Group,
+  InstancedMesh, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, MeshStandardMaterial,
+  NoColorSpace, NormalBlending, Object3D, PlaneGeometry, RGBAFormat, RepeatWrapping, SRGBColorSpace,
+  ShaderMaterial, SphereGeometry, UnsignedByteType, Vector2, type Texture,
 } from "three";
 import { azElToEnu, enuToScene, type EphemerisSample, type Vec3 } from "@lunar/contracts";
 
@@ -30,10 +31,14 @@ export interface SiteTerrain {
   /** Optional rings around it (a hole is cut where the inner tile already covers the ground). */
   mid?: TerrainTile | null;
   far?: TerrainTile | null;
-  /** Orthophoto covering exactly the near tile, north up. Otherwise the global LROC map is used. */
+  /** Orthophoto covering exactly the near tile, north up. Otherwise midColorUrl / global LROC map is used. */
   nearColorUrl?: string | null;
+  /** Orthophoto covering the mid tile (north up). Used for both near (central crop) and mid when set. */
+  midColorUrl?: string | null;
   /** Instanced boulders on the near tile (only used where the source package had them). */
   rocks?: boolean;
+  /** Precomputed horizon elevation map (16 azimuth sectors, quantized [-5..+45 deg] to uint8). */
+  horizonMap?: { data: Uint8Array; size: number; extentM: number; sectors: number } | null;
   /** Human-readable source, shown in the UI. */
   label?: string;
 }
@@ -56,11 +61,11 @@ export interface SurfaceWorldProps {
   terrainUrl?: string | null;
 }
 
-/** Sky bodies sit just inside the Starfield sphere (15 km) and outside most visible terrain. */
-const SKY_M = 14000;
+/** Sky bodies sit inside the Starfield sphere (75 km) and outside all visible terrain (40–50 km). */
+const SKY_M = 65000;
 const GUIDE_M = SKY_M * 0.97;
 const MOON_RADIUS_M = 1_737_400;
-const GLOBAL_COLOR = "/textures/apollo17/lroc-color-global-4k.jpg";
+const GLOBAL_COLOR = "/moon/moon_color_8k.jpg";
 const DEG = Math.PI / 180;
 
 function skyPoint(azDeg: number, elDeg: number, radius = SKY_M): Vec3 {
@@ -83,11 +88,12 @@ function offsetLatLon(latDeg: number, lonDeg: number, east: number, north: numbe
 }
 
 /** One height tile -> curved mesh in the XY plane (rotated onto the ground by the caller). */
-function tileGeometry(tile: TerrainTile, latDeg: number, lonDeg: number, holeM: number, localUv: boolean) {
+function tileGeometry(tile: TerrainTile, latDeg: number, lonDeg: number, holeM: number, localUv: boolean, uvExtentM?: number) {
   const { width: w, height: h, extentM, heights } = tile;
   const geometry = new PlaneGeometry(extentM, extentM, w - 1, h - 1);
   const positions = geometry.attributes.position;
   const uv = new Float32Array(positions.count * 2);
+  const span = uvExtentM ?? extentM;
   for (let i = 0; i < positions.count; i += 1) {
     const row = Math.floor(i / w);
     const column = i % w;
@@ -96,8 +102,8 @@ function tileGeometry(tile: TerrainTile, latDeg: number, lonDeg: number, holeM: 
     const drop = (east * east + north * north) / (2 * MOON_RADIUS_M);
     positions.setZ(i, (heights[row * w + column] ?? 0) - drop);
     if (localUv) {
-      uv[i * 2] = column / (w - 1);
-      uv[i * 2 + 1] = 1 - row / (h - 1);
+      uv[i * 2] = 0.5 + east / span;
+      uv[i * 2 + 1] = 0.5 + north / span;
     } else {
       // Equirectangular LROC map: 180 W at u = 0, 90 N at v = 1. Longitude stays continuous
       // around the site (RepeatWrapping), so polar tiles do not tear at the antimeridian.
@@ -107,8 +113,9 @@ function tileGeometry(tile: TerrainTile, latDeg: number, lonDeg: number, holeM: 
     }
   }
   if (holeM > 0) {
-    const half = holeM / 2;
     const step = extentM / (w - 1);
+    // Leave a 1-cell overlap with the inner tile so LOD boundaries never tear or show gaps.
+    const half = Math.max(0, holeM / 2 - step * 1.25);
     const indices: number[] = [];
     for (let row = 0; row < h - 1; row += 1) {
       const top = extentM / 2 - row * step;
@@ -151,103 +158,299 @@ float surveyLines(vec2 p, float cell) {
 }
 `;
 
-/* ---------- regolith: granular albedo + procedural micro-relief (bump only, below DEM resolution) ---------- */
+/* ---------- PBR lunar regolith textures (512x512 tileable albedo, normal, roughness) ---------- */
 
-const REGOLITH_GLSL = /* glsl */ `
-uniform float uSeed;
-float rgHash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-vec2 rgHash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
-float rgNoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = rgHash12(i), b = rgHash12(i + vec2(1.0, 0.0)), c = rgHash12(i + vec2(0.0, 1.0)), d = rgHash12(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y) * 2.0 - 1.0;
+interface RegolithPbr {
+  detailAlbedo: DataTexture;
+  normalMap: DataTexture;
+  roughnessMap: DataTexture;
 }
-// Simple bowl craters on a jittered grid: ~0.2 D deep with a raised rim.
-float rgCraters(vec2 p, float cell, float fp) {
-  float fade = 1.0 - smoothstep(cell * 0.06, cell * 0.22, fp);
-  if (fade <= 0.0) return 0.0;
-  vec2 g = floor(p / cell);
-  float h = 0.0;
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      vec2 c = g + vec2(float(i), float(j));
-      if (rgHash12(c * 1.7 + uSeed) < 0.4) continue;
-      vec2 centre = (c + 0.2 + 0.6 * rgHash22(c + uSeed)) * cell;
-      float r = cell * (0.1 + 0.3 * rgHash12(c * 3.1 + uSeed));
-      float x = length(p - centre) / r;
-      h += x < 1.0 ? (-(1.0 - x * x) * 0.2 + 0.04 * pow(x, 6.0)) * r : 0.04 * r * exp(-pow((x - 1.0) / 0.35, 2.0));
+
+let cachedPbr: RegolithPbr | null = null;
+
+function tileHash(ix: number, iy: number, period: number, seed: number): number {
+  const wx = ((ix % period) + period) % period;
+  const wy = ((iy % period) + period) % period;
+  let h = (Math.imul(wx, 374761393) + Math.imul(wy, 668265263) + Math.imul(seed, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function tileNoise(u: number, v: number, period: number, seed: number): number {
+  const x = u * period;
+  const y = v * period;
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = tileHash(ix, iy, period, seed);
+  const b = tileHash(ix + 1, iy, period, seed);
+  const c = tileHash(ix, iy + 1, period, seed);
+  const d = tileHash(ix + 1, iy + 1, period, seed);
+  return (a * (1 - ux) + b * ux) * (1 - uy) + (c * (1 - ux) + d * ux) * uy;
+}
+
+function getRegolithPbr(): RegolithPbr {
+  if (cachedPbr) return cachedPbr;
+  const N = 512;
+  const height = new Float32Array(N * N);
+
+  // 6-octave periodic fBm + fine mineral grit
+  for (let y = 0; y < N; y += 1) {
+    const v = y / N;
+    for (let x = 0; x < N; x += 1) {
+      const u = x / N;
+      let sum = 0;
+      let amp = 0.5;
+      let period = 8;
+      for (let oct = 0; oct < 6; oct += 1) {
+        sum += amp * tileNoise(u, v, period, 101 + oct * 37);
+        period *= 2;
+        amp *= 0.52;
+      }
+      // Subtle fine dust & pebble grain (low amplitude so normals don't spike at grazing Sun)
+      const grit = tileHash(x, y, N, 991) * 0.035;
+      height[y * N + x] = sum + grit;
     }
   }
-  return h * fade;
-}
-// Band-limited fBm: each octave fades out once a pixel covers it, so distant ground does not shimmer.
-float rgHeight(vec2 p, float fp) {
-  float h = 0.0, amp = 0.14, lambda = 6.0;
-  for (int o = 0; o < 6; o++) {
-    float w = 1.0 - smoothstep(lambda * 0.12, lambda * 0.35, fp);
-    h += amp * w * rgNoise(p / lambda + float(o) * 17.31 + uSeed);
-    amp *= 0.5;
-    lambda *= 0.5;
+
+  // Stamp 200 tileable micro-impact pits (2..32 px) into the heightmap (replaces expensive shader loops)
+  let seed = 424242;
+  const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  for (let c = 0; c < 200; c += 1) {
+    const cx = rand() * N;
+    const cy = rand() * N;
+    const r = 2.0 + rand() ** 2.4 * 28;
+    const depth = 0.04 + rand() * 0.1;
+    const reach = Math.ceil(r * 1.7);
+    for (let dy = -reach; dy <= reach; dy += 1) {
+      const py = ((Math.floor(cy) + dy) % N + N) % N;
+      for (let dx = -reach; dx <= reach; dx += 1) {
+        const px = ((Math.floor(cx) + dx) % N + N) % N;
+        const dist = Math.hypot(dx, dy) / r;
+        if (dist > 1.7) continue;
+        const delta = dist < 1
+          ? -depth * (1 - dist * dist) + depth * 0.18 * dist ** 6
+          : depth * 0.18 * Math.exp(-(((dist - 1) / 0.35) ** 2));
+        height[py * N + px] += delta;
+      }
+    }
   }
-  return h + rgCraters(p, 9.0, fp) + rgCraters(p + 31.7, 36.0, fp);
+
+  const albedoData = new Uint8Array(N * N * 4);
+  const normalData = new Uint8Array(N * N * 4);
+  const roughData = new Uint8Array(N * N * 4);
+  const strength = 3.8;
+
+  for (let y = 0; y < N; y += 1) {
+    const ym = (y - 1 + N) % N;
+    const yp = (y + 1) % N;
+    for (let x = 0; x < N; x += 1) {
+      const xm = (x - 1 + N) % N;
+      const xp = (x + 1) % N;
+      const h = height[y * N + x];
+      const hx = height[y * N + xp] - height[y * N + xm];
+      const hy = height[yp * N + x] - height[ym * N + x];
+
+      // Tangent-space normal
+      let nx = -hx * strength;
+      let ny = -hy * strength;
+      let nz = 1.0;
+      const invLen = 1 / Math.hypot(nx, ny, nz);
+      nx *= invLen; ny *= invLen; nz *= invLen;
+
+      const idx = (y * N + x) * 4;
+      normalData[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      normalData[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      normalData[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      normalData[idx + 3] = 255;
+
+      // Subtle mineral albedo variation around neutral ash-grey
+      const aVal = Math.max(135, Math.min(250, Math.round(188 + (h - 0.55) * 95)));
+      albedoData[idx] = aVal;
+      albedoData[idx + 1] = aVal;
+      albedoData[idx + 2] = Math.min(255, aVal + 2);
+      albedoData[idx + 3] = 255;
+
+      // Roughness 0.85..0.98
+      const rVal = Math.max(216, Math.min(252, Math.round(238 - (h - 0.55) * 35)));
+      roughData[idx] = rVal;
+      roughData[idx + 1] = rVal;
+      roughData[idx + 2] = rVal;
+      roughData[idx + 3] = 255;
+    }
+  }
+
+  const makeTex = (data: Uint8Array, srgb: boolean) => {
+    const tex = new DataTexture(data, N, N, RGBAFormat, UnsignedByteType);
+    tex.wrapS = RepeatWrapping;
+    tex.wrapT = RepeatWrapping;
+    tex.minFilter = LinearMipmapLinearFilter;
+    tex.magFilter = LinearFilter;
+    tex.generateMipmaps = true;
+    tex.anisotropy = 8;
+    tex.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  cachedPbr = {
+    detailAlbedo: makeTex(albedoData, true),
+    normalMap: makeTex(normalData, false),
+    roughnessMap: makeTex(roughData, false),
+  };
+  return cachedPbr;
+}
+
+interface HorizonShaderState {
+  tex: DataTexture | null;
+  sunAz: { value: number };
+  sunEl: { value: number };
+  extentM: number;
+}
+
+let dummyHorizonTex: DataTexture | null = null;
+function getDummyHorizonTex(): DataTexture {
+  if (dummyHorizonTex) return dummyHorizonTex;
+  const tex = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, RGBAFormat, UnsignedByteType);
+  tex.needsUpdate = true;
+  dummyHorizonTex = tex;
+  return tex;
+}
+
+function createHorizonTexture(horizonMap: NonNullable<SiteTerrain["horizonMap"]>): DataTexture {
+  const { data, size, sectors } = horizonMap;
+  const slices = 4;
+  const rgba = new Uint8Array(size * size * slices * 4);
+  for (let s = 0; s < slices; s += 1) {
+    const sliceOffset = s * size * size * 4;
+    for (let i = 0; i < size * size; i += 1) {
+      const srcBase = i * sectors + s * 4;
+      const dstBase = sliceOffset + i * 4;
+      rgba[dstBase] = data[srcBase];
+      rgba[dstBase + 1] = data[srcBase + 1];
+      rgba[dstBase + 2] = data[srcBase + 2];
+      rgba[dstBase + 3] = data[srcBase + 3];
+    }
+  }
+  const tex = new DataTexture(rgba, size, size * slices, RGBAFormat, UnsignedByteType);
+  tex.flipY = false;
+  tex.wrapS = ClampToEdgeWrapping;
+  tex.wrapT = ClampToEdgeWrapping;
+  tex.minFilter = LinearFilter;
+  tex.magFilter = LinearFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const HORIZON_GLSL = /* glsl */ `
+uniform sampler2D uHorizonTex;
+uniform float uHasHorizon;
+uniform float uHorizonExtentM;
+uniform float uSunAzDeg;
+uniform float uSunElDeg;
+
+float sampleHorizonSector(vec2 uv, float idx) {
+  float slice = floor(idx / 4.0);
+  float chan = idx - slice * 4.0;
+  float v = (slice + clamp(uv.y, 0.5 / 128.0, 127.5 / 128.0)) * 0.25;
+  vec4 c = texture2D(uHorizonTex, vec2(clamp(uv.x, 0.5 / 128.0, 127.5 / 128.0), v));
+  float val = chan < 0.5 ? c.r : (chan < 1.5 ? c.g : (chan < 2.5 ? c.b : c.a));
+  return -5.0 + val * 50.0;
 }
 `;
 
-function regolithMaterial(map: Texture, survey: { value: number }, seed: { value: number }) {
-  const material = new MeshStandardMaterial({ map, roughness: 0.92, metalness: 0, color: new Color(1, 1, 1) });
+function regolithMaterial(map: Texture | null, survey: { value: number }, horizon: HorizonShaderState) {
+  const pbr = getRegolithPbr();
+  const material = new MeshStandardMaterial({
+    map: map ?? pbr.detailAlbedo,
+    roughness: 0.96,
+    metalness: 0,
+    color: map ? new Color(0.95, 0.95, 0.96) : new Color(0.55, 0.55, 0.56),
+  });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSurveyOpacity = survey;
-    shader.uniforms.uSeed = seed;
+    shader.uniforms.uDetailAlbedo = { value: pbr.detailAlbedo };
+    shader.uniforms.uDetailNormal = { value: pbr.normalMap };
+    shader.uniforms.uHorizonTex = { value: horizon.tex ?? getDummyHorizonTex() };
+    shader.uniforms.uHasHorizon = { value: horizon.tex ? 1 : 0 };
+    shader.uniforms.uHorizonExtentM = { value: horizon.extentM };
+    shader.uniforms.uSunAzDeg = horizon.sunAz;
+    shader.uniforms.uSunElDeg = horizon.sunEl;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vSurveyWorld;")
-      .replace("#include <project_vertex>", "#include <project_vertex>\nvSurveyWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      .replace(
+        "#include <project_vertex>",
+        "#include <project_vertex>\nvSurveyWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;",
+      );
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${SURVEY_GLSL}\n${REGOLITH_GLSL}`)
+      .replace(
+        "#include <common>",
+        `#include <common>
+        uniform sampler2D uDetailAlbedo;
+        uniform sampler2D uDetailNormal;
+        ${SURVEY_GLSL}
+        ${HORIZON_GLSL}`,
+      )
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
-        float rgFp = length(fwidth(vSurveyWorld.xz));
-        float rgH = rgHeight(vSurveyWorld.xz, rgFp);
         {
-          // Grey mineral regolith: LROC brightness, desaturated, with grain and metre-scale patches.
+          // Fast dual-scale rotated world-space PBR regolith detail (no heavy per-pixel loops).
+          vec2 uv1 = vSurveyWorld.xz * 0.18;
+          vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * (vSurveyWorld.xz * 0.032);
+          float d1 = texture2D(uDetailAlbedo, uv1).r;
+          float d2 = texture2D(uDetailAlbedo, uv2).r;
           float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-          float grain = rgNoise(vSurveyWorld.xz * 3.1 + uSeed) * (1.0 - smoothstep(0.04, 0.25, rgFp));
-          float patchy = rgNoise(vSurveyWorld.xz / 37.0 + uSeed * 0.3);
-          float rim = clamp(rgH * 0.25, -1.0, 1.0);
-          diffuseColor.rgb = vec3(lum) * vec3(1.0, 0.985, 0.955) * (0.92 + 0.1 * grain + 0.1 * patchy + 0.04 * rim);
+          diffuseColor.rgb = vec3(lum * 0.95) * (0.64 + 0.54 * (d1 * 0.6 + d2 * 0.4));
         }`,
       )
       .replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
         {
-          // Bump from the procedural height (Mikkelsen surface gradient, view space).
-          vec3 sp = -vViewPosition;
-          vec3 dpdx = dFdx(sp), dpdy = dFdy(sp);
-          float dhx = dFdx(rgH), dhy = dFdy(rgH);
-          vec3 r1 = cross(dpdy, normal), r2 = cross(normal, dpdx);
-          float det = dot(dpdx, r1);
-          vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
-          normal = normalize(abs(det) * normal - grad);
+          vec2 uv1 = vSurveyWorld.xz * 0.18;
+          vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * (vSurveyWorld.xz * 0.032);
+          vec3 n1 = texture2D(uDetailNormal, uv1).xyz * 2.0 - 1.0;
+          vec3 n2 = texture2D(uDetailNormal, uv2).xyz * 2.0 - 1.0;
+          vec2 nXY = n1.xy * 0.55 + n2.xy * 0.45;
+          vec3 worldGrad = (viewMatrix * vec4(nXY.x, 0.0, nXY.y, 0.0)).xyz;
+          normal = normalize(normal + worldGrad * 0.65);
         }`,
       )
       .replace(
         "#include <opaque_fragment>",
         `#include <opaque_fragment>
+        if (uHasHorizon > 0.5) {
+          vec2 hUv = 0.5 + vSurveyWorld.xz / uHorizonExtentM;
+          if (hUv.x > 0.0 && hUv.x < 1.0 && hUv.y > 0.0 && hUv.y < 1.0) {
+            float edge = min(min(hUv.x, 1.0 - hUv.x), min(hUv.y, 1.0 - hUv.y));
+            float fade = smoothstep(0.0, 0.06, edge);
+            float azNorm = mod(uSunAzDeg + 360.0, 360.0) / 22.5;
+            float s0 = floor(azNorm);
+            float s1 = mod(s0 + 1.0, 16.0);
+            float hEl = mix(sampleHorizonSector(hUv, s0), sampleHorizonSector(hUv, s1), azNorm - s0);
+            float hShadow = mix(1.0, smoothstep(hEl - 0.35, hEl + 0.35, uSunElDeg), fade);
+            gl_FragColor.rgb *= mix(0.12, 1.0, hShadow);
+          }
+        }
         if (uSurveyOpacity > 0.0) {
           float d = distance(vSurveyWorld, cameraPosition);
           float fine = surveyLines(vSurveyWorld.xz, 10.0) * (1.0 - smoothstep(160.0, 520.0, d));
           float mid = surveyLines(vSurveyWorld.xz, 50.0) * (1.0 - smoothstep(1800.0, 4200.0, d));
           float coarse = surveyLines(vSurveyWorld.xz, 250.0) * (1.0 - smoothstep(9000.0, 16000.0, d));
-          // Fainter in shadow, so the mesh reads the relief instead of drawing a grid on black.
           float lit = smoothstep(0.0, 0.25, dot(gl_FragColor.rgb, vec3(0.333)));
           float a = max(max(fine, mid * 0.85), coarse * 0.7) * 0.18 * mix(0.35, 1.0, lit) * uSurveyOpacity;
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.8, 0.83, 0.88), a);
         }`,
       );
   };
-  material.customProgramCacheKey = () => "lunar-regolith-v5";
+  material.customProgramCacheKey = () =>
+    `${map ? "lunar-pbr-v12-map" : "lunar-pbr-v12-nomap"}-${horizon.tex ? "h1" : "h0"}`;
   return material;
 }
 
@@ -258,85 +461,169 @@ function prepareGlobal(texture: Texture) {
   texture.needsUpdate = true;
 }
 
-function GroundTile({ tile, latDeg, lonDeg, holeM, map, localUv, survey, seed, castShadow }: {
-  tile: TerrainTile; latDeg: number; lonDeg: number; holeM: number; map: Texture; localUv: boolean;
-  survey: { value: number }; seed: { value: number }; castShadow: boolean;
+function GroundTile({ tile, latDeg, lonDeg, holeM, map, localUv, uvExtentM, survey, horizon }: {
+  tile: TerrainTile; latDeg: number; lonDeg: number; holeM: number; map: Texture | null; localUv: boolean;
+  uvExtentM?: number; survey: { value: number }; horizon: HorizonShaderState;
 }) {
-  const geometry = useMemo(() => tileGeometry(tile, latDeg, lonDeg, holeM, localUv), [tile, latDeg, lonDeg, holeM, localUv]);
-  const material = useMemo(
-    () => regolithMaterial(map, survey, seed),
-    [map, survey, seed],
-  );
+  const geometry = useMemo(() => tileGeometry(tile, latDeg, lonDeg, holeM, localUv, uvExtentM), [tile, latDeg, lonDeg, holeM, localUv, uvExtentM]);
+  const material = useMemo(() => regolithMaterial(map, survey, horizon), [map, survey, horizon]);
   useEffect(() => () => { geometry.dispose(); material.dispose(); }, [geometry, material]);
   return (
-    <mesh geometry={geometry} material={material} rotation={[-Math.PI / 2, 0, 0]} receiveShadow castShadow={castShadow} />
+    <mesh geometry={geometry} material={material} rotation={[-Math.PI / 2, 0, 0]} receiveShadow castShadow={false} />
   );
 }
 
-function LunarGround({ terrain, latDeg, lonDeg, surveyMesh }: { terrain: SiteTerrain; latDeg: number; lonDeg: number; surveyMesh: boolean }) {
-  const globalMap = useTexture(GLOBAL_COLOR);
-  prepareGlobal(globalMap);
-  const survey = useMemo(() => ({ value: 1 }), []);
+function useHorizonState(terrain: SiteTerrain, sunAzDeg: number, sunElDeg: number): HorizonShaderState {
+  const sunAz = useMemo(() => ({ value: sunAzDeg }), []);
+  const sunEl = useMemo(() => ({ value: sunElDeg }), []);
+  sunAz.value = sunAzDeg;
+  sunEl.value = sunElDeg;
+  const tex = useMemo(() => (terrain.horizonMap ? createHorizonTexture(terrain.horizonMap) : null), [terrain.horizonMap]);
+  useEffect(() => () => { tex?.dispose(); }, [tex]);
+  return useMemo(
+    () => ({ tex, sunAz, sunEl, extentM: terrain.horizonMap?.extentM ?? 4000 }),
+    [tex, sunAz, sunEl, terrain.horizonMap?.extentM],
+  );
+}
+
+function LunarGroundFallback({ terrain, latDeg, lonDeg, surveyMesh, sunAzDeg, sunElDeg }: {
+  terrain: SiteTerrain; latDeg: number; lonDeg: number; surveyMesh: boolean; sunAzDeg: number; sunElDeg: number;
+}) {
+  const survey = useMemo(() => ({ value: 0 }), []);
   survey.value = surveyMesh ? 1 : 0;
-  // Per-site seed for the procedural micro-relief, so no two sites share the same ground.
-  const seed = useMemo(() => ({ value: 0 }), []);
-  seed.value = (Math.abs(Math.sin(latDeg * 12.9898 + lonDeg * 78.233)) * 43758.5453) % 97;
+  const horizon = useHorizonState(terrain, sunAzDeg, sunElDeg);
   const { near, mid, far } = terrain;
   return (
     <>
-      {terrain.nearColorUrl ? (
-        <LocalColorTile tile={near} url={terrain.nearColorUrl} latDeg={latDeg} lonDeg={lonDeg} survey={survey} seed={seed} />
-      ) : (
-        <GroundTile tile={near} latDeg={latDeg} lonDeg={lonDeg} holeM={0} map={globalMap} localUv={false} survey={survey} seed={seed} castShadow />
-      )}
-      {mid && <GroundTile tile={mid} latDeg={latDeg} lonDeg={lonDeg} holeM={near.extentM} map={globalMap} localUv={false} survey={survey} seed={seed} castShadow />}
-      {far && <GroundTile tile={far} latDeg={latDeg} lonDeg={lonDeg} holeM={(mid ?? near).extentM} map={globalMap} localUv={false} survey={survey} seed={seed} castShadow={false} />}
-      {terrain.rocks && <LunarRocks tile={near} />}
+      <GroundTile tile={near} latDeg={latDeg} lonDeg={lonDeg} holeM={0} map={null} localUv={false} survey={survey} horizon={horizon} />
+      {mid && <GroundTile tile={mid} latDeg={latDeg} lonDeg={lonDeg} holeM={near.extentM} map={null} localUv={false} survey={survey} horizon={horizon} />}
+      {far && <GroundTile tile={far} latDeg={latDeg} lonDeg={lonDeg} holeM={(mid ?? near).extentM} map={null} localUv={false} survey={survey} horizon={horizon} />}
     </>
   );
 }
 
-function LocalColorTile({ tile, url, latDeg, lonDeg, survey, seed }: { tile: TerrainTile; url: string; latDeg: number; lonDeg: number; survey: { value: number }; seed: { value: number } }) {
+function LunarGround({ terrain, latDeg, lonDeg, surveyMesh, sunAzDeg, sunElDeg }: {
+  terrain: SiteTerrain; latDeg: number; lonDeg: number; surveyMesh: boolean; sunAzDeg: number; sunElDeg: number;
+}) {
+  const globalMap = useTexture(GLOBAL_COLOR);
+  prepareGlobal(globalMap);
+  const survey = useMemo(() => ({ value: 0 }), []);
+  survey.value = surveyMesh ? 1 : 0;
+  const horizon = useHorizonState(terrain, sunAzDeg, sunElDeg);
+  const { near, mid, far } = terrain;
+  const nearUrl = terrain.nearColorUrl ?? terrain.midColorUrl;
+  const nearUvExtent = !terrain.nearColorUrl && terrain.midColorUrl && mid ? mid.extentM : undefined;
+  return (
+    <>
+      {nearUrl ? (
+        <Suspense fallback={<GroundTile tile={near} latDeg={latDeg} lonDeg={lonDeg} holeM={0} map={globalMap} localUv={false} survey={survey} horizon={horizon} />}>
+          <LocalColorTile tile={near} url={nearUrl} holeM={0} uvExtentM={nearUvExtent} latDeg={latDeg} lonDeg={lonDeg} survey={survey} horizon={horizon} />
+        </Suspense>
+      ) : (
+        <GroundTile tile={near} latDeg={latDeg} lonDeg={lonDeg} holeM={0} map={globalMap} localUv={false} survey={survey} horizon={horizon} />
+      )}
+      {mid && (
+        terrain.midColorUrl ? (
+          <Suspense fallback={<GroundTile tile={mid} latDeg={latDeg} lonDeg={lonDeg} holeM={near.extentM} map={globalMap} localUv={false} survey={survey} horizon={horizon} />}>
+            <LocalColorTile tile={mid} url={terrain.midColorUrl} holeM={near.extentM} latDeg={latDeg} lonDeg={lonDeg} survey={survey} horizon={horizon} />
+          </Suspense>
+        ) : (
+          <GroundTile tile={mid} latDeg={latDeg} lonDeg={lonDeg} holeM={near.extentM} map={globalMap} localUv={false} survey={survey} horizon={horizon} />
+        )
+      )}
+      {far && <GroundTile tile={far} latDeg={latDeg} lonDeg={lonDeg} holeM={(mid ?? near).extentM} map={globalMap} localUv={false} survey={survey} horizon={horizon} />}
+      {terrain.rocks !== false && <LunarRocks tile={near} latDeg={latDeg} lonDeg={lonDeg} />}
+    </>
+  );
+}
+
+function LocalColorTile({ tile, url, holeM, uvExtentM, latDeg, lonDeg, survey, horizon }: {
+  tile: TerrainTile; url: string; holeM: number; uvExtentM?: number; latDeg: number; lonDeg: number;
+  survey: { value: number }; horizon: HorizonShaderState;
+}) {
   const map = useTexture(url);
   map.colorSpace = SRGBColorSpace;
   map.anisotropy = 8;
-  return <GroundTile tile={tile} latDeg={latDeg} lonDeg={lonDeg} holeM={0} map={map} localUv survey={survey} seed={seed} castShadow />;
+  return <GroundTile tile={tile} latDeg={latDeg} lonDeg={lonDeg} holeM={holeM} map={map} localUv uvExtentM={uvExtentM} survey={survey} horizon={horizon} />;
 }
 
-function LunarRocks({ tile }: { tile: TerrainTile }) {
-  const rocks = useRef<InstancedMesh>(null);
-  const geometry = useMemo(() => new IcosahedronGeometry(1, 1), []);
-  const material = useMemo(() => new MeshStandardMaterial({ color: "#b9b4aa", roughness: 1, flatShading: true }), []);
-  useEffect(() => {
-    const mesh = rocks.current;
-    if (!mesh) return;
+/** Smooth-shaded sculpted lunar basalt boulder geometry (indexed SphereGeometry so normals are never flat-faceted). */
+function makeBoulderGeometry() {
+  const geom = new SphereGeometry(1, 12, 8);
+  const pos = geom.attributes.position;
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const n1 = Math.sin(x * 3.1 + y * 2.1) * Math.cos(z * 3.7 - x * 1.7);
+    const n2 = Math.cos(y * 5.3 - z * 2.9) * Math.sin(x * 5.7 + z * 2.3);
+    const n3 = Math.sin(x * 9.1 - y * 7.3 + z * 8.3);
+    const k = 1 + 0.28 * n1 + 0.14 * n2 + 0.05 * n3;
+    pos.setXYZ(i, x * k, y * k * 0.78, z * k);
+  }
+  pos.needsUpdate = true;
+  geom.computeVertexNormals();
+  return geom;
+}
+
+function LunarRocks({ tile, latDeg, lonDeg }: { tile: TerrainTile; latDeg: number; lonDeg: number }) {
+  const instanced = useMemo(() => {
+    const geometry = makeBoulderGeometry();
+    const pbr = getRegolithPbr();
+    const material = new MeshStandardMaterial({
+      map: pbr.detailAlbedo,
+      normalMap: pbr.normalMap,
+      normalScale: new Vector2(1.4, 1.4),
+      roughnessMap: pbr.roughnessMap,
+      roughness: 0.96,
+      metalness: 0,
+      color: "#d6d7d9",
+    });
+    const count = 1400;
+    const mesh = new InstancedMesh(geometry, material, count);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+
     const { width: w, height: h, extentM, heights } = tile;
+    const step = extentM / (w - 1);
     const object = new Object3D();
-    let seed = 170017;
-    const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-    for (let i = 0; i < mesh.count; i += 1) {
+    let seed = (Math.floor(Math.abs(latDeg * 1000 + lonDeg * 37)) + 170017) >>> 0;
+    const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    for (let i = 0; i < count; i += 1) {
+      const isCobble = i < count * 0.78;
       const angle = random() * Math.PI * 2;
-      const distance = 24 + Math.sqrt(random()) * 1500;
+      const distance = isCobble ? 4.5 + Math.sqrt(random()) * 55 : 18 + Math.sqrt(random()) * 900;
       const east = Math.cos(angle) * distance;
       const north = Math.sin(angle) * distance;
-      const column = Math.max(0, Math.min(w - 1, Math.round((east + extentM / 2) / (extentM / (w - 1)))));
-      const row = Math.max(0, Math.min(h - 1, Math.round((extentM / 2 - north) / (extentM / (h - 1)))));
-      const radius = 0.24 + random() ** 2.2 * 3.2;
-      const vertical = radius * (0.55 + random() * 0.65);
+      const colF = Math.max(0, Math.min(w - 1.001, (east + extentM / 2) / step));
+      const rowF = Math.max(0, Math.min(h - 1.001, (extentM / 2 - north) / step));
+      const c0 = Math.floor(colF), r0 = Math.floor(rowF);
+      const fc = colF - c0, fr = rowF - r0;
+      const h00 = heights[r0 * w + c0] ?? 0, h10 = heights[r0 * w + c0 + 1] ?? 0;
+      const h01 = heights[(r0 + 1) * w + c0] ?? 0, h11 = heights[(r0 + 1) * w + c0 + 1] ?? 0;
+      const groundH = (h00 * (1 - fc) + h10 * fc) * (1 - fr) + (h01 * (1 - fc) + h11 * fc) * fr;
+      const radius = isCobble ? 0.04 + random() ** 2.6 * 0.2 : 0.22 + random() ** 2.8 * 0.85;
+      const vertical = radius * (0.28 + random() * 0.36);
       const drop = (east * east + north * north) / (2 * MOON_RADIUS_M);
-      object.position.set(east, heights[row * w + column] - drop + vertical * 0.4, -north);
-      object.rotation.set(random() * 2.8, random() * Math.PI * 2, random() * 2.8);
-      object.scale.set(radius * (0.7 + random() * 0.6), vertical, radius * (0.65 + random() * 0.7));
+      object.position.set(east, groundH - drop + vertical * 0.02, -north);
+      object.rotation.set((random() - 0.5) * 0.56, random() * Math.PI * 2, (random() - 0.5) * 0.56);
+      object.scale.set(radius * (0.75 + random() * 0.55), vertical, radius * (0.7 + random() * 0.65));
       object.updateMatrix();
       mesh.setMatrixAt(i, object.matrix);
-      const shade = 0.72 + random() * 0.25;
-      mesh.setColorAt(i, new Color(shade, shade * 0.98, shade * 0.94));
+      const shade = 0.85 + random() * 0.25;
+      mesh.setColorAt(i, new Color(shade, shade, shade * 1.01));
     }
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
-  }, [tile]);
-  return <instancedMesh ref={rocks} args={[geometry, material, 360]} castShadow receiveShadow />;
+    return mesh;
+  }, [tile, latDeg, lonDeg]);
+
+  useEffect(() => () => {
+    instanced.geometry.dispose();
+    (instanced.material as MeshStandardMaterial).dispose();
+    instanced.dispose();
+  }, [instanced]);
+
+  return <primitive object={instanced} />;
 }
 
 function Earth({ position }: { position: Vec3 }) {
@@ -400,7 +687,7 @@ function bodyPath(samples: EphemerisSample[], index: number, key: "sun" | "earth
   for (const s of samples) {
     const dt = Date.parse(s.utc) - t0;
     if (Math.abs(dt) > halfSpanMs) { prev = null; continue; }
-    const cur = { az: prev ? unwrapAz(prev.az, s[key].azDeg) : s[key].azDeg, el: s[key].elDeg };
+    const cur: { az: number; el: number } = { az: prev ? unwrapAz(prev.az, s[key].azDeg) : s[key].azDeg, el: s[key].elDeg };
     if (prev) {
       for (let k = 1; k <= 4; k += 1) {
         const f = k / 4;
@@ -565,6 +852,48 @@ function legacyApollo(near: Float32Array | null | undefined, outer: Float32Array
   };
 }
 
+/**
+ * Invisible shadow-only Apollo EVA silhouette at the observer's feet:
+ * nothing renders when looking straight down, while casting a realistic
+ * astronaut shadow (helmet, PLSS backpack, torso, arms, and legs) onto the regolith.
+ */
+function AstronautShadow({ sunAzDeg }: { sunAzDeg: number }) {
+  const mat = useMemo(() => new MeshBasicMaterial({ colorWrite: false, depthWrite: false }), []);
+  useEffect(() => () => { mat.dispose(); }, [mat]);
+  // Angle slightly off the Sun vector so the PLSS backpack and both legs read clearly in the shadow.
+  const yaw = -((sunAzDeg + 150) * DEG);
+  return (
+    <group position={[0, 0, 0]} rotation={[0, yaw, 0]}>
+      {/* Left & right boots + legs (pressurized A7L suit thickness) */}
+      <mesh position={[-0.15, 0.44, 0]} material={mat} castShadow>
+        <capsuleGeometry args={[0.105, 0.68, 4, 8]} />
+      </mesh>
+      <mesh position={[0.15, 0.44, 0]} material={mat} castShadow>
+        <capsuleGeometry args={[0.105, 0.68, 4, 8]} />
+      </mesh>
+      {/* Torso */}
+      <mesh position={[0, 1.12, 0]} material={mat} castShadow>
+        <boxGeometry args={[0.42, 0.58, 0.28]} />
+      </mesh>
+      {/* Apollo PLSS backpack */}
+      <mesh position={[0, 1.18, 0.2]} material={mat} castShadow>
+        <boxGeometry args={[0.38, 0.66, 0.2]} />
+      </mesh>
+      {/* Left & right arms */}
+      <mesh position={[-0.27, 1.1, -0.02]} rotation={[0, 0, 0.16]} material={mat} castShadow>
+        <capsuleGeometry args={[0.08, 0.42, 4, 8]} />
+      </mesh>
+      <mesh position={[0.27, 1.1, -0.02]} rotation={[0, 0, -0.16]} material={mat} castShadow>
+        <capsuleGeometry args={[0.08, 0.42, 4, 8]} />
+      </mesh>
+      {/* Helmet */}
+      <mesh position={[0, 1.58, -0.02]} material={mat} castShadow>
+        <sphereGeometry args={[0.17, 12, 10]} />
+      </mesh>
+    </group>
+  );
+}
+
 export function SurfaceWorld({
   sample, samples = null, siteLatDeg = 20.191, siteLonDeg = 30.772, terrain = null,
   surveyMesh = true, skyGuides = true, apollo17Elevations = null, apollo17OuterElevations = null,
@@ -573,6 +902,8 @@ export function SurfaceWorld({
     () => terrain ?? legacyApollo(apollo17Elevations, apollo17OuterElevations),
     [terrain, apollo17Elevations, apollo17OuterElevations],
   );
+  const sunAzDeg = sample?.sun.azDeg ?? 120;
+  const sunElDeg = sample?.sun.elDeg ?? 25;
   const sun = sample ? skyPoint(sample.sun.azDeg, sample.sun.elDeg) : skyPoint(120, 25);
   const earth = sample ? skyPoint(sample.earth.azDeg, sample.earth.elDeg) : skyPoint(200, 30);
   const sunLight = sample ? skyPoint(sample.sun.azDeg, sample.sun.elDeg, 6000) : skyPoint(120, 25, 6000);
@@ -584,17 +915,22 @@ export function SurfaceWorld({
   return (
     <>
       <color attach="background" args={["#02030a"]} />
-      {/* No atmosphere: almost no fill light, so shadows stay black and edges stay hard. */}
-      <ambientLight intensity={0.012} />
-      <hemisphereLight args={["#9fb6dc", "#000000", earthUp ? (sunUp ? 0.05 : 0.1) : 0.012]} />
-      <directionalLight position={sunLight} intensity={sunUp ? 3.0 : 0} color="#fff3df" castShadow={sunUp}
-        shadow-mapSize-width={4096} shadow-mapSize-height={4096}
-        shadow-camera-left={-2200} shadow-camera-right={2200}
-        shadow-camera-top={2200} shadow-camera-bottom={-2200}
+      {/* No atmosphere: deep black shadows and crisp sunlit contrast like Apollo photography. */}
+      <ambientLight intensity={0.005} />
+      <hemisphereLight args={["#9fb6dc", "#1a1b1d", sunUp ? 0.04 : earthUp ? 0.08 : 0.01]} />
+      <directionalLight position={sunLight} intensity={sunUp ? 3.8 : 0} color="#fafafa" castShadow={sunUp}
+        shadow-mapSize-width={2048} shadow-mapSize-height={2048}
+        shadow-camera-left={-85} shadow-camera-right={85}
+        shadow-camera-top={85} shadow-camera-bottom={-85}
         shadow-camera-near={10} shadow-camera-far={14000}
-        shadow-bias={-0.00015} shadow-normalBias={0.8} />
+        shadow-bias={-0.00015} shadow-normalBias={0.01} />
       <directionalLight position={earthLight} intensity={earthUp ? (sunUp ? 0.07 : 0.22) : 0} color="#a9c4ff" />
-      {ground && <LunarGround terrain={ground} latDeg={siteLatDeg} lonDeg={siteLonDeg} surveyMesh={surveyMesh} />}
+      {ground && (
+        <Suspense fallback={<LunarGroundFallback terrain={ground} latDeg={siteLatDeg} lonDeg={siteLonDeg} surveyMesh={surveyMesh} sunAzDeg={sunAzDeg} sunElDeg={sunElDeg} />}>
+          <LunarGround terrain={ground} latDeg={siteLatDeg} lonDeg={siteLonDeg} surveyMesh={surveyMesh} sunAzDeg={sunAzDeg} sunElDeg={sunElDeg} />
+        </Suspense>
+      )}
+      {sunUp && <AstronautShadow sunAzDeg={sunAzDeg} />}
       <mesh position={sun}>
         <sphereGeometry args={[sunRadius, 48, 32]} />
         <meshBasicMaterial color="#fff9ed" toneMapped={false} />
@@ -603,7 +939,9 @@ export function SurfaceWorld({
         <sphereGeometry args={[sunRadius, 32, 24]} />
         <meshBasicMaterial color="#ffc46b" transparent opacity={0.06} depthWrite={false} blending={AdditiveBlending} />
       </mesh>
-      <Earth position={earth} />
+      <Suspense fallback={null}>
+        <Earth position={earth} />
+      </Suspense>
       {skyGuides && sample && samples && samples.length > 0 && <SkyGuides sample={sample} samples={samples} />}
     </>
   );
