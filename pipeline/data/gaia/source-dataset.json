@@ -1,0 +1,24 @@
+{
+    "key": "gaia-dr3-tiny",
+    "name": "Gaia DR3 tiny",
+    "version": 3,
+    "type": "catalog-gaia",
+    "mingsversion": 3060100,
+    "description": "Star catalog based on Gaia DR3 with a tiny number of stars. Contains all stars with up to 1%/0.01% bright/faint parallax relative error, and all Hipparcos stars.",
+    "releasenotes": "- Initial version of this dataset.",
+    "link": "https://gaia.ari.uni-heidelberg.de/gaiasky/files/repository",
+    "size": 206947413,
+    "nobjects": 2552302,
+    "check": "$data/catalog-gaia-dr3-tiny/dataset.json",
+    "files": [ "$data/catalog-gaia-dr3-tiny" ],
+    "data": [
+    {
+        "loader": "gaiasky.data.OctreeLoader",
+        "files": [
+            "$data/catalog-gaia-dr3-tiny/catalog/gaia-dr3-tiny/particles/",
+            "$data/catalog-gaia-dr3-tiny/catalog/gaia-dr3-tiny/metadata.bin"
+        ],
+        "epoch": 2016
+    }
+    ]
+}

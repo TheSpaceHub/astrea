@@ -18,6 +18,7 @@ steps/    one script per step, run in order
 | 5 | `steps/05_illumination.py` | PGDA average illumination / Earth visibility rasters (or your own from step 4) | `out/illumination.png`, `out/earth_visibility.png` |
 | 6 | `steps/06_risk.py` | steps 3 and 5 | `out/risk.png` = one score from sunlight, Earth visibility and slope |
 | 7 | `steps/07_publish.py` | `out/*` | copies to `apps/web/public/layers` (or uploads to the object store) and writes `manifest.json` |
+| 8 | `steps/08_convert_gaia.py` | `catalog-gaia-dr3-tiny/` | `out/gaia/gaia-dr3-tiny-v1.bin` + metadata JSON, compact 3D star point cloud |
 
 Already wired into step 1 (real elevation, every pixel is a height):
 
@@ -41,3 +42,10 @@ hours), then height tiles for W2, then horizons for W3.
 
 All polar rasters stay in south polar stereographic metres. Do not reproject to lat/lon: the
 frontend converts with the manifest's `extentM`.
+
+The Gaia catalog is a separate 3D point-cloud product, not a map layer. The prepared catalog
+and its source descriptor are included under `data/gaia/`; the downloaded 197 MiB Gaia Sky
+package stays in ignored `raw/gaia/`. Regenerate the checked-in data with
+`python steps/08_convert_gaia.py --out data/gaia`. See `GAIA_DATA.md` for provenance and the
+binary layout. The frontend does not consume this asset yet: `manifest.json` only describes
+the existing raster layer types, so W2/W1 must wire the point cloud into the scene and deploy it.
