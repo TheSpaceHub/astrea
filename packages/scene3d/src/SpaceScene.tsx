@@ -1441,7 +1441,7 @@ function RocketMarker({ position, heading, isFlying }: RocketMarkerProps) {
         >
           <boxGeometry args={[0.18, 0.44, 0.04]} />
           <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.35} />
-        </mesh>
+      </mesh>
       ))}
 
       {/* 5. 5-nozzle Inconel parabolic engine cluster + combustion glow */}
@@ -1853,7 +1853,7 @@ function RealisticBodies({
               >
                 <sphereGeometry args={[isSelected ? 0.058 : 0.032, 14, 14]} />
                 <meshBasicMaterial color={isSelected ? "#ffffff" : "#fbbf24"} toneMapped={false} />
-              </mesh>
+            </mesh>
               {isSelected && (
                 <mesh>
                   <sphereGeometry args={[0.115, 16, 16]} />
@@ -2336,7 +2336,7 @@ export function SpaceScene({
               roughness={0.55}
               depthWrite={false}
             />
-          </mesh>
+        </mesh>
           {/* Subtle wireframe grid for holographic arrival target feel */}
           <mesh>
             <sphereGeometry args={[MOON_R * 1.006, 20, 14]} />

@@ -44,9 +44,6 @@ export function Nav() {
         <Link href="/plan" className={pathname === "/plan" ? "nav-link active" : "nav-link"}>
           Plan a launch
         </Link>
-        <Link href="/risk" className={pathname === "/risk" ? "nav-link active" : "nav-link"}>
-          Risk map
-        </Link>
         <Link href="/explore" className={pathname === "/explore" ? "nav-link active" : "nav-link"}>
           Surface
         </Link>
