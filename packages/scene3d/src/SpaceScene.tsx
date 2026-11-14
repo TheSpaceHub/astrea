@@ -1647,8 +1647,6 @@ function RealisticBodies({
   onSelectSite,
 }: RealisticBodiesProps) {
   const { gl } = useThree();
-  const moonGroupRef = useRef<THREE.Group>(null);
-  const arrivalMoonGroupRef = useRef<THREE.Group>(null);
 
   const createMoonUniforms = () => ({
     uSunObj: { value: new THREE.Vector3(1, 0, 0) },
@@ -1819,13 +1817,6 @@ function RealisticBodies({
     if (vMoon.lengthSq() > 1e-8) vMoonHat.copy(vMoon).normalize();
     else vMoonHat.set(1, 0, 0);
 
-    // Distance-adaptive visual Moon scale (1.0x up close, 5.8x at cislunar Full view scale)
-    const distReal = camera.position.distanceTo(vMoon);
-    const farReal = THREE.MathUtils.smoothstep(distReal, 24, 220);
-    if (moonGroupRef.current) {
-      moonGroupRef.current.scale.setScalar(1 + farReal * 4.8);
-    }
-
     // Sync cached LROC & LOLA textures directly onto live Moon ShaderMaterial uniforms
     const mu = moonMaterial.uniforms;
     applyCachedMoonTextures(mu);
@@ -1838,8 +1829,8 @@ function RealisticBodies({
     mu.uCamObj.value.copy(camera.position).sub(vMoon).applyQuaternion(qInvMoon);
     mu.uEarthIllum.value = 0.5 * (1 + THREE.MathUtils.clamp(vSunHat.dot(vMoonHat), -1, 1));
     mu.uGrid.value = showGrid ? 1 : 0;
-    mu.uExposure.value = THREE.MathUtils.lerp(0.76, 1.05, farReal);
-    mu.uAmbient.value = THREE.MathUtils.lerp(0.02, 0.22, farReal);
+    mu.uExposure.value = 0.85;
+    mu.uAmbient.value = 0.05;
     mu.uOpacity.value = 1.0;
 
     // Translucent arrival Moon using the same LROC/LOLA Moon shader
@@ -1847,11 +1838,6 @@ function RealisticBodies({
       vArrMoon.set(arrivalMoonPos[0], arrivalMoonPos[1], arrivalMoonPos[2]);
       if (vArrMoon.lengthSq() > 1e-8) vArrMoonHat.copy(vArrMoon).normalize();
       else vArrMoonHat.set(1, 0, 0);
-      const distArr = camera.position.distanceTo(vArrMoon);
-      const farArr = THREE.MathUtils.smoothstep(distArr, 24, 220);
-      if (arrivalMoonGroupRef.current) {
-        arrivalMoonGroupRef.current.scale.setScalar(1 + farArr * 4.8);
-      }
 
       qInvArrMoon.copy(arrivalQuaternion).invert();
       vSunFromArrMoon.copy(vSun).sub(vArrMoon);
@@ -1863,9 +1849,9 @@ function RealisticBodies({
       amu.uCamObj.value.copy(camera.position).sub(vArrMoon).applyQuaternion(qInvArrMoon);
       amu.uEarthIllum.value = 0.5 * (1 + THREE.MathUtils.clamp(vSunHat.dot(vArrMoonHat), -1, 1));
       amu.uGrid.value = showGrid ? 1 : 0;
-      amu.uExposure.value = THREE.MathUtils.lerp(0.92, 1.08, farArr);
-      amu.uAmbient.value = THREE.MathUtils.lerp(0.22, 0.30, farArr);
-      amu.uOpacity.value = THREE.MathUtils.lerp(0.48, 0.58, farArr) * arrivalFade;
+      amu.uExposure.value = 0.95;
+      amu.uAmbient.value = 0.22;
+      amu.uOpacity.value = 0.52 * arrivalFade;
     }
 
     // Earth + Atmosphere object-space uniforms
@@ -1906,7 +1892,7 @@ function RealisticBodies({
       </group>
 
       {/* Current Opaque Moon (LROC 8K/4K + LOLA 4K relief + optional telemetry overlay & site pins) */}
-      <group ref={moonGroupRef} position={movingMoonPos} quaternion={moonQuaternion}>
+      <group position={movingMoonPos} quaternion={moonQuaternion}>
         <mesh>
           <sphereGeometry args={[MOON_R, 256, 128]} />
           <primitive object={moonMaterial} attach="material" />
@@ -1950,7 +1936,7 @@ function RealisticBodies({
 
       {/* Translucent Arrival Moon rendered with the same LROC/LOLA Moon shader */}
       {arrivalMoonPos && arrivalFade > 0.01 && (
-        <group ref={arrivalMoonGroupRef} position={arrivalMoonPos} quaternion={arrivalQuaternion}>
+        <group position={arrivalMoonPos} quaternion={arrivalQuaternion}>
           <mesh renderOrder={3}>
             <sphereGeometry args={[MOON_R, 128, 64]} />
             <primitive object={arrivalMoonMaterial} attach="material" />
