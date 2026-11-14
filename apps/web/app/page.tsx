@@ -7,11 +7,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { sites, siteById, spacecraftById } from "@lunar/catalog";
 import type { SpaceCameraFocus } from "@lunar/scene3d";
 import {
-  findLaunchWindows,
+  bodiesTrack,
+  bodiesTrackUtcs,
+  moonAtUtcMs,
   type BodiesResponse,
   type EphemerisResponse,
   type LatLon,
   type Layer,
+  type LaunchWindowsResponse,
   type Site,
   type TrajectoryResponse,
 } from "@lunar/contracts";
@@ -22,7 +25,7 @@ import { architectureById } from "@/data/lunarArchitectures";
 import { liftoffTWR } from "@/data/rocketsData";
 import { fmtEn } from "@/data/rocketsDataEn";
 import {
-  BODIES_QUERY_UTCS,
+  stayBodiesUtcs,
   DEFAULT_RISK_WEIGHTS,
   DEFAULT_STAY_END_DATE,
   DEFAULT_STAY_START_DATE,
@@ -79,17 +82,11 @@ function formatMissionClock(tS: number): string {
   return `T+${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-function samplePointSpeedKmS(pts: TrajectoryResponse["points"], tTarget: number): number {
-  if (pts.length === 0) return 0;
-  if (tTarget <= pts[0].tS) {
-    const v = pts[0].velKmS;
-    return Math.hypot(v[0], v[1], v[2]);
-  }
+function samplePointVelKmS(pts: TrajectoryResponse["points"], tTarget: number): [number, number, number] {
+  if (pts.length === 0) return [0, 0, 0];
+  if (tTarget <= pts[0].tS) return [...pts[0].velKmS] as [number, number, number];
   const last = pts[pts.length - 1];
-  if (tTarget >= last.tS) {
-    const v = last.velKmS;
-    return Math.hypot(v[0], v[1], v[2]);
-  }
+  if (tTarget >= last.tS) return [...last.velKmS] as [number, number, number];
   let lo = 0;
   let hi = pts.length - 2;
   while (lo < hi) {
@@ -99,9 +96,9 @@ function samplePointSpeedKmS(pts: TrajectoryResponse["points"], tTarget: number)
   }
   const dt = Math.max(1e-6, pts[lo + 1].tS - pts[lo].tS);
   const a = Math.max(0, Math.min(1, (tTarget - pts[lo].tS) / dt));
-  const v0 = Math.hypot(pts[lo].velKmS[0], pts[lo].velKmS[1], pts[lo].velKmS[2]);
-  const v1 = Math.hypot(pts[lo + 1].velKmS[0], pts[lo + 1].velKmS[1], pts[lo + 1].velKmS[2]);
-  return v0 + (v1 - v0) * a;
+  const v0 = pts[lo].velKmS;
+  const v1 = pts[lo + 1].velKmS;
+  return [0, 1, 2].map((k) => v0[k] + (v1[k] - v0[k]) * a) as [number, number, number];
 }
 
 function computeLiveFlightTelemetry(
@@ -109,6 +106,7 @@ function computeLiveFlightTelemetry(
   progressRaw: number,
   totalPropellantKg: number,
   liftoffTwr: number | null,
+  moonVelAt: ((tS: number) => readonly number[] | null) | null,
 ): LiveFlightTelemetry {
   const p = Math.max(0, Math.min(1, progressRaw));
   const pts = traj.points;
@@ -121,9 +119,12 @@ function computeLiveFlightTelemetry(
   const tLand = pts[pts.length - 1]?.tS ?? tPdi + 720;
 
   const totalPropT = Math.max(1, totalPropellantKg / 1000);
-  const maxConsumedPct = traj.feasible
-    ? Math.min(96, Math.max(18, (traj.propellantUsedKg / Math.max(1, totalPropellantKg)) * 100))
-    : 100;
+  const maxConsumedPct = Math.min(100, (traj.propellantUsedKg / Math.max(1, totalPropellantKg)) * 100);
+  const speedAt = (t: number, moonRelative: boolean) => {
+    const v = samplePointVelKmS(pts, t);
+    const mv = moonRelative ? moonVelAt?.(t) : null;
+    return mv ? Math.hypot(v[0] - mv[0], v[1] - mv[1], v[2] - mv[2]) : Math.hypot(v[0], v[1], v[2]);
+  };
 
   let phase = "PRE-LAUNCH";
   let tS = 0;
@@ -143,14 +144,14 @@ function computeLiveFlightTelemetry(
     const f = (p - 0.001) / 0.023;
     phase = "ASCENT";
     tS = f * tPark;
-    velocityKmS = 0.4 + f * f * 7.39;
+    velocityKmS = speedAt(tS, false);
     accelMS2 = liftoffAcc + f * (29.5 - liftoffAcc);
     burnFrac = f * 0.35;
   } else if (p <= 0.082) {
     const f = (p - 0.024) / 0.058;
     phase = "PARKING ORBIT";
     tS = tPark + f * (tTli - tPark);
-    velocityKmS = samplePointSpeedKmS(pts, tS);
+    velocityKmS = speedAt(tS, false);
     accelMS2 = 0;
     burnFrac = 0.35;
   } else if (p <= 0.106) {
@@ -158,17 +159,14 @@ function computeLiveFlightTelemetry(
     const bell = Math.sin(f * Math.PI);
     phase = "TLI BURN";
     tS = tTli + f * 360;
-    const vPre = samplePointSpeedKmS(pts, tTli);
-    const vPost = Math.max(10.6, samplePointSpeedKmS(pts, tTli + 180));
-    velocityKmS = vPre + (vPost - vPre) * f;
+    velocityKmS = speedAt(tS, false);
     accelMS2 = 9.2 + bell * 6.2;
     burnFrac = 0.35 + f * 0.37;
   } else if (p <= 0.705) {
     const f = (p - 0.106) / 0.599;
     phase = "TRANSLUNAR";
     tS = tTli + 360 + f * Math.max(60, tLoi - tTli - 360);
-    const eciSpd = samplePointSpeedKmS(pts, tS);
-    velocityKmS = f > 0.72 ? eciSpd + (2.38 - eciSpd) * ((f - 0.72) / 0.28) : eciSpd;
+    velocityKmS = speedAt(tS, false);
     accelMS2 = 0;
     burnFrac = 0.72;
   } else if (p <= 0.742) {
@@ -176,21 +174,21 @@ function computeLiveFlightTelemetry(
     const bell = Math.sin(f * Math.PI);
     phase = "LOI BURN";
     tS = tLoi + f * 240;
-    velocityKmS = 2.38 + (1.63 - 2.38) * f;
+    velocityKmS = speedAt(tS, true);
     accelMS2 = 5.4 + bell * 3.2;
     burnFrac = 0.72 + f * 0.12;
   } else if (p <= 0.860) {
     const f = (p - 0.742) / 0.118;
     phase = "LUNAR ORBIT";
     tS = tLoi + 240 + f * Math.max(60, tPdi - tLoi - 240);
-    velocityKmS = 1.63;
+    velocityKmS = speedAt(tS, true);
     accelMS2 = 0;
     burnFrac = 0.84;
   } else if (p < 0.996) {
     const f = (p - 0.860) / 0.136;
     phase = "DESCENT";
     tS = tPdi + f * (tLand - tPdi);
-    velocityKmS = 1.63 * (1 - f * f * 0.95);
+    velocityKmS = speedAt(tS, true);
     accelMS2 = 3.8 - f * 1.7;
     burnFrac = 0.84 + f * 0.16;
   } else {
@@ -254,15 +252,28 @@ export default function HomePage() {
 
   const activeLaunchSite = FIXED_LAUNCH_SITE;
 
-  const launchOpportunity = useMemo(
-    () => findLaunchWindows(activeLaunchSite, site, stayMetrics.arrivalUtc),
-    [activeLaunchSite, site, stayMetrics.arrivalUtc],
-  );
-  const safeWindowIdx =
-    launchOpportunity.windows.length > 0
-      ? Math.min(launchWindowIndex, launchOpportunity.windows.length - 1)
-      : 0;
-  const selectedWindow = launchOpportunity.windows[safeWindowIdx] ?? null;
+  // Launch windows come from the API (services/api/app/core/launch_windows.py).
+  const [launchOpportunity, setLaunchOpportunity] = useState<LaunchWindowsResponse | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setLaunchOpportunity(null);
+    api
+      .launchWindows({
+        launch: { latDeg: activeLaunchSite.latDeg, lonDeg: activeLaunchSite.lonDeg },
+        landing: { latDeg: site.latDeg, lonDeg: site.lonDeg },
+        landingUtc: stayMetrics.arrivalUtc,
+      })
+      .then((r) => {
+        if (alive) setLaunchOpportunity(r);
+      })
+      .catch(console.error);
+    return () => {
+      alive = false;
+    };
+  }, [activeLaunchSite.latDeg, activeLaunchSite.lonDeg, site.latDeg, site.lonDeg, stayMetrics.arrivalUtc]);
+  const launchWindows = launchOpportunity?.windows ?? [];
+  const safeWindowIdx = launchWindows.length > 0 ? Math.min(launchWindowIndex, launchWindows.length - 1) : 0;
+  const selectedWindow = launchWindows[safeWindowIdx] ?? null;
   const effectiveDepartureUtc = selectedWindow ? selectedWindow.bestUtc : stayMetrics.departureUtc;
 
   const totalPropellantKg = useMemo(() => {
@@ -334,10 +345,39 @@ export default function HomePage() {
   }, [homeResetCount]);
 
   useEffect(() => {
-    api.bodies({ utc: BODIES_QUERY_UTCS }).then(setBodies).catch(console.error);
-  }, []);
+    let alive = true;
+    api
+      .bodies({ utc: stayBodiesUtcs(stayMetrics) })
+      .then((r) => {
+        if (alive) setBodies(r);
+      })
+      .catch(console.error);
+    return () => {
+      alive = false;
+    };
+  }, [stayMetrics.departureUtc, stayMetrics.surfaceEndUtc]);
+
+  // Dense DE440 samples (hourly) across the flight, so the 3D Moon is exact at every instant.
+  const [moonTrack, setMoonTrack] = useState<BodiesResponse | null>(null);
+  useEffect(() => {
+    if (!traj) {
+      setMoonTrack(null);
+      return;
+    }
+    let alive = true;
+    api
+      .bodies({ utc: bodiesTrackUtcs(traj.departureUtc, traj.arrivalUtc) })
+      .then((r) => {
+        if (alive) setMoonTrack(r);
+      })
+      .catch(console.error);
+    return () => {
+      alive = false;
+    };
+  }, [traj?.departureUtc, traj?.arrivalUtc]);
 
   useEffect(() => {
+    let alive = true;
     setEph(null);
     api
       .ephemeris({
@@ -346,8 +386,13 @@ export default function HomePage() {
         endUtc: stayMetrics.surfaceEndUtc,
         stepMinutes: 720,
       })
-      .then(setEph)
+      .then((r) => {
+        if (alive) setEph(r);
+      })
       .catch(console.error);
+    return () => {
+      alive = false;
+    };
   }, [site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, stayMetrics.surfaceEndUtc]);
 
   useEffect(() => {
@@ -391,25 +436,12 @@ export default function HomePage() {
       })
       .then((res) => {
         if (cancelled) return;
-        if (activeArch && launchVehicle) {
-          const baseDv = res.totalDeltaVKmS;
-          const massScale = (launchVehicle.massT / Math.max(1, activeArch.massT) - 1) * 0.45;
-          const totalDeltaVKmS = Number(
-            Math.max(2.5, baseDv + massScale).toFixed(2),
-          );
-          const propellantUsedKg = Math.round(launchVehicle.massT * 1000 * 0.88);
-          const feasible = !twrInvalid && (launchVehicle.lunar?.lunarMarginT ?? 1) > 0;
-          setTraj({
-            ...res,
-            totalDeltaVKmS,
-            propellantUsedKg,
-            feasible,
-          });
-        } else {
-          setTraj(res);
-        }
+        setTraj(res);
       })
-      .catch(console.error)
+      .catch((err) => {
+        console.error(err);
+        if (!cancelled) setTraj(null);
+      })
       .finally(() => {
         if (!cancelled) setTrajLoading(false);
       });
@@ -428,7 +460,6 @@ export default function HomePage() {
     launchVehicle,
     activeArch,
     activePreset,
-    twrInvalid,
     customVehicle.dryMassKg,
     customVehicle.propellantMassKg,
     customVehicle.payloadMassKg,
@@ -470,13 +501,13 @@ export default function HomePage() {
       sites
         .map((s) => ({
           site: s,
-          score: computeSiteScore(s, riskWeights, stayMetrics.timeIndex, vehicleMaxSlope, {
+          score: computeSiteScore(s, riskWeights, 0, vehicleMaxSlope, {
             startDate: stayStartDate,
             endDate: stayEndDate,
           }),
         }))
         .sort((a, b) => b.score.totalScore - a.score.totalScore),
-    [riskWeights, stayMetrics.timeIndex, vehicleMaxSlope, stayStartDate, stayEndDate],
+    [riskWeights, vehicleMaxSlope, stayStartDate, stayEndDate],
   );
 
   const rankedSites = useMemo(() => {
@@ -486,11 +517,11 @@ export default function HomePage() {
 
   const selectedSiteScore = useMemo(
     () =>
-      computeSiteScore(site, riskWeights, stayMetrics.timeIndex, vehicleMaxSlope, {
+      computeSiteScore(site, riskWeights, 0, vehicleMaxSlope, {
         startDate: stayStartDate,
         endDate: stayEndDate,
       }),
-    [site, riskWeights, stayMetrics.timeIndex, vehicleMaxSlope, stayStartDate, stayEndDate],
+    [site, riskWeights, vehicleMaxSlope, stayStartDate, stayEndDate],
   );
 
   const activeVehicleName =
@@ -519,10 +550,15 @@ export default function HomePage() {
     }
   }, [effectiveFocus]);
 
-  const liveTelemetry = useMemo(
-    () => (traj ? computeLiveFlightTelemetry(traj, progress, totalPropellantKg, vehicleTwr) : null),
-    [traj, progress, totalPropellantKg, vehicleTwr],
-  );
+  const moonTrackIndex = useMemo(() => bodiesTrack(moonTrack), [moonTrack]);
+  const liveTelemetry = useMemo(() => {
+    if (!traj) return null;
+    const depMs = Date.parse(traj.departureUtc);
+    const moonVelAt = moonTrackIndex
+      ? (tS: number) => moonAtUtcMs(moonTrackIndex, depMs + tS * 1000).moonVelKmS
+      : null;
+    return computeLiveFlightTelemetry(traj, progress, totalPropellantKg, vehicleTwr, moonVelAt);
+  }, [traj, progress, totalPropellantKg, vehicleTwr, moonTrackIndex]);
 
   const activeLayerMeta =
     RISK_LAYER_OPTIONS.find((l) => l.id === activeLayerId) ?? RISK_LAYER_OPTIONS[0];
@@ -616,7 +652,8 @@ export default function HomePage() {
       <div className="stage fullbleed-stage">
         <SpaceScene
           bodies={bodies}
-          timeIndex={stayMetrics.timeIndex}
+          moonTrack={moonTrack}
+          timeIndex={0}
           trajectory={traj}
           trajectoryProgress={progress}
           sites={sites}
@@ -759,11 +796,11 @@ export default function HomePage() {
                   </div>
                 )}
 
-                {launchOpportunity.windows.length > 0 && (
+                {launchWindows.length > 0 && (
                   <div className="mission-kv-row kv-win-row">
                     <span className="kv-label">Launch Win</span>
                     <div className="kv-win-pills">
-                      {launchOpportunity.windows.map((w, idx) => (
+                      {launchWindows.map((w, idx) => (
                         <button
                           key={w.bestUtc}
                           type="button"
@@ -873,11 +910,15 @@ export default function HomePage() {
                     onClick={() => setActiveLayerId(layer.id)}
                   >
                     {SHORT_LAYER_LABELS[layer.id]}
+                    {layer.isPlaceholder ? "*" : ""}
                   </button>
                 ))}
               </div>
 
-              <p className="layer-desc">{activeLayerMeta.description}</p>
+              <p className="layer-desc">
+                {activeLayerMeta.isPlaceholder && <span className="tag">placeholder</span>}{" "}
+                {activeLayerMeta.description}
+              </p>
 
               {/* Interactive 2D Selenographic Map matching the 3D Moon Heatmap */}
               <SelenographicRiskMap
@@ -968,10 +1009,10 @@ export default function HomePage() {
             </span>
           </div>
 
-          {launchOpportunity.windows.length > 0 && (
+          {launchWindows.length > 0 && (
             <div className="dock-window-group" role="group" aria-label="Launch windows">
               <span className="dock-window-label">Win</span>
-              {launchOpportunity.windows.map((w, idx) => (
+              {launchWindows.map((w, idx) => (
                 <button
                   key={w.bestUtc}
                   type="button"
@@ -1004,6 +1045,11 @@ export default function HomePage() {
             onClick={() => setVehicleModalOpen(true)}
           >
             {hasSelectedVehicle ? activeVehicleName : "Select Spacecraft"}
+            {hasSelectedVehicle && !isCustomVehicle && activePreset && !activePreset.verified && (
+              <span className="tag" title="Lander mass and thrust in the catalog are placeholders, not checked against sources">
+                unverified specs
+              </span>
+            )}
           </button>
 
           <button
@@ -1135,7 +1181,9 @@ export default function HomePage() {
           <div className="visor-metrics">
             <div className="visor-metric-row">
               <div className="visor-metric-top">
-                <span className="visor-label">VELOCITY</span>
+                <span className="visor-label" title="From the API trajectory: Earth-relative until lunar orbit insertion, Moon-relative after">
+                  VELOCITY {liveTelemetry.phase === "LOI BURN" || liveTelemetry.phase === "LUNAR ORBIT" || liveTelemetry.phase === "DESCENT" ? "(MOON)" : "(EARTH)"}
+                </span>
                 <span className="visor-val-group">
                   <strong className="visor-val">{liveTelemetry.velocityKmS.toFixed(2)} km/s</strong>
                   <span className="visor-sub">
@@ -1153,7 +1201,7 @@ export default function HomePage() {
 
             <div className="visor-metric-row">
               <div className="visor-metric-top">
-                <span className="visor-label">ACCELERATION</span>
+                <span className="visor-label" title="Illustrative burn profile, not from the solver">ACCELERATION · EST.</span>
                 <span className="visor-val-group">
                   <strong className="visor-val">{liveTelemetry.accelMS2.toFixed(1)} m/s²</strong>
                   <span className="visor-sub">{liveTelemetry.accelG.toFixed(2)} G</span>
@@ -1169,7 +1217,7 @@ export default function HomePage() {
 
             <div className="visor-metric-row">
               <div className="visor-metric-top">
-                <span className="visor-label">PROPELLANT</span>
+                <span className="visor-label" title="Total use is the API's propellantUsedKg; the split between burns is illustrative">PROPELLANT · EST. SPLIT</span>
                 <span className="visor-val-group">
                   <strong className="visor-val">{liveTelemetry.fuelPct.toFixed(0)}%</strong>
                   <span className="visor-sub">{liveTelemetry.fuelRemainingT.toFixed(1)} t</span>
@@ -1294,6 +1342,10 @@ function ScorePieChart({
             <strong className="pie-val">{slice.value}</strong>
           </div>
         ))}
+        <p className="layer-desc">
+          <span className="tag">placeholder</span> Slope, Δv and terrain scores are hand-set per site; Sun and Earth
+          use smooth-sphere geometry.
+        </p>
       </div>
     </div>
   );
@@ -1408,7 +1460,7 @@ function SelenographicRiskMap({
         const dhE = ((rgba[i * 4] - 128) / 127) * 0.8;
         const dhN = ((rgba[i * 4 + 1] - 128) / 127) * 0.8;
         const slopeDeg = Math.atan(Math.hypot(dhE, dhN)) * (180 / Math.PI);
-        grid[i] = Math.min(0.98, Math.max(0.04, slopeDeg / 12));
+        grid[i] = Math.min(0.98, Math.max(0.04, slopeDeg / 20));
       }
       setSlopeGrid(grid);
     };
@@ -1653,7 +1705,7 @@ function SelenographicRiskMap({
                 backgroundColor: pinColor,
               }}
               onClick={() => onSelectSite(s.id)}
-              title={`${s.name} · Score ${score.totalScore}/100 (${formatLatLon(s.latDeg, s.lonDeg)})`}
+              title={`${s.name} · Placeholder score ${score.totalScore}/100 (${formatLatLon(s.latDeg, s.lonDeg)})`}
               aria-label={`Select ${s.name}`}
             />
           );
@@ -1667,7 +1719,7 @@ function SelenographicRiskMap({
             className="risk-map-footer-score"
             style={{ color: getScoreStroke(activeEntry.score.riskLevel) }}
           >
-            {activeEntry.score.totalScore}/100 · {activeEntry.score.riskLabel}
+            {activeEntry.score.totalScore}/100 · {activeEntry.score.riskLabel} (placeholder)
           </span>
         </div>
       )}

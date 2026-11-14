@@ -3,16 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppState } from "@/lib/app-state";
+import { api } from "@/lib/api";
 
 export function Nav() {
   const pathname = usePathname();
   const isFullBleed = pathname === "/" || pathname === "/plan" || pathname === "/moon";
 
-  const { advanced, setAdvanced, resetToHome, vehicleModalOpen, setVehicleModalOpen } = useAppState();
+  const { advanced, setAdvanced, resetView, vehicleModalOpen, setVehicleModalOpen } = useAppState();
 
   return (
     <nav className={isFullBleed ? "top-nav floating" : "top-nav"}>
-      <Link href="/" className="brand" onClick={() => resetToHome()}>
+      <Link href="/" className="brand" onClick={() => resetView()}>
         <span className="brand-dot" aria-hidden="true" />
         <span>Lunar Planner</span>
       </Link>
@@ -21,7 +22,7 @@ export function Nav() {
         <Link
           href="/"
           className={pathname === "/" ? "nav-link active" : "nav-link"}
-          onClick={() => resetToHome()}
+          onClick={() => resetView()}
         >
           Moon
         </Link>
@@ -40,6 +41,9 @@ export function Nav() {
         >
           Spacecraft
         </Link>
+        <Link href="/plan" className={pathname === "/plan" ? "nav-link active" : "nav-link"}>
+          Plan a launch
+        </Link>
         <Link href="/explore" className={pathname === "/explore" ? "nav-link active" : "nav-link"}>
           Surface
         </Link>
@@ -49,6 +53,7 @@ export function Nav() {
       </div>
 
       <div className="nav-actions">
+        {api.mock && <span className="tag">mock data</span>}
         <label className="advanced-toggle">
           <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
           <span>Advanced</span>
