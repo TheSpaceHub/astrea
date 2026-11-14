@@ -34,7 +34,12 @@ class MissionDataUnavailable(RuntimeError):
     """The pipeline code, its packages or its data are not present on this server."""
 
 
+class MissionBusy(RuntimeError):
+    """A map is already being computed; maps run one at a time so the GPU is never oversubscribed."""
+
+
 _LOCK = threading.Lock()
+_MAP_SLOT = threading.Lock()  # at most one map at a time; a second request is refused (429), not queued
 _STATE: dict = {}
 _IMAGES: OrderedDict[str, bytes] = OrderedDict()
 MAX_IMAGES = 32
@@ -139,10 +144,14 @@ def site(req) -> dict:
 
 def map_query(req) -> dict:
     """Pass/fail and metrics over a region for a window; stores a PNG and returns its id."""
+    if not _MAP_SLOT.acquire(blocking=False):
+        raise MissionBusy("another map is being computed; try again in a few seconds")
     try:
         return _map_query(req)
     except SystemExit as exc:
         raise MissionDataUnavailable(str(exc)) from exc
+    finally:
+        _MAP_SLOT.release()
 
 
 def _site(req) -> dict:
