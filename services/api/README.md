@@ -35,6 +35,11 @@ or `data/horizons` (LOLA preferred over `data/horizons/demo`). Observer height =
 the models and the live endpoints against the shared fixtures. After an agreed contract change,
 regenerate response fixtures with `python tools_write_fixtures.py`.
 
+Standalone deploys: the API only reads files inside this folder. `data/spacecraft.json` is a copy of
+`packages/catalog/src/spacecraft.json` (a test fails if they differ; copy it over after catalog edits),
+and `LUNAR_SPACECRAFT_CATALOG` can point elsewhere. Repo-only inputs (pipeline skylines and DEMs) are
+used when the API runs inside the monorepo, or via `LUNAR_HORIZONS_DIR` / `LUNAR_DEM_DIR`.
+
 Deploying: create a second Vercel project with this folder as its root directory (Vercel runs
 FastAPI apps as Python functions; check their current FastAPI guide for the expected entry file),
 or run `uvicorn app.main:app --host 0.0.0.0 --port $PORT` on any container host. Then set

@@ -22,6 +22,8 @@ from __future__ import annotations
 import math
 from datetime import timedelta
 
+from fastapi import HTTPException
+
 from ..models import TrajectoryEvent, TrajectoryPoint, TrajectoryRequest, TrajectoryResponse
 from .bodies import moon_position_at
 from .spacecraft import load_spacecraft, max_delta_v_km_s, propellant_for_delta_v_km_s
@@ -107,7 +109,10 @@ def _placeholder_transfer(
 
 def compute(req: TrajectoryRequest) -> TrajectoryResponse:
     dep = parse_utc(req.departureUtc)
-    craft = load_spacecraft(req.spacecraftId, req.overrides)
+    try:
+        craft = load_spacecraft(req.spacecraftId, req.overrides)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
     try:
         sol = trajectory_solver.solve_earth_to_moon(

@@ -14,9 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..models import Horizon
-
-API_ROOT = Path(__file__).resolve().parents[2]
-REPO_ROOT = API_ROOT.parents[1]
+from .paths import API_ROOT, repo_root
 
 
 def horizons_dirs() -> list[Path]:
@@ -24,7 +22,9 @@ def horizons_dirs() -> list[Path]:
     env = os.environ.get("LUNAR_HORIZONS_DIR")
     if env:
         dirs.append(Path(env))
-    dirs.append(REPO_ROOT / "pipeline" / "out" / "horizons")
+    repo = repo_root()
+    if repo is not None:
+        dirs.append(repo / "pipeline" / "out" / "horizons")
     dirs.append(API_ROOT / "data" / "horizons")
     dirs.append(API_ROOT / "data" / "horizons" / "demo")
     return dirs

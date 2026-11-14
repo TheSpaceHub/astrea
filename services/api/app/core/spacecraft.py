@@ -1,14 +1,35 @@
-"""Load spacecraft mass / Isp from packages/catalog (shared with the web app)."""
+"""Load spacecraft mass / Isp from the shared catalog (packages/catalog, also used by the web app).
+
+Catalog lookup, first match wins:
+  LUNAR_SPACECRAFT_CATALOG             explicit path
+  <repo>/packages/catalog/src/...      when the API runs inside the monorepo
+  services/api/data/spacecraft.json    bundled copy for standalone deploys; a test keeps it
+                                       identical to the shared catalog
+"""
 from __future__ import annotations
 
 import json
 import math
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..models import MassOverrides
+from .paths import API_ROOT, repo_root
 
-CATALOG = Path(__file__).resolve().parents[4] / "packages" / "catalog" / "src" / "spacecraft.json"
+BUNDLED_CATALOG = API_ROOT / "data" / "spacecraft.json"
+
+
+def catalog_path() -> Path:
+    env = os.environ.get("LUNAR_SPACECRAFT_CATALOG")
+    if env:
+        return Path(env)
+    repo = repo_root()
+    if repo is not None:
+        shared = repo / "packages" / "catalog" / "src" / "spacecraft.json"
+        if shared.is_file():
+            return shared
+    return BUNDLED_CATALOG
 
 # Standard gravity for rocket equation (km/s²) so Δv in km/s matches propellant in kg.
 G0_KM_S2 = 9.80665e-3
@@ -25,7 +46,7 @@ class Spacecraft:
 
 
 def load_spacecraft(spacecraft_id: str, overrides: MassOverrides | None = None) -> Spacecraft:
-    entries = json.loads(CATALOG.read_text(encoding="utf-8"))
+    entries = json.loads(catalog_path().read_text(encoding="utf-8"))
     raw = next((e for e in entries if e["id"] == spacecraft_id), None)
     if raw is None:
         raise ValueError(f"unknown spacecraftId: {spacecraft_id}")
