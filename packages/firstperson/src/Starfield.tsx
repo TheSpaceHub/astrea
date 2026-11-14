@@ -5,19 +5,34 @@ import { useFrame } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
 import {
   AdditiveBlending,
+  BackSide,
   BufferGeometry,
   CanvasTexture,
-  DoubleSide,
+  Color,
   Float32BufferAttribute,
   Group,
+  Matrix4,
   PointsMaterial,
   Quaternion,
+  SphereGeometry,
   SRGBColorSpace,
   Vector3,
 } from "three";
 import catalog from "./data/gaia-visible-v1.json";
 
 const SKY_RADIUS = 15000;
+/**
+ * Milky Way panorama: equirectangular, J2000 equatorial (RA 0→360° left to right, Dec +90°
+ * at the top), with the galactic plane at its real position, so it lines up with the Gaia
+ * stars below. Same look as the vehicle selector's deep-space backdrop.
+ */
+const MILKY_WAY_PANORAMA = "/textures/sky-galaxy/milky-way-equirect.jpg";
+/**
+ * Exposure of the panorama (0–1). Kept low so the band reads clearly on the horizon while
+ * the Sun, Earth, HUD lines and panels stay high-contrast (the selector uses a 72 % dark
+ * veil over the same imagery; this is the 3D equivalent).
+ */
+const MILKY_WAY_EXPOSURE = 0.62;
 const MAX_GAIA_MAGNITUDE = 9;
 const GALAXY_SPRITES = [
   "/textures/sky-galaxy/blb-00.jpg",
@@ -32,6 +47,22 @@ const GALAXY_MARKERS = [
   { direction: [0.055, 0.342, -0.938] as const, size: [190, 115] as const, texture: 2, color: "#ffcfb0", opacity: 0.32 },
   { direction: [0.29, 0.068, -0.956] as const, size: [105, 72] as const, texture: 3, color: "#e1c6ff", opacity: 0.34 },
 ];
+
+/**
+ * A sphere whose built-in UVs follow RA/Dec in the Gaia frame (+X RA 0, +Y RA 90°, +Z north
+ * celestial pole). Three's sphere puts its pole on +Y and starts longitude on −X, so the
+ * geometry is rotated: x_gaia = −x, y_gaia = z, z_gaia = y.
+ */
+function makeCelestialSphere(radius: number) {
+  const geometry = new SphereGeometry(radius, 96, 64);
+  geometry.applyMatrix4(new Matrix4().set(
+    -1, 0, 0, 0,
+    0, 0, 1, 0,
+    0, 1, 0, 0,
+    0, 0, 0, 1,
+  ));
+  return geometry;
+}
 
 function srgbToLinear(channel: number) {
   const value = channel / 255;
@@ -136,6 +167,12 @@ export function Starfield() {
   const glow = useMemo(makeGlowTexture, []);
   const galaxyTextures = useTexture(GALAXY_SPRITES);
   galaxyTextures.forEach((texture) => { texture.colorSpace = SRGBColorSpace; });
+  const milkyWay = useTexture(MILKY_WAY_PANORAMA);
+  milkyWay.colorSpace = SRGBColorSpace;
+  milkyWay.anisotropy = 8;
+  const celestialSphere = useMemo(() => makeCelestialSphere(SKY_RADIUS * 0.985), []);
+  useEffect(() => () => celestialSphere.dispose(), [celestialSphere]);
+  const exposure = useMemo(() => new Color(MILKY_WAY_EXPOSURE, MILKY_WAY_EXPOSURE, MILKY_WAY_EXPOSURE), []);
   useEffect(() => {
     let cancelled = false;
     fetch("/gaia/gaia-dr3-best-v1.bin")
@@ -175,39 +212,15 @@ export function Starfield() {
 
   return (
     <group ref={sky}>
-      <mesh frustumCulled={false} renderOrder={-2}>
-        <sphereGeometry args={[SKY_RADIUS * 0.985, 72, 48]} />
-        <shaderMaterial
-          side={DoubleSide}
-          transparent
+      {/* Celestial sphere with the Milky Way, seen from inside; rotates with the stars. */}
+      <mesh geometry={celestialSphere} frustumCulled={false} renderOrder={-3}>
+        <meshBasicMaterial
+          map={milkyWay}
+          color={exposure}
+          side={BackSide}
           depthWrite={false}
           toneMapped={false}
-          blending={AdditiveBlending}
-          vertexShader={`varying vec3 vSkyDir; void main() { vSkyDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`}
-          fragmentShader={`
-            varying vec3 vSkyDir;
-            float skyNoise(vec2 p) {
-              vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0-2.0*f);
-              float a = fract(sin(dot(i, vec2(127.1,311.7))) * 43758.5453);
-              float b = fract(sin(dot(i+vec2(1.0,0.0), vec2(127.1,311.7))) * 43758.5453);
-              float c = fract(sin(dot(i+vec2(0.0,1.0), vec2(127.1,311.7))) * 43758.5453);
-              float d = fract(sin(dot(i+vec2(1.0,1.0), vec2(127.1,311.7))) * 43758.5453);
-              return mix(mix(a,b,f.x), mix(c,d,f.x), f.y);
-            }
-            void main() {
-              vec3 d = normalize(vSkyDir);
-              vec3 galacticNorth = normalize(vec3(-0.843, -0.191, 0.456));
-              float latitude = abs(dot(d, galacticNorth));
-              float band = exp(-latitude * 23.0);
-              vec2 uv = vec2(atan(d.z, d.x) * 12.0, asin(clamp(d.y,-1.0,1.0)) * 38.0);
-              float clouds = skyNoise(uv * 0.55) * 0.64 + skyNoise(uv * 1.8) * 0.36;
-              float dustLane = smoothstep(0.36, 0.78, skyNoise(uv * 0.72 + 9.0));
-              float emission = band * (0.045 + clouds * 0.22) * (0.52 + dustLane * 0.48);
-              vec3 nebula = mix(vec3(0.16,0.28,0.68), vec3(0.62,0.31,0.64), smoothstep(0.15,0.95,clouds));
-              nebula += vec3(0.22,0.20,0.12) * pow(clouds, 3.0);
-              gl_FragColor = vec4(nebula, emission);
-            }
-          `}
+          fog={false}
         />
       </mesh>
       {GALAXY_MARKERS.map((galaxy, index) => {

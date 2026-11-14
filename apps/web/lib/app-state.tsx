@@ -106,6 +106,12 @@ interface AppState {
   stepMinutes: number;
   setTimeWindow(startUtc: string, endUtc: string, stepMinutes: number): void;
   applyPreset(presetId: (typeof RANGE_PRESETS)[number]["id"]): void;
+  /** Set by Plan a launch when the flight animation lands; /explore plays the touchdown. */
+  landingPending: boolean;
+  setLandingPending(v: boolean): void;
+  /** Arrival time of the last computed trajectory (TrajectoryResponse.arrivalUtc). */
+  arrivalUtc: string | null;
+  setArrivalUtc(utc: string | null): void;
   homeResetCount: number;
   resetToHome(): void;
 }
@@ -127,6 +133,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [stayStartDate, setStayStartDateRaw] = useState(DEFAULT_STAY_START_DATE);
   const [stayEndDate, setStayEndDateRaw] = useState(DEFAULT_STAY_END_DATE);
   const [timeIndex, setTimeIndex] = useState(0);
+  const [landingPending, setLandingPending] = useState(false);
+  const [arrivalUtc, setArrivalUtc] = useState<string | null>(null);
   const [stepMinutes, setStepMinutes] = useState<number>(RANGE_PRESETS[0].stepMinutes);
   const [showRiskOverlay3D, setShowRiskOverlay3D] = useState(false);
   const [homeResetCount, setHomeResetCount] = useState(0);
@@ -247,6 +255,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       applyPreset,
       homeResetCount,
       resetToHome,
+      landingPending,
+      setLandingPending,
+      arrivalUtc,
+      setArrivalUtc,
     }),
     [
       advanced,
@@ -274,6 +286,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       applyPreset,
       homeResetCount,
       resetToHome,
+      landingPending,
+      arrivalUtc,
     ],
   );
 

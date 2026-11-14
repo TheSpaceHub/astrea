@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sites, siteById, spacecraftById } from "@lunar/catalog";
 import type { SpaceCameraFocus } from "@lunar/scene3d";
+import { useRouter } from "next/navigation";
 import type { BodiesResponse, TrajectoryResponse } from "@lunar/contracts";
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
@@ -31,7 +32,10 @@ export default function PlanPage() {
     stayStartDate,
     stayEndDate,
     advanced,
+    setLandingPending,
+    setArrivalUtc,
   } = useAppState();
+  const router = useRouter();
 
   const site = siteById(siteId) ?? sites[0];
   const stayMetrics = useMemo(
@@ -63,6 +67,8 @@ export default function PlanPage() {
   const [hoveringLaunch, setHoveringLaunch] = useState(false);
   const [cameraOverride, setCameraOverride] = useState<SpaceCameraFocus | null>(null);
   const hoverTimeoutRef = useRef<number | null>(null);
+  /** True once a launched flight has played to the end (not when the scrubber is dragged). */
+  const [arrived, setArrived] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -152,6 +158,7 @@ export default function PlanPage() {
         const next = prev + dt * 0.058;
         if (next >= 1) {
           setPlaying(false);
+          setArrived(true);
           return 1;
         }
         return next;
@@ -161,6 +168,20 @@ export default function PlanPage() {
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
   }, [playing]);
+
+  // Touchdown: hand over to Stand on the Moon at the same site and arrival time.
+  function goToSurface() {
+    if (traj) setArrivalUtc(traj.arrivalUtc);
+    setLandingPending(true);
+    router.push("/explore?landing=1");
+  }
+
+  useEffect(() => {
+    if (!arrived || !launched || !traj) return;
+    const id = window.setTimeout(goToSurface, 1200);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrived, launched, traj]);
 
   function handleLaunchMouseEnter() {
     if (hoverTimeoutRef.current !== null) {
@@ -191,6 +212,7 @@ export default function PlanPage() {
     if (progress >= 1) setProgress(0);
     setCameraOverride(null);
     setHoveringLaunch(false);
+    setArrived(false);
     setLaunched(true);
     setPlaying(true);
   }
@@ -302,6 +324,7 @@ export default function PlanPage() {
                       hoverTimeoutRef.current = null;
                     }
                     setPlaying(false);
+                    setArrived(false);
                     setLaunched(false);
                     setHoveringLaunch(false);
                     setCameraOverride(null);
@@ -326,6 +349,10 @@ export default function PlanPage() {
                   }}
                 />
               </div>
+
+              <button type="button" className="text-action-btn" onClick={goToSurface}>
+                {arrived ? `Touchdown · ${site.name} — landing…` : `Land at ${site.name} \u2192`}
+              </button>
 
               <details className="details-dropdown">
                 <summary>Telemetry</summary>
