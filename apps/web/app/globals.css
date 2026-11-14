@@ -27,3 +27,7 @@ button, select { background: #151a28; color: inherit; border: 1px solid #2a3350;
 .explore-stop { position: absolute; top: 16px; right: 16px; z-index: 1; background: #080b13b8; backdrop-filter: blur(12px); }
 @media (max-width: 700px) { .explore-hud { left: 12px; bottom: 12px; right: 12px; } .explore-stop { top: 12px; right: 12px; } }
 @media (max-width: 700px) { main { flex-direction: column; } .panel { width: auto; border-left: 0; border-top: 1px solid #1c2030; max-height: 40vh; } }
+.mc-label { font-size: 11px; letter-spacing: .04em; padding: 1px 6px; border-radius: 8px; background: rgba(5,8,16,.55); border: 1px solid rgba(255,255,255,.12); white-space: nowrap; pointer-events: none; transform: translateY(-14px); }
+.mc-earth { color: #8fc7ff; } .mc-sun { color: #ffd24a; }
+.panel label { display: flex; gap: 6px; align-items: center; margin: 4px 0; font-size: 14px; }
+.panel .row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }

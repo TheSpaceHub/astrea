@@ -34,7 +34,13 @@ export function SpaceScene({
 }: SpaceSceneProps) {
   const sample = bodies?.samples[Math.min(timeIndex, (bodies?.samples.length ?? 1) - 1)];
   const moonPos: Vec3 = sample ? eciToScene(sample.moonPosKm) : [384.4, 0, 0];
-  const sunDir: Vec3 = sample ? eciToScene(sample.sunPosKm) : [1e5, 0, 0];
+  const sunEci: Vec3 = sample ? eciToScene(sample.sunPosKm) : [1e5, 0, 0];
+  // Place a visible Sun marker along the true direction (AU is too far to read at Moon scale).
+  const sunMarker = useMemo(() => {
+    const len = Math.hypot(sunEci[0], sunEci[1], sunEci[2]) || 1;
+    const d = 1200; // scene units (~1.2e6 km) — far past the Moon, correct bearing
+    return [ (sunEci[0] / len) * d, (sunEci[1] / len) * d, (sunEci[2] / len) * d ] as Vec3;
+  }, [sunEci]);
   const path = useMemo(() => trajectory?.points.map((p) => eciToScene(p.posKm)) ?? [], [trajectory]);
   const ship = path.length ? path[Math.round(trajectoryProgress * (path.length - 1))] : null;
   const target: Vec3 = focus === "moon" ? moonPos : [0, 0, 0];
@@ -49,12 +55,18 @@ export function SpaceScene({
     >
       <color attach="background" args={["#000005"]} />
       <Stars radius={5e5} depth={1e5} count={4000} factor={2e4} fade={false} />
-      <ambientLight intensity={0.08} />
-      <directionalLight position={sunDir} intensity={2.5} />
+      <ambientLight intensity={0.15} />
+      <directionalLight position={sunMarker} intensity={2.5} />
 
       <mesh>{/* Earth at the origin */}
         <sphereGeometry args={[EARTH_RADIUS_KM * k, 48, 32]} />
         <meshStandardMaterial color="#2a5db0" />
+      </mesh>
+
+      {/* Sun marker: true direction from Earth, scaled in for visual checks */}
+      <mesh position={sunMarker}>
+        <sphereGeometry args={[25, 24, 24]} />
+        <meshBasicMaterial color="#fff2a8" />
       </mesh>
 
       <group position={moonPos}>

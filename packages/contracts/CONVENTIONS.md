@@ -8,8 +8,8 @@
 | Moon radius | 1737.4 km reference sphere. Elevations are metres above it. |
 | Earth coordinates | Geodetic latitude/longitude, east-positive. |
 | Azimuth | Degrees clockwise from local north through east, 0..360. |
-| Elevation | Degrees above the ideal local horizontal plane. The terrain skyline is reported separately in `horizon`. |
-| `visible` | Body centre above the terrain skyline at its azimuth (above 0° if `useTerrain` is false). |
+| Elevation | Degrees above the ideal local horizontal plane (body centre). The terrain skyline is reported separately in `horizon`. |
+| `visible` | Upper limb of the apparent disk above the terrain skyline at that azimuth (above 0° if `useTerrain` is false or no skyline). Uses IAU radii for Sun/Earth angular semi-diameter. |
 | Space positions | km, Earth-centred inertial J2000 (`ECI_J2000`). |
 | Surface positions | metres, local East-North-Up at the site. |
 | Polar map rasters | South polar stereographic, metres, true scale at the pole, same projection as the LOLA polar grids. |

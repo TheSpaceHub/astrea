@@ -14,15 +14,12 @@ steps/    one script per step, run in order
 | 1 | `steps/01_download.py` | `downloads` in `sources.json` | `raw/*` (resumable; `--list` shows sizes, pass an id or group to fetch just that) |
 | 2 | `steps/02_height_tiles.py` | LOLA polar DEM | `out/elevation/...` 16-bit PNG height tiles + global low-res heightmap |
 | 3 | `steps/03_slope.py` | DEM | `out/slope.png` |
-| 4 | `steps/04_horizons.py` | DEM | `out/horizons/<site-id>.json` skyline (azDeg[], elDeg[]) per catalog site, plus a coarse grid |
+| 4 | `steps/04_horizons.py` | DEM | `out/horizons/<site-id>.json` skyline (Moon-fixed raycast, bilinear DEM). `"source": "lola"` or `"demo"`. `--copy-api` → `services/api/data/horizons/` (demo → `.../demo/`). Optional `_grid.json` |
 | 5 | `steps/05_illumination.py` | PGDA average illumination / Earth visibility rasters (or your own from step 4) | `out/illumination.png`, `out/earth_visibility.png` |
 | 6 | `steps/06_risk.py` | steps 3 and 5 | `out/risk.png` = one score from sunlight, Earth visibility and slope |
 | 7 | `steps/07_publish.py` | `out/*` | copies to `apps/web/public/layers` (or uploads to the object store) and writes `manifest.json` |
 | 8 | `steps/08_convert_gaia.py` | `catalog-gaia-dr3-tiny/` | `out/gaia/gaia-dr3-tiny-v1.bin` + metadata JSON, compact 3D star point cloud |
-| 9 | `steps/09_prepare_scene_textures.mjs` | NASA CGI Moon Kit TIFFs | browser Moon color/elevation maps |
-| 10 | `steps/10_prepare_esqueleton_site.mjs` | Gaia Sky 8k Moon maps + Site 04 5 m DEM under `raw/` | `apps/web/public/textures/moon-site04/*` |
-| 11 | `steps/11_publish_gaia_best.mjs` | `out/gaia/gaia-dr3-best-v1.*` | `apps/web/public/gaia/*` for `/explore` |
-| 12 | `steps/12_prepare_apollo17_assets.mjs` | LROC color, LOLA global DEM, Apollo 17 NAC DTM | `apps/web/public/textures/apollo17/*` |
+| 9 | `steps/09_moon_textures.py` | SVS CGI Moon Kit in `data/visualizacion de la luna/` (`lroc_color_poles_16k.tif`, `ldem_64_uint.tif`) | `apps/web/public/moon/` 8k/4k colour JPEG + relief (slope) PNG for the `/moon` globe |
 
 Already wired into step 1 (real elevation, every pixel is a height):
 
@@ -47,23 +44,9 @@ hours), then height tiles for W2, then horizons for W3.
 All polar rasters stay in south polar stereographic metres. Do not reproject to lat/lon: the
 frontend converts with the manifest's `extentM`.
 
-The Gaia catalog is a separate 3D point-cloud product, not a map layer. The tiny catalog and
-its source descriptor remain under `data/gaia/`. To regenerate the newly supplied best catalog
-and publish it for the viewer, run:
-
-```
-python steps/08_convert_gaia.py --source raw/catalog-gaia-dr3-best/catalog/gaia-dr3-best/particles --out out/gaia --output-prefix gaia-dr3-best-v1 --source-label "Gaia Sky gaia-dr3-best v1 / Gaia DR3 plus Hipparcos"
-node steps/11_publish_gaia_best.mjs
-```
-
-Run `node steps/10_prepare_esqueleton_site.mjs` to prepare the Gaia Sky 8k Moon albedo,
-height and normal maps and crop the supplied Site 04 elevation raster around its four ROI
-centers. The `/explore` mesh uses that 5 m/pixel float DEM at `esqueleton-point`.
-
-For Taurus–Littrow, run `node steps/12_prepare_apollo17_assets.mjs`. It converts the
-available LROC 4k global color map and LOLA 4 px/degree height map. These global maps are
-for background use; the DEM is about 7.6 km/pixel and cannot shape a local landscape. The
-Apollo 17 label `raw/NAC_DTM_APOLLO17.LBL` describes a local 5 m/pixel DEM, but the image
-it references (`raw/NAC_DTM_APOLLO17.TIF`) is not currently present. When that TIFF is
-added, the same step crops a 4 km float32 terrain tile around the Apollo 17 landing site.
-No high-resolution Apollo 17 surface mesh can be generated from the label alone.
+The Gaia catalog is a separate 3D point-cloud product, not a map layer. The prepared catalog
+and its source descriptor are included under `data/gaia/`; the downloaded 197 MiB Gaia Sky
+package stays in ignored `raw/gaia/`. Regenerate the checked-in data with
+`python steps/08_convert_gaia.py --out data/gaia`. See `GAIA_DATA.md` for provenance and the
+binary layout. The frontend does not consume this asset yet: `manifest.json` only describes
+the existing raster layer types, so W2/W1 must wire the point cloud into the scene and deploy it.

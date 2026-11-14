@@ -45,7 +45,7 @@ export const BodyAngles = z.object({
   azDeg: z.number(), // clockwise from local north through east, 0..360
   elDeg: z.number(), // above the ideal horizontal plane, -90..90
   rangeKm: z.number(),
-  visible: z.boolean(), // el > terrain skyline at that azimuth
+  visible: z.boolean(), // upper limb above terrain skyline (or 0° if no terrain)
 });
 export const EphemerisSample = z.object({ utc: Utc, sun: BodyAngles, earth: BodyAngles });
 export const EphemerisResponse = z.object({
