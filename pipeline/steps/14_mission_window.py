@@ -53,9 +53,12 @@ from pathlib import Path
 
 import os
 
+os.environ.setdefault("NUMBA_CACHE_DIR", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".numba_cache", "step14"))  # own cache: steps loaded from here must not share step 13's
 os.environ.setdefault("GDAL_NUM_THREADS", "ALL_CPUS")  # decompress skyline blocks on all cores (7x faster reads)
 
 import numpy as np
+if not hasattr(np, "row_stack"):  # numba-cuda <= 0.30 still references np.row_stack (removed in NumPy 2.4)
+    np.row_stack = np.vstack
 import rasterio
 from numba import cuda, njit, prange
 from rasterio.windows import Window
@@ -68,6 +71,7 @@ OUT_DIR = PIPELINE / "out" / "mission_window"
 def _load(name, file):
     spec = importlib.util.spec_from_file_location(name, PIPELINE / "steps" / file)
     mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod  # lets Numba's on-disk cache re-import the module by name
     spec.loader.exec_module(mod)
     return mod
 

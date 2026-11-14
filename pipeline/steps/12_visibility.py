@@ -44,6 +44,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
+if not hasattr(np, "row_stack"):  # numba-cuda <= 0.30 still references np.row_stack (removed in NumPy 2.4)
+    np.row_stack = np.vstack
 import rasterio
 from numba import njit, prange
 from rasterio.enums import Resampling
@@ -263,7 +265,7 @@ _TWO_PI = np.float32(2 * math.pi)
 _HALF_PI = np.float32(0.5 * math.pi)
 
 
-@cuda.jit(device=True, fastmath=True)
+@cuda.jit(device=True)
 def _height_gpu(z, x0, y0, inv_res, x, y):
     c = (x - x0) * inv_res - f32(0.5)
     r = (y0 - y) * inv_res - f32(0.5)
@@ -277,7 +279,7 @@ def _height_gpu(z, x0, y0, inv_res, x, y):
             + fr * ((f32(1) - fc) * z[i + 1, j] + fc * z[i + 1, j + 1]))
 
 
-@cuda.jit(fastmath=True)
+@cuda.jit
 def horizons_gpu(z, x0, y0, res, px, py, s_north, n_az, max_dist, out):
     tid = cuda.grid(1)
     n = px.shape[0]
@@ -321,7 +323,7 @@ def horizons_gpu(z, x0, y0, res, px, py, s_north, n_az, max_dist, out):
     out[p, a] = best
 
 
-@cuda.jit(device=True, fastmath=True)
+@cuda.jit(device=True)
 def _disc_fraction_gpu(elev, horizon, ang_rad):
     u = (elev - horizon) / ang_rad
     if u >= f32(1):
@@ -331,7 +333,7 @@ def _disc_fraction_gpu(elev, horizon, ang_rad):
     return f32(1) - (math.acos(u) - u * math.sqrt(f32(1) - u * u)) / _PI
 
 
-@cuda.jit(fastmath=True)
+@cuda.jit
 def stats_gpu(hor, pos, east, north, up, normal, vec, rad_km, t0, t1, is_sun, dark_thr,
               fsum, anyc, run, runs, run_total, run_max, power):
     """Advance per-pixel running statistics over time steps [t0, t1) for one body."""

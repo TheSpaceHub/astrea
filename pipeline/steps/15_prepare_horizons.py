@@ -25,6 +25,10 @@ Run (pipeline venv):
 """
 from __future__ import annotations
 
+import os
+
+os.environ.setdefault("NUMBA_CACHE_DIR", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".numba_cache", "step15"))  # own cache: steps loaded from here must not share step 13's
+
 import argparse
 import importlib.util
 import math
@@ -38,6 +42,8 @@ from rasterio.windows import Window
 PIPELINE = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("step13", PIPELINE / "steps" / "13_global_horizons.py")
 S13 = importlib.util.module_from_spec(_spec)
+import sys  # noqa: E402
+sys.modules.setdefault("step13", S13)  # lets Numba's on-disk cache re-import the module by name
 _spec.loader.exec_module(S13)
 
 SRC_DIR = S13.OUT_DIR
