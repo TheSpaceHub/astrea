@@ -17,8 +17,8 @@ uvicorn app.main:app --reload --port 8000     # docs at http://localhost:8000/do
 pytest                                        # contract tests
 ```
 
-`/ephemeris` uses Skyfield + **DE440s / MOON_ME** for Sun/Earth az/el (kernels auto-download
-via `tools_download_kernels.py`). If kernels fail, it falls back to the JPL Horizons HTTP API.
+`/ephemeris` uses Skyfield + **DE440s / MOON_ME** for Sun/Earth az/el (kernels installed with
+`tools_download_kernels.py`; the API never downloads them itself, see Deploying below).
 With `useTerrain=true` it loads a skyline from `LUNAR_HORIZONS_DIR`, `pipeline/out/horizons`,
 or `data/horizons` (LOLA preferred over `data/horizons/demo`). Observer height = DEM (if present)
 + `heightM`. Visibility uses the upper limb (solar/terrestrial angular radius).
@@ -40,9 +40,15 @@ Standalone deploys: the API only reads files inside this folder. `data/spacecraf
 and `LUNAR_SPACECRAFT_CATALOG` can point elsewhere. Repo-only inputs (pipeline skylines and DEMs) are
 used when the API runs inside the monorepo, or via `LUNAR_HORIZONS_DIR` / `LUNAR_DEM_DIR`.
 
-Deploying: create a second Vercel project with this folder as its root directory (Vercel runs
-FastAPI apps as Python functions; check their current FastAPI guide for the expected entry file),
-or run `uvicorn app.main:app --host 0.0.0.0 --port $PORT` on any container host. Then set
-`NEXT_PUBLIC_API_URL` in the web project and `CORS_ORIGINS` here.
+Deploying (Render): `render.yaml` at the repo root is a Render Blueprint for this API. Its build
+step runs `python tools_download_kernels.py`, so every deploy ships with the ~45 MB of NAIF kernels
+already on disk; requests never download anything. Set `CORS_ORIGINS` to the web app's URL, then
+put the API URL in the web project's `NEXT_PUBLIC_API_URL`. Any other host works the same way:
+install requirements, run the kernel tool at build time, start
+`uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
 
-Keep responses under 4.5 MB (Vercel limit): cap sample counts, and let the client ask for coarser steps.
+Runtime behaviour: missing kernels give 503, times outside 1850-01-01..2150-01-01 give 422.
+`LUNAR_HORIZONS_FALLBACK=1` makes /ephemeris query JPL Horizons when kernels are missing (one HTTP
+request per body per sample; for local use only).
+
+Keep responses small (a few MB at most): cap sample counts, and let the client ask for coarser steps.

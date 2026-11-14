@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
 
-from .kernels import KERNELS, REQUIRED, ensure_kernels, kernels_present
+from .kernels import KERNELS, REQUIRED, KernelsMissing, OutOfCoverage, ensure_kernels, kernels_present
 
 # Re-export for callers / validation scripts
 __all__ = ["BodySighting", "ensure_ready", "observe_from_site", "kernels_present"]
@@ -19,7 +19,10 @@ class BodySighting:
 
 
 def ensure_ready() -> None:
-    """Download NAIF kernels if missing, then load the Skyfield engine."""
+    """Download NAIF kernels if missing, then load the Skyfield engine.
+
+    For scripts and setup only (validation, tools). Request handlers never call this.
+    """
     if not kernels_present():
         ensure_kernels()
     _engine.cache_clear()
@@ -29,9 +32,9 @@ def ensure_ready() -> None:
 def _engine():
     if not kernels_present():
         missing = [n for n in REQUIRED if not (KERNELS / n).is_file()]
-        raise FileNotFoundError(
-            f"SPICE/Skyfield kernels missing in {KERNELS}: {', '.join(missing)}. "
-            "Run: python tools_download_kernels.py"
+        raise KernelsMissing(
+            f"ephemeris kernels missing in {KERNELS}: {', '.join(missing)}. "
+            "Install them with: python tools_download_kernels.py"
         )
     from skyfield.api import Loader, PlanetaryConstants
 
@@ -69,15 +72,18 @@ def observe_from_site(
     height_m: float,
 ) -> tuple[BodySighting, BodySighting]:
     """Return (sun, earth) az/el/range as seen from a lunar surface site."""
-    if not kernels_present():
-        ensure_ready()
+    from skyfield.errors import EphemerisRangeError
+
     ts, eph, pc, frame, _ = _engine()
     t = ts.from_datetime(utc)
     moon = eph["moon"]
     site = moon + pc.build_latlon_degrees(frame, lat_deg, lon_deg, elevation_m=height_m)
 
     def sight(target) -> BodySighting:
-        alt, az, distance = site.at(t).observe(target).apparent().altaz()
+        try:
+            alt, az, distance = site.at(t).observe(target).apparent().altaz()
+        except EphemerisRangeError as e:
+            raise OutOfCoverage(str(e)) from e
         return BodySighting(
             az_deg=float(az.degrees) % 360.0,
             el_deg=float(alt.degrees),

@@ -16,7 +16,7 @@ def test_shackleton_loads_horizon():
     )
     assert res.horizon is not None
     assert len(res.horizon.azDeg) == len(res.horizon.elDeg) >= 4
-    # Body az/el depend on whether SPICE kernels are present (absent in CI).
+    # Kernels are installed in CI (tools_download_kernels.py); without them this test gets a 503.
     # Only check that visibility is a coherent boolean against the skyline.
     sun, earth = res.samples[0].sun, res.samples[0].earth
     assert isinstance(sun.visible, bool) and isinstance(earth.visible, bool)

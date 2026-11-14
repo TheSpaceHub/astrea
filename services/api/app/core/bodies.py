@@ -10,21 +10,25 @@ from datetime import datetime
 
 from ..models import BodiesRequest, BodiesResponse, BodiesSample
 from . import skyfield_eph
-from .kernels import kernels_present
+from .kernels import OutOfCoverage, check_coverage
 from .rotations import matrix_to_quat_xyzw
 from .timeutil import parse_utc
 
 
 def _state_at(utc: datetime) -> tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float, float]]:
     """Return (moonPosKm, sunPosKm, moonQuat_xyzw)."""
-    if not kernels_present():
-        skyfield_eph.ensure_ready()
+    from skyfield.errors import EphemerisRangeError
+
+    check_coverage(utc)
     ts, eph, _pc, frame, _name = skyfield_eph._engine()
     t = ts.from_datetime(utc)
 
-    earth = eph["earth"].at(t)
-    moon = eph["moon"].at(t)
-    sun = eph["sun"].at(t)
+    try:
+        earth = eph["earth"].at(t)
+        moon = eph["moon"].at(t)
+        sun = eph["sun"].at(t)
+    except EphemerisRangeError as e:
+        raise OutOfCoverage(str(e)) from e
     # Barycentric ICRF difference ≈ geometric Earth-centred J2000 (good for the space scene).
     moon_pos = tuple(float(v) for v in (moon.position.km - earth.position.km))
     sun_pos = tuple(float(v) for v in (sun.position.km - earth.position.km))

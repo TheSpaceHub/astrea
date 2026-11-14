@@ -1,7 +1,13 @@
-"""NAIF kernel paths and download (DE440s + lunar orientation)."""
+"""NAIF kernel paths, coverage, and download (DE440s + lunar orientation).
+
+Kernels are installed ahead of time (`python tools_download_kernels.py`, e.g. in the deploy's
+build step). Request handlers never download: if the files are missing they raise
+`KernelsMissing`, which the API turns into a 503.
+"""
 from __future__ import annotations
 
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 KERNELS = Path(__file__).resolve().parents[2] / "kernels"
@@ -15,6 +21,29 @@ FILES = {
 }
 
 REQUIRED = tuple(FILES.keys())
+
+COVERAGE_START = datetime(1850, 1, 1, tzinfo=timezone.utc)
+COVERAGE_END = datetime(2150, 1, 1, tzinfo=timezone.utc)
+
+
+class KernelsMissing(FileNotFoundError):
+    """The NAIF kernels are not installed on this server."""
+
+
+class OutOfCoverage(ValueError):
+    """A requested time is outside the ephemeris coverage."""
+
+
+def check_coverage(*times: datetime) -> None:
+    """Raise OutOfCoverage unless every time is inside [COVERAGE_START, COVERAGE_END].
+
+    DE440s covers 1849-12-26 to 2150-01-22; the bounds leave a small margin.
+    """
+    for t in times:
+        if not COVERAGE_START <= t <= COVERAGE_END:
+            raise OutOfCoverage(
+                f"{t.isoformat()} is outside the ephemeris coverage "
+                f"({COVERAGE_START.date()} to {COVERAGE_END.date()})")
 
 
 def kernels_present() -> bool:
