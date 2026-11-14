@@ -4,7 +4,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
 import {
-  BackSide, Float32BufferAttribute, Group, NoColorSpace, PlaneGeometry, SRGBColorSpace, Vector2,
+  BackSide, Float32BufferAttribute, Group, MeshStandardMaterial, NoColorSpace, PlaneGeometry, SRGBColorSpace, Vector2,
 } from "three";
 import { azElToEnu, enuToScene, type EphemerisSample, type Vec3 } from "@lunar/contracts";
 
@@ -17,6 +17,8 @@ export interface SurfaceWorldProps {
   siteId?: string;
   /** Optional 801x801 float32 crop of the Site 04 surface DEM. */
   site04Elevations?: Float32Array | null;
+  /** Optional 241x241 50 m/pixel Site 04 DEM for the outer horizon. */
+  site04OuterElevations?: Float32Array | null;
   /** Base URL of W4 terrain tiles. */
   terrainUrl?: string | null;
 }
@@ -27,6 +29,8 @@ const GROUND_SIZE_M = 12_000;
 const GROUND_SEGMENTS = 256;
 const SITE04_GRID_SIZE = 801;
 const SITE04_EXTENT_M = 4000;
+const SITE04_OUTER_GRID_SIZE = 241;
+const SITE04_OUTER_EXTENT_M = 12000;
 
 function skyPoint(azDeg: number, elDeg: number): Vec3 {
   const [e, n, u] = azElToEnu(azDeg, elDeg);
@@ -114,7 +118,7 @@ function createSite04TerrainGeometry(elevations: Float32Array, siteLatDeg: numbe
     const projectedY = positions.getY(i);
     const east = projectedX * cosLon - projectedY * sinLon;
     const north = projectedX * sinLon + projectedY * cosLon;
-    const row = SITE04_GRID_SIZE - 1 - Math.floor(i / SITE04_GRID_SIZE);
+    const row = Math.floor(i / SITE04_GRID_SIZE);
     const column = i % SITE04_GRID_SIZE;
     const terrainHeight = elevations[row * SITE04_GRID_SIZE + column];
     positions.setX(i, east);
@@ -134,11 +138,63 @@ function createSite04TerrainGeometry(elevations: Float32Array, siteLatDeg: numbe
   return geometry;
 }
 
-function LunarGround({ siteLatDeg, siteLonDeg, siteId, site04Elevations }: {
+function createSite04OuterGeometry(elevations: Float32Array, siteLatDeg: number, siteLonDeg: number) {
+  const segments = SITE04_OUTER_GRID_SIZE - 1;
+  const geometry = new PlaneGeometry(SITE04_OUTER_EXTENT_M, SITE04_OUTER_EXTENT_M, segments, segments);
+  const positions = geometry.attributes.position;
+  const uv = new Float32Array(positions.count * 2);
+  const lonRotation = (siteLonDeg * Math.PI) / 180;
+  const curvatureFactor = 1 / (2 * MOON_RADIUS_M);
+  const cosLon = Math.cos(lonRotation);
+  const sinLon = Math.sin(lonRotation);
+
+  for (let i = 0; i < positions.count; i += 1) {
+    const projectedX = positions.getX(i);
+    const projectedY = positions.getY(i);
+    const east = projectedX * cosLon - projectedY * sinLon;
+    const north = projectedX * sinLon + projectedY * cosLon;
+    const row = Math.floor(i / SITE04_OUTER_GRID_SIZE);
+    const column = i % SITE04_OUTER_GRID_SIZE;
+    const terrainHeight = elevations[row * SITE04_OUTER_GRID_SIZE + column];
+    positions.setX(i, east);
+    positions.setY(i, north);
+    positions.setZ(i, terrainHeight - (east * east + north * north) * curvatureFactor);
+    const [lat, lon] = destination(siteLatDeg, siteLonDeg, east, north);
+    uv[i * 2] = ((lon + 180) / 360 + 1) % 1;
+    uv[i * 2 + 1] = Math.max(0, Math.min(1, (lat + 90) / 180));
+  }
+
+  // Leave a square opening for the 5 m/pixel near-field mesh. Its edges align
+  // with this grid, so both surfaces meet without a visible overlap.
+  const indices: number[] = [];
+  const rowLength = SITE04_OUTER_GRID_SIZE;
+  for (let row = 0; row < segments; row += 1) {
+    const y0 = SITE04_OUTER_EXTENT_M / 2 - row * (SITE04_OUTER_EXTENT_M / segments);
+    const y1 = y0 - SITE04_OUTER_EXTENT_M / segments;
+    for (let column = 0; column < segments; column += 1) {
+      const x0 = -SITE04_OUTER_EXTENT_M / 2 + column * (SITE04_OUTER_EXTENT_M / segments);
+      const x1 = x0 + SITE04_OUTER_EXTENT_M / segments;
+      if (x0 >= -SITE04_EXTENT_M / 2 && x1 <= SITE04_EXTENT_M / 2 && y1 >= -SITE04_EXTENT_M / 2 && y0 <= SITE04_EXTENT_M / 2) continue;
+      const a = row * rowLength + column;
+      const b = (row + 1) * rowLength + column;
+      const c = b + 1;
+      const d = a + 1;
+      indices.push(a, b, d, b, c, d);
+    }
+  }
+  geometry.setIndex(indices);
+  geometry.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+  positions.needsUpdate = true;
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function LunarGround({ siteLatDeg, siteLonDeg, siteId, site04Elevations, site04OuterElevations }: {
   siteLatDeg: number;
   siteLonDeg: number;
   siteId: string;
   site04Elevations: Float32Array | null;
+  site04OuterElevations: Float32Array | null;
 }) {
   const [moonColor, moonHeight, moonNormal] = useTexture([
     "/textures/moon-site04/albedo-8k.jpg",
@@ -151,22 +207,57 @@ function LunarGround({ siteLatDeg, siteLonDeg, siteId, site04Elevations }: {
     }
     return createLocalTerrainGeometry(siteLatDeg, siteLonDeg);
   }, [site04Elevations, siteId, siteLatDeg, siteLonDeg]);
+  const outerGeometry = useMemo(() => {
+    if (siteId !== "esqueleton-point" || site04OuterElevations?.length !== SITE04_OUTER_GRID_SIZE ** 2) return null;
+    return createSite04OuterGeometry(site04OuterElevations, siteLatDeg, siteLonDeg);
+  }, [site04OuterElevations, siteId, siteLatDeg, siteLonDeg]);
   moonColor.colorSpace = SRGBColorSpace;
   moonHeight.colorSpace = NoColorSpace;
   moonNormal.colorSpace = NoColorSpace;
 
+  const material = useMemo(() => {
+    const result = new MeshStandardMaterial({
+      map: moonColor,
+      bumpMap: moonHeight,
+      bumpScale: 2.5,
+      normalMap: moonNormal,
+      normalScale: new Vector2(0.32, 0.32),
+      roughness: 1,
+      metalness: 0,
+    });
+    result.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vLunarPosition;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLunarPosition = position;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>
+          varying vec3 vLunarPosition;
+          float lunarHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float lunarNoise(vec2 p) {
+            vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(lunarHash(i), lunarHash(i + vec2(1.0, 0.0)), f.x), mix(lunarHash(i + vec2(0.0, 1.0)), lunarHash(i + vec2(1.0, 1.0)), f.x), f.y);
+          }
+        `)
+        .replace("#include <map_fragment>", `#include <map_fragment>
+          float regolith = lunarNoise(vLunarPosition.xy * 0.055) * 0.52
+            + lunarNoise(vLunarPosition.xy * 0.23) * 0.28
+            + lunarNoise(vLunarPosition.xy * 1.1) * 0.20;
+          float fineGrain = lunarNoise(vLunarPosition.xy * 4.6);
+          float lunarDetail = 0.74 + regolith * 0.38 + (fineGrain - 0.5) * 0.13;
+          diffuseColor.rgb *= vec3(lunarDetail * 1.015, lunarDetail, lunarDetail * 0.975);
+        `);
+    };
+    result.customProgramCacheKey = () => "site04-regolith-detail-v1";
+    return result;
+  }, [moonColor, moonHeight, moonNormal]);
+
   return (
-    <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-      <meshStandardMaterial
-        map={moonColor}
-        bumpMap={moonHeight}
-        bumpScale={2.5}
-        normalMap={moonNormal}
-        normalScale={new Vector2(0.32, 0.32)}
-        roughness={1}
-        metalness={0}
-      />
-    </mesh>
+    <>
+      {outerGeometry && <mesh geometry={outerGeometry} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <meshStandardMaterial map={moonColor} bumpMap={moonHeight} bumpScale={1.4} roughness={1} metalness={0} />
+      </mesh>}
+      <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} receiveShadow material={material} />
+    </>
   );
 }
 
@@ -217,7 +308,7 @@ function EarthAtHorizon({ position }: { position: Vec3 }) {
   );
 }
 
-export function SurfaceWorld({ sample, siteLatDeg = 0, siteLonDeg = 0, siteId = "", site04Elevations = null }: SurfaceWorldProps) {
+export function SurfaceWorld({ sample, siteLatDeg = 0, siteLonDeg = 0, siteId = "", site04Elevations = null, site04OuterElevations = null }: SurfaceWorldProps) {
   const sun = sample ? skyPoint(sample.sun.azDeg, sample.sun.elDeg) : [SKY_M * 0.6, SKY_M * 0.45, -SKY_M * 0.66] as Vec3;
   const earth = sample ? skyPoint(sample.earth.azDeg, sample.earth.elDeg) : [-SKY_M * 0.2, SKY_M * 0.45, -SKY_M * 0.87] as Vec3;
   const sunRadius = SKY_M * 0.00465;
@@ -228,7 +319,7 @@ export function SurfaceWorld({ sample, siteLatDeg = 0, siteLonDeg = 0, siteId = 
       <ambientLight intensity={0.42} />
       <hemisphereLight args={["#a5b7d9", "#4b4031", 0.32]} />
       <directionalLight position={sun} intensity={3.8} color="#fff4d8" />
-      <LunarGround siteLatDeg={siteLatDeg} siteLonDeg={siteLonDeg} siteId={siteId} site04Elevations={site04Elevations} />
+      <LunarGround siteLatDeg={siteLatDeg} siteLonDeg={siteLonDeg} siteId={siteId} site04Elevations={site04Elevations} site04OuterElevations={site04OuterElevations} />
       <mesh position={sun}>
         <sphereGeometry args={[sunRadius, 48, 32]} />
         <meshBasicMaterial color="#fff8e6" toneMapped={false} />

@@ -38,6 +38,7 @@ export default function ExplorePage() {
   const earthAngles = skySample.earth;
   const [source, setSource] = useState<PoseSource | null>(null);
   const [site04Elevations, setSite04Elevations] = useState<Float32Array | null>(null);
+  const [site04OuterElevations, setSite04OuterElevations] = useState<Float32Array | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isTouch, setIsTouch] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
@@ -52,16 +53,21 @@ export default function ExplorePage() {
   useEffect(() => {
     if (site.id !== "esqueleton-point") {
       setSite04Elevations(null);
+      setSite04OuterElevations(null);
       return;
     }
     let cancelled = false;
-    fetch("/textures/moon-site04/site04-dem.f32")
-      .then((response) => {
-        if (!response.ok) throw new Error(`Site 04 terrain failed: ${response.status}`);
-        return response.arrayBuffer();
-      })
-      .then((buffer) => {
-        if (!cancelled) setSite04Elevations(new Float32Array(buffer));
+    Promise.all([
+      fetch("/textures/moon-site04/site04-dem.f32"),
+      fetch("/textures/moon-site04/site04-dem-outer.f32"),
+    ])
+      .then(async ([innerResponse, outerResponse]) => {
+        if (!innerResponse.ok || !outerResponse.ok) throw new Error("Site 04 terrain data failed to load");
+        const [innerBuffer, outerBuffer] = await Promise.all([innerResponse.arrayBuffer(), outerResponse.arrayBuffer()]);
+        if (!cancelled) {
+          setSite04Elevations(new Float32Array(innerBuffer));
+          setSite04OuterElevations(new Float32Array(outerBuffer));
+        }
       })
       .catch(console.error);
     return () => { cancelled = true; };
@@ -114,7 +120,7 @@ export default function ExplorePage() {
         <>
           <FirstPersonView source={source}>
             <Starfield />
-            <SurfaceWorld sample={skySample} siteId={site.id} siteLatDeg={site.latDeg} siteLonDeg={site.lonDeg} site04Elevations={site04Elevations} />
+            <SurfaceWorld sample={skySample} siteId={site.id} siteLatDeg={site.latDeg} siteLonDeg={site.lonDeg} site04Elevations={site04Elevations} site04OuterElevations={site04OuterElevations} />
           </FirstPersonView>
           <div className={styles.activeControls}>
             <span className={styles.activeStatus} role="status" aria-live="polite">

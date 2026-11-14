@@ -80,4 +80,29 @@ await writeFile(
     source: "Site04_final_adj_5mpp_surf.tif, supplied in pipeline/raw/EsqueletonPoint",
   }, null, 2)}\n`,
 );
+
+// Add a lower-density outer terrain ring from the same 5 m source. The full
+// source grid covers the selected site out to at least 6 km in every direction;
+// sampling at 50 m keeps the distant terrain affordable on mobile GPUs.
+const outerExtentM = 12000;
+const outerStepM = 50;
+const outerSize = outerExtentM / outerStepM + 1;
+const outerTerrain = new Float32Array(outerSize * outerSize);
+for (let row = 0; row < outerSize; row += 1) {
+  const projectedY = centerY + outerExtentM / 2 - row * outerStepM;
+  const sourceRow = Math.round((yMax - projectedY) / stepM);
+  for (let column = 0; column < outerSize; column += 1) {
+    const projectedX = centerX - outerExtentM / 2 + column * outerStepM;
+    const sourceColumn = Math.round((projectedX - xMin) / stepM);
+    const sourceElevation = sourceHeights[sourceRow * sourceWidth + sourceColumn];
+    outerTerrain[row * outerSize + column] = Number.isFinite(sourceElevation)
+      ? sourceElevation - centerElevationM
+      : 0;
+  }
+}
+await writeFile(resolve(moon, "site04-dem-outer.f32"), Buffer.from(outerTerrain.buffer));
+await writeFile(
+  resolve(moon, "site04-dem-outer.json"),
+  `${JSON.stringify({ format: "float32-le", width: outerSize, height: outerSize, stepM: outerStepM, extentM: outerExtentM, source: "Site04_final_adj_5mpp_surf.tif, sampled every 50 m" }, null, 2)}\n`,
+);
 console.log(`Prepared Site 04 ${size}x${size} DEM (${min.toFixed(1)}..${max.toFixed(1)} m), center ${centerLatDeg.toFixed(5)}, ${centerLonDeg.toFixed(5)}`);

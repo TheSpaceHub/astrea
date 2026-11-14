@@ -21,6 +21,8 @@ The `/explore` scene uses the clouded Earth composite. Gaia is not a texture
 image: `@lunar/firstperson` plots Gaia DR3 catalog stars as colored 3D points.
 
 The `esqueleton-point` site also loads `moon-site04/albedo-8k.jpg`,
-`height-8k.jpg`, and `normal-4k.jpg` from the supplied Gaia Sky pack, plus a
-4 km crop of `Site04_final_adj_5mpp_surf.tif` at 5 m/pixel. This local DEM
-replaces the procedural relief at that site.
+`height-8k.jpg`, and `normal-4k.jpg` from the supplied Gaia Sky pack. Its
+foreground uses a 4 km crop of `Site04_final_adj_5mpp_surf.tif` at 5 m/pixel;
+a 50 m/pixel ring extends that measured terrain to 12 km for the horizon.
+The foreground material adds fine-scale regolith color detail to keep the
+global map from looking soft at this south-pole location.
