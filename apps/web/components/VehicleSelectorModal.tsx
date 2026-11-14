@@ -89,7 +89,7 @@ function SlopeGauge({ min, max }: { min: number; max: number }) {
       {[5, 10, 15, 20].map((d) => {
         const [tx, ty] = pt(d, r + 11);
         return (
-          <text key={d} x={tx} y={ty + 3.5} fontSize={9.5} fill="#8a94a6" textAnchor="middle" fontFamily="'JetBrains Mono', Consolas, monospace">
+          <text key={d} x={tx} y={ty + 3.5} fontSize={9.5} fill="#8a94a6" textAnchor="middle" fontFamily='"Helvetica Neue", Helvetica, Arial, sans-serif' style={{ fontVariantNumeric: "tabular-nums" }}>
             {d}°
           </text>
         );
@@ -100,7 +100,7 @@ function SlopeGauge({ min, max }: { min: number; max: number }) {
       <line x1={ox} y1={oy} x2={ex} y2={ey} stroke="#f0f4f8" strokeWidth={1.6} />
       {/* Angle arc and readout at the origin */}
       <path d={`M${pt(0, 46)[0]},${pt(0, 46)[1]} A46,46 0 0 0 ${pt(max, 46)[0]},${pt(max, 46)[1]}`} fill="none" stroke="#f0f4f8" strokeWidth={1} />
-      <text x={ox + 30} y={oy + 11} fontSize={10.5} fill="#f0f4f8" fontFamily="'JetBrains Mono', Consolas, monospace">
+      <text x={ox + 30} y={oy + 11} fontSize={10.5} fill="#f0f4f8" fontFamily='"Helvetica Neue", Helvetica, Arial, sans-serif' style={{ fontVariantNumeric: "tabular-nums" }}>
         {fmt(max, max % 1 ? 1 : 0)}°
       </text>
     </svg>
@@ -211,10 +211,71 @@ function NumberControl({
 
 type Pt = [number, number];
 
-/** Elevation of the mesh rocket above the horizontal, degrees. */
+/** Elevation of the mesh rocket at the end of the trajectory, degrees. */
 const ROCKET_ELEVATION = 50;
-/** Where each parameter node sits along the trail (0 = launch point, 1 = nozzle). */
+/** Node positions as fractions of the travelled trail (0 = launch point, 1 = nozzle). */
 const NODE_T = [0.22, 0.5, 0.8];
+/** Progress along the trajectory for the first vehicle; the last one reaches 1. */
+const PROGRESS_MIN = 0.48;
+/** Motion: transition: all 0.45s cubic-bezier(0.22, 1, 0.36, 1). */
+const MOTION_MS = 450;
+const MOTION_EASE = cubicBezier(0.22, 1, 0.36, 1);
+
+/** CSS-equivalent cubic-bezier timing function. */
+function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
+  const cx = 3 * x1;
+  const bx = 3 * (x2 - x1) - cx;
+  const ax = 1 - cx - bx;
+  const cy = 3 * y1;
+  const by = 3 * (y2 - y1) - cy;
+  const ay = 1 - cy - by;
+  const sx = (t: number) => ((ax * t + bx) * t + cx) * t;
+  const sy = (t: number) => ((ay * t + by) * t + cy) * t;
+  const dsx = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
+  return (x: number) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 8; i++) {
+      const err = sx(t) - x;
+      const d = dsx(t);
+      if (Math.abs(err) < 1e-5 || Math.abs(d) < 1e-6) break;
+      t -= err / d;
+    }
+    return sy(Math.min(1, Math.max(0, t)));
+  };
+}
+
+/** Animate a number towards `target` with the motion curve; jumps when `instant`. */
+function useTween(target: number, instant: boolean) {
+  const [value, setValue] = useState(target);
+  const fromRef = useRef(target);
+  const valueRef = useRef(target);
+  useEffect(() => {
+    if (instant) {
+      valueRef.current = target;
+      setValue(target);
+      return;
+    }
+    const from = valueRef.current;
+    if (Math.abs(from - target) < 1e-6) return;
+    fromRef.current = from;
+    const start = performance.now();
+    let raf = 0;
+    const step = (now: number) => {
+      const k = Math.min(1, (now - start) / MOTION_MS);
+      const v = from + (target - from) * MOTION_EASE(k);
+      valueRef.current = v;
+      setValue(v);
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, instant]);
+  return value;
+}
+
+const lerpPt = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 function bezier(p0: Pt, p1: Pt, p2: Pt, p3: Pt, t: number): Pt {
   const u = 1 - t;
@@ -223,6 +284,23 @@ function bezier(p0: Pt, p1: Pt, p2: Pt, p3: Pt, t: number): Pt {
   const c = 3 * u * t * t;
   const d = t * t * t;
   return [a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]];
+}
+
+function bezierTangent(p0: Pt, p1: Pt, p2: Pt, p3: Pt, t: number): Pt {
+  const u = 1 - t;
+  return [
+    3 * u * u * (p1[0] - p0[0]) + 6 * u * t * (p2[0] - p1[0]) + 3 * t * t * (p3[0] - p2[0]),
+    3 * u * u * (p1[1] - p0[1]) + 6 * u * t * (p2[1] - p1[1]) + 3 * t * t * (p3[1] - p2[1]),
+  ];
+}
+
+/** The part of the curve from 0 to t, as a cubic path (de Casteljau split). */
+function subCurve(p0: Pt, p1: Pt, p2: Pt, p3: Pt, t: number): string {
+  const q1 = lerpPt(p0, p1, t);
+  const m = lerpPt(p1, p2, t);
+  const q2 = lerpPt(q1, m, t);
+  const q3 = bezier(p0, p1, p2, p3, t);
+  return `M${p0[0]},${p0[1]} C${q1[0]},${q1[1]} ${q2[0]},${q2[1]} ${q3[0]},${q3[1]}`;
 }
 
 /** Engineering leader: 45° segment from the node, then straight to the anchor. */
@@ -234,16 +312,14 @@ function leader(n: Pt, a: Pt): string {
   return `M${n[0]},${n[1]} L${k[0]},${k[1]} L${a[0]},${a[1]}`;
 }
 
+/** Static layout of the trajectory area: the full planned curve and the block boxes. */
 interface Geometry {
   w: number;
   h: number;
-  trail: string;
-  p0: Pt;
-  p3: Pt;
-  nodes: Pt[];
-  anchors: Pt[];
+  curve: [Pt, Pt, Pt, Pt];
   /** Top-left of each block, px, relative to the trajectory area. */
   boxes: Pt[];
+  sizes: Pt[];
   rocketLength: number;
 }
 
@@ -256,54 +332,36 @@ function useTrajectoryGeometry(container: RefObject<HTMLDivElement | null>, bloc
       const w = el.clientWidth;
       const h = el.clientHeight;
       if (!w || !h) return;
-      const box = el.getBoundingClientRect();
-      const L = Math.min(0.3 * h, 0.27 * w);
+      const els = blocks.current ?? [];
+      const sizes: Pt[] = [0, 1, 2].map((i) => [els[i]?.offsetWidth ?? 0, els[i]?.offsetHeight ?? 0]);
       const ang = (ROCKET_ELEVATION * Math.PI) / 180;
       const dir: Pt = [Math.cos(ang), -Math.sin(ang)];
-      const p3: Pt = [0.72 * w, Math.max(0.27 * h, L * Math.sin(ang) + 0.035 * h)];
+      // Size the rocket so block 03 always fits between its exhaust plume and the bottom
+      // edge: rocket rise (L·sin θ) + plume (0.25 L) + block 03 + margins ≤ height.
+      const b3h = sizes[2][1];
+      const fitL = (0.965 * h - b3h - 24) / (Math.sin(ang) + 0.25);
+      const L = Math.max(60, Math.min(0.3 * h, 0.27 * w, fitL));
+      const p3y = Math.max(L * Math.sin(ang) + 0.035 * h, Math.min(0.27 * h, h - b3h - 16 - 0.25 * L));
+      const p3: Pt = [0.72 * w, p3y];
       const p0: Pt = [0.02 * w, 0.985 * h];
       const p1: Pt = [0.26 * w, 0.9 * h];
       const k = 0.32 * Math.min(w, h);
       const p2: Pt = [p3[0] - dir[0] * k, p3[1] - dir[1] * k];
-      const nodes = NODE_T.map((t) => bezier(p0, p1, p2, p3, t));
-      const els = blocks.current ?? [];
-      const size = (i: number): Pt => [els[i]?.offsetWidth ?? 0, els[i]?.offsetHeight ?? 0];
+      // Blocks are laid out once against the full trajectory so they never move or
+      // clip; only the rocket, the smoke and the nodes travel.
+      const ref = NODE_T.map((t) => bezier(p0, p1, p2, p3, t));
       const clampBox = (x: number, y: number, bw: number, bh: number): Pt => [
         Math.min(Math.max(8, x), Math.max(8, w - bw - 8)),
         Math.min(Math.max(8, y), Math.max(8, h - bh - 8)),
       ];
       // 01 below-right of the low node, 02 above-left of the middle node, 03 below-right
       // of the high node (under the rocket): the blocks alternate around the trail.
-      const [w0, h0] = size(0);
-      const [w1, h1] = size(1);
-      const [w2, h2] = size(2);
       const boxes: Pt[] = [
-        clampBox(nodes[0][0] + 90, nodes[0][1] - 20, w0, h0),
-        clampBox(nodes[1][0] - 60 - w1, nodes[1][1] + 10 - h1, w1, h1),
-        clampBox(nodes[2][0] + 50, nodes[2][1] - 10, w2, h2),
+        clampBox(ref[0][0] + 90, ref[0][1] - 20, sizes[0][0], sizes[0][1]),
+        clampBox(ref[1][0] - 60 - sizes[1][0], ref[1][1] + 10 - sizes[1][1], sizes[1][0], sizes[1][1]),
+        clampBox(ref[2][0] + 50, Math.max(ref[2][1] - 10, p3[1] + 0.25 * L + 8), sizes[2][0], sizes[2][1]),
       ];
-      const anchors: Pt[] = nodes.map((n, i) => {
-        const [bx, by] = boxes[i];
-        const [bw, bh] = size(i);
-        if (n[0] < bx || n[0] > bx + bw) {
-          const x = n[0] < bx ? bx : bx + bw;
-          // Offset the attachment so the leader shows its 45° elbow before running flat.
-          const elbow = i === 1 ? -24 : 24;
-          return [x, Math.min(Math.max(n[1] + elbow, by + 14), by + bh - 14)];
-        }
-        return [n[0], n[1] < by ? by : by + bh];
-      });
-      setGeo({
-        w,
-        h,
-        trail: `M${p0[0]},${p0[1]} C${p1[0]},${p1[1]} ${p2[0]},${p2[1]} ${p3[0]},${p3[1]}`,
-        p0,
-        p3,
-        nodes,
-        anchors,
-        boxes,
-        rocketLength: L,
-      });
+      setGeo({ w, h, curve: [p0, p1, p2, p3], boxes, sizes, rocketLength: L });
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -315,12 +373,75 @@ function useTrajectoryGeometry(container: RefObject<HTMLDivElement | null>, bloc
   return geo;
 }
 
-function TrajectoryArt({ geo }: { geo: Geometry }) {
-  const { w, h, trail, p0, p3, nodes, anchors, rocketLength } = geo;
+function TrajectoryArt({ geo, progress }: { geo: Geometry; progress: number }) {
+  const { w, h, curve, boxes, sizes, rocketLength } = geo;
+  const [p0, p1, p2, p3] = curve;
+  const tip = bezier(p0, p1, p2, p3, progress);
+  const tan = bezierTangent(p0, p1, p2, p3, progress);
+  const heading = (Math.atan2(tan[1], tan[0]) * 180) / Math.PI; // screen angle of travel
+  const trail = subCurve(p0, p1, p2, p3, progress);
+  const planned = `M${p0[0]},${p0[1]} C${p1[0]},${p1[1]} ${p2[0]},${p2[1]} ${p3[0]},${p3[1]}`;
+  const nodes = NODE_T.map((f) => bezier(p0, p1, p2, p3, f * progress));
+
+  // Obstacles for the leaders: the other blocks and the rocket body.
+  const tanLen = Math.hypot(tan[0], tan[1]) || 1;
+  const axis: Pt = [tan[0] / tanLen, tan[1] / tanLen];
+  const rocketEnd: Pt = [tip[0] + axis[0] * rocketLength, tip[1] + axis[1] * rocketLength];
+  const nearRocket = (p: Pt) => {
+    const vx = rocketEnd[0] - tip[0];
+    const vy = rocketEnd[1] - tip[1];
+    const t = Math.max(0, Math.min(1, ((p[0] - tip[0]) * vx + (p[1] - tip[1]) * vy) / (vx * vx + vy * vy)));
+    return Math.hypot(p[0] - (tip[0] + vx * t), p[1] - (tip[1] + vy * t)) < 0.2 * rocketLength + 6;
+  };
+  const inBox = (p: Pt, j: number) => {
+    const [bx, by] = boxes[j];
+    const [bw, bh] = sizes[j];
+    return p[0] > bx - 4 && p[0] < bx + bw + 4 && p[1] > by - 4 && p[1] < by + bh + 4;
+  };
+  const hits = (pts: Pt[], own: number) => {
+    let n = 0;
+    for (let k = 0; k < pts.length - 1; k++) {
+      const len = Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]);
+      const steps = Math.max(1, Math.ceil(len / 4));
+      for (let q = 1; q < steps; q++) {
+        const p = lerpPt(pts[k], pts[k + 1], q / steps);
+        if (nearRocket(p)) n++;
+        for (let j = 0; j < boxes.length; j++) if (j !== own && inBox(p, j)) n++;
+      }
+    }
+    return n;
+  };
+
+  // Each leader tries several 45° elbows and keeps the first one that crosses nothing.
+  const anchors: Pt[] = nodes.map((n, i) => {
+    const [bx, by] = boxes[i];
+    const [bw, bh] = sizes[i];
+    if (n[0] >= bx && n[0] <= bx + bw) return [n[0], n[1] < by ? by : by + bh];
+    const x = n[0] < bx ? bx : bx + bw;
+    const preferred = i === 1 ? -24 : 24;
+    const offsets = [preferred, -preferred, preferred / 2, -preferred / 2, 0, preferred * 2, -preferred * 2, preferred * 3, -preferred * 3];
+    let best: Pt = [x, Math.min(Math.max(n[1] + preferred, by + 14), by + bh - 14)];
+    let bestHits = Infinity;
+    for (const off of offsets) {
+      const a: Pt = [x, Math.min(Math.max(n[1] + off, by + 14), by + bh - 14)];
+      const dx = a[0] - n[0];
+      const dy = a[1] - n[1];
+      const m = Math.min(Math.abs(dx), Math.abs(dy));
+      const elbow: Pt = [n[0] + Math.sign(dx) * m, n[1] + Math.sign(dy) * m];
+      const hCount = hits([n, elbow, a], i);
+      if (hCount < bestHits) {
+        best = a;
+        bestHits = hCount;
+        if (hCount === 0) break;
+      }
+    }
+    return best;
+  });
+  const font = '"Helvetica Neue", Helvetica, Arial, sans-serif';
   return (
     <svg className={s.trajArt} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
       <defs>
-        <linearGradient id="trail-grad" gradientUnits="userSpaceOnUse" x1={p0[0]} y1={p0[1]} x2={p3[0]} y2={p3[1]}>
+        <linearGradient id="trail-grad" gradientUnits="userSpaceOnUse" x1={p0[0]} y1={p0[1]} x2={tip[0]} y2={tip[1]}>
           <stop offset="0" stopColor="#dfe6ee" stopOpacity="0" />
           <stop offset="0.3" stopColor="#dfe6ee" stopOpacity="0.45" />
           <stop offset="0.85" stopColor="#f4f7fa" stopOpacity="0.9" />
@@ -344,7 +465,10 @@ function TrajectoryArt({ geo }: { geo: Geometry }) {
         </radialGradient>
       </defs>
 
-      {/* Smoke / exhaust trail: billowing outer layer, soft body, bright core */}
+      {/* Planned trajectory ahead of the vehicle */}
+      <path d={planned} fill="none" stroke="rgba(240,244,248,0.16)" strokeWidth={1} strokeDasharray="3 6" />
+
+      {/* Smoke / exhaust trail behind the vehicle: billowing outer layer, soft body, bright core */}
       <path d={trail} fill="none" stroke="url(#trail-grad)" strokeWidth={46} strokeLinecap="round" opacity={0.2} filter="url(#trail-smoke)" />
       <path d={trail} fill="none" stroke="url(#trail-grad)" strokeWidth={14} strokeLinecap="round" opacity={0.32} filter="url(#trail-soft)" />
       <path d={trail} fill="none" stroke="url(#trail-grad)" strokeWidth={1.6} strokeLinecap="round" />
@@ -369,15 +493,17 @@ function TrajectoryArt({ geo }: { geo: Geometry }) {
             textAnchor={i === 1 ? "start" : "end"}
             fontSize={10.5}
             fill="#8a94a6"
-            fontFamily="'JetBrains Mono', Consolas, monospace"
+            fontFamily={font}
+            letterSpacing="0.08em"
+            style={{ fontVariantNumeric: "tabular-nums" }}
           >
             {`0${i + 1}`}
           </text>
         </g>
       ))}
 
-      {/* Exhaust plume and the low-poly rocket */}
-      <g transform={`translate(${p3[0]} ${p3[1]}) rotate(${90 - ROCKET_ELEVATION})`}>
+      {/* Exhaust plume and the low-poly rocket, aligned with the direction of travel */}
+      <g transform={`translate(${tip[0]} ${tip[1]}) rotate(${heading + 90})`}>
         <ellipse cx={0} cy={rocketLength * 0.09} rx={rocketLength * 0.07} ry={rocketLength * 0.16} fill="url(#plume)" />
         <MeshRocket length={rocketLength} />
       </g>
@@ -502,6 +628,9 @@ export function VehicleSelectorModal({ open, initial, onClose, onConfirm }: Vehi
   }, [open, onClose, go]);
 
   const geo = useTrajectoryGeometry(trajRef, blockRefs, [open, mounted, idx, editable]);
+  // Rocket advances along the trajectory with the vehicle's position in the carousel
+  // (and in the scale comparison): first vehicle mid-way, last one at the end.
+  const progress = useTween(PROGRESS_MIN + ((1 - PROGRESS_MIN) * idx) / (VEHICLES.length - 1), !open);
 
   if (!open || !mounted) return null;
 
@@ -567,8 +696,8 @@ export function VehicleSelectorModal({ open, initial, onClose, onConfirm }: Vehi
             </div>
 
             <div className={s.trajWrap}>
-              <div className={cx(s.traj, editable && s.trajTall)} ref={trajRef}>
-                {geo && <TrajectoryArt geo={geo} />}
+              <div className={s.traj} ref={trajRef}>
+                {geo && <TrajectoryArt geo={geo} progress={progress} />}
 
                 <Block index="01" title="Dimensions" className={s.pos1} blockRef={setBlock(0)} at={geo?.boxes[0]}>
                   <dl className={s.rows}>

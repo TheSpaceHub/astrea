@@ -403,7 +403,13 @@ export function LaunchpadScene({ rocketId, className, style, lang = "es", framin
       <FloodlightPole x={CX + 66} h={24} />
 
       {/* Engineering overlay: height ruler (true metres above the deck) and vehicle height */}
-      <g fontFamily="'JetBrains Mono','Roboto Mono',ui-monospace,monospace" fontSize={3.1 * k} fill="#8A94A6">
+      <g
+        fontFamily='"Helvetica Neue", Helvetica, Arial, sans-serif'
+        fontSize={3.1 * k}
+        fill="#8A94A6"
+        letterSpacing="0.04em"
+        style={{ fontVariantNumeric: "tabular-nums" }}
+      >
         <line x1={rulerX} y1={DECK} x2={rulerX} y2={DECK - ticks[ticks.length - 1]} stroke="#2A303C" {...HAIR} />
         {ticks.map((m) => {
           const isMajor = Math.abs(m / major - Math.round(m / major)) < 1e-6;
