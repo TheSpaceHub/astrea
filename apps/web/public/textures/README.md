@@ -26,3 +26,8 @@ foreground uses a 4 km crop of `Site04_final_adj_5mpp_surf.tif` at 5 m/pixel;
 a 50 m/pixel ring extends that measured terrain to 12 km for the horizon.
 The foreground material adds fine-scale regolith color detail to keep the
 global map from looking soft at this south-pole location.
+
+`sky-galaxy/` contains the Gaia Sky billboard sprites (`blb-*` and `irr-*`)
+copied from `pipeline/raw/default-data/galaxy/sprites/`. The immersive sky
+combines these with a procedural Milky Way dust band and the Gaia DR3 star
+catalog; the sprites are scenic deep-sky accents, not separate measured maps.

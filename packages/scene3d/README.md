@@ -13,9 +13,11 @@ Develop on the mock data: `npm run dev` and open `/` or `/plan`.
 `/explore` is a first-person view from 1.7 m above a curved lunar surface. At
 `esqueleton-point`, it uses the supplied Site 04 float DEM crop at 5 m/pixel
 for the 4 km foreground and a 50 m/pixel DEM ring out to 12 km,
-plus the Gaia Sky 8k albedo and high-resolution height/normal maps. Earth uses
-NASA's equirectangular Blue Marble cloud composite; the sky uses Gaia DR3 stars
-through `@lunar/firstperson`.
+plus the Gaia Sky 8k albedo and high-resolution height/normal maps. Added
+impact craters and instanced boulders give the foreground sharper relief and
+cast long shadows. Earth uses NASA's equirectangular Blue Marble cloud
+composite; the Sun has a subtle corona, and the sky uses Gaia DR3 stars plus a
+Milky Way band and packaged galaxy sprites through `@lunar/firstperson`.
 
 Other landing sites still use the curved global-map fallback with procedural
 local relief. Keep Site 04's high-resolution mesh specific to its matching site;

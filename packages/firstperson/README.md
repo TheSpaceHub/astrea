@@ -9,6 +9,11 @@ Turns device motion into a camera pose and renders any scene content from that v
 - `createWebXRSource()`: real walking through WebXR `immersive-ar`. **TODO.** Android Chrome only; iPhone Safari has no WebXR.
 - `<FirstPersonView source={...}>children</FirstPersonView>`: canvas + camera driven by the source.
 
+The first-person canvas uses ACES filmic tone mapping, a mobile-safe DPR cap,
+and soft shadow maps. `Starfield` combines the Gaia DR3 catalog with a
+procedural Milky Way band and Gaia Sky galaxy sprites published under
+`/textures/sky-galaxy` by the Site 04 texture preparation step.
+
 To do:
 - WebXR source (see comment in src/webxr.ts); use `isWalkingSupported()` to decide what to offer
 - On-screen movement control to change position across the surface (separate from looking around)

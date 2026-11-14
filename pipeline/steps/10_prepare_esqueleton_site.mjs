@@ -1,20 +1,28 @@
 /** Prepare the supplied high-resolution Moon maps and Site 04 LOLA DEM for web use. */
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const raw = resolve(root, "pipeline/raw");
 const textureSource = resolve(raw, "default-data/tex/base");
+const galaxySpritesSource = resolve(raw, "default-data/galaxy/sprites");
 const demSource = resolve(raw, "EsqueletonPoint/Site04_final_adj_5mpp_surf.tif");
 const output = resolve(root, "apps/web/public/textures");
 const moon = resolve(output, "moon-site04");
 await mkdir(moon, { recursive: true });
+const sky = resolve(output, "sky-galaxy");
+await mkdir(sky, { recursive: true });
 
 await copyFile(resolve(textureSource, "moon-ultra.jpg"), resolve(moon, "albedo-8k.jpg"));
 await copyFile(resolve(textureSource, "moon-height-ultra.jpg"), resolve(moon, "height-8k.jpg"));
 await copyFile(resolve(textureSource, "moon-normal-high.jpg"), resolve(moon, "normal-4k.jpg"));
+for (const file of await readdir(galaxySpritesSource)) {
+  if (/^(?:blb|irr)-\d+\.jpg$/.test(file)) {
+    await copyFile(resolve(galaxySpritesSource, file), resolve(sky, file));
+  }
+}
 
 // Site04 is in south-polar stereographic metres. The four supplied ROI centers
 // average to this point; the DEM grid is 5 m/pixel over X[-9000,7000], Y[-15000,1000].

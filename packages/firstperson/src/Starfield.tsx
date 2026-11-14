@@ -2,18 +2,36 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
+import { useTexture } from "@react-three/drei";
 import {
   AdditiveBlending,
   BufferGeometry,
   CanvasTexture,
+  DoubleSide,
   Float32BufferAttribute,
   Group,
   PointsMaterial,
+  Quaternion,
+  SRGBColorSpace,
+  Vector3,
 } from "three";
 import catalog from "./data/gaia-visible-v1.json";
 
 const SKY_RADIUS = 15000;
 const MAX_GAIA_MAGNITUDE = 9;
+const GALAXY_SPRITES = [
+  "/textures/sky-galaxy/blb-00.jpg",
+  "/textures/sky-galaxy/irr-05.jpg",
+  "/textures/sky-galaxy/irr-07.jpg",
+  "/textures/sky-galaxy/irr-09.jpg",
+];
+
+const GALAXY_MARKERS = [
+  { direction: [0.735, 0.139, 0.66] as const, size: [240, 140] as const, texture: 0, color: "#bacfff", opacity: 0.22 },
+  { direction: [0.832, 0.36, 0.51] as const, size: [150, 92] as const, texture: 1, color: "#9bbcff", opacity: 0.28 },
+  { direction: [0.055, 0.342, -0.938] as const, size: [190, 115] as const, texture: 2, color: "#ffcfb0", opacity: 0.32 },
+  { direction: [0.29, 0.068, -0.956] as const, size: [105, 72] as const, texture: 3, color: "#e1c6ff", opacity: 0.34 },
+];
 
 function srgbToLinear(channel: number) {
   const value = channel / 255;
@@ -116,6 +134,8 @@ export function Starfield() {
   const sky = useRef<Group>(null);
   const [geometry, setGeometry] = useState(() => makeStarGeometry());
   const glow = useMemo(makeGlowTexture, []);
+  const galaxyTextures = useTexture(GALAXY_SPRITES);
+  galaxyTextures.forEach((texture) => { texture.colorSpace = SRGBColorSpace; });
   useEffect(() => {
     let cancelled = false;
     fetch("/gaia/gaia-dr3-best-v1.bin")
@@ -155,6 +175,64 @@ export function Starfield() {
 
   return (
     <group ref={sky}>
+      <mesh frustumCulled={false} renderOrder={-2}>
+        <sphereGeometry args={[SKY_RADIUS * 0.985, 72, 48]} />
+        <shaderMaterial
+          side={DoubleSide}
+          transparent
+          depthWrite={false}
+          toneMapped={false}
+          blending={AdditiveBlending}
+          vertexShader={`varying vec3 vSkyDir; void main() { vSkyDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`}
+          fragmentShader={`
+            varying vec3 vSkyDir;
+            float skyNoise(vec2 p) {
+              vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.0-2.0*f);
+              float a = fract(sin(dot(i, vec2(127.1,311.7))) * 43758.5453);
+              float b = fract(sin(dot(i+vec2(1.0,0.0), vec2(127.1,311.7))) * 43758.5453);
+              float c = fract(sin(dot(i+vec2(0.0,1.0), vec2(127.1,311.7))) * 43758.5453);
+              float d = fract(sin(dot(i+vec2(1.0,1.0), vec2(127.1,311.7))) * 43758.5453);
+              return mix(mix(a,b,f.x), mix(c,d,f.x), f.y);
+            }
+            void main() {
+              vec3 d = normalize(vSkyDir);
+              vec3 galacticNorth = normalize(vec3(-0.843, -0.191, 0.456));
+              float latitude = abs(dot(d, galacticNorth));
+              float band = exp(-latitude * 23.0);
+              vec2 uv = vec2(atan(d.z, d.x) * 12.0, asin(clamp(d.y,-1.0,1.0)) * 38.0);
+              float clouds = skyNoise(uv * 0.55) * 0.64 + skyNoise(uv * 1.8) * 0.36;
+              float dustLane = smoothstep(0.36, 0.78, skyNoise(uv * 0.72 + 9.0));
+              float emission = band * (0.045 + clouds * 0.22) * (0.52 + dustLane * 0.48);
+              vec3 nebula = mix(vec3(0.16,0.28,0.68), vec3(0.62,0.31,0.64), smoothstep(0.15,0.95,clouds));
+              nebula += vec3(0.22,0.20,0.12) * pow(clouds, 3.0);
+              gl_FragColor = vec4(nebula, emission);
+            }
+          `}
+        />
+      </mesh>
+      {GALAXY_MARKERS.map((galaxy, index) => {
+        const direction = new Vector3(...galaxy.direction).normalize();
+        const facing = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), direction.clone().negate());
+        return (
+          <mesh
+            key={index}
+            position={direction.clone().multiplyScalar(SKY_RADIUS * 0.96)}
+            quaternion={facing}
+            renderOrder={-1}
+          >
+            <planeGeometry args={[galaxy.size[0], galaxy.size[1]]} />
+            <meshBasicMaterial
+              map={galaxyTextures[galaxy.texture]}
+              color={galaxy.color}
+              transparent
+              opacity={galaxy.opacity}
+              blending={AdditiveBlending}
+              depthWrite={false}
+              toneMapped={false}
+            />
+          </mesh>
+        );
+      })}
       <points geometry={geometry} material={starMaterial} frustumCulled={false} />
     </group>
   );
