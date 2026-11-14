@@ -1,13 +1,21 @@
 # services/api (W3)
 
-FastAPI service. `/ephemeris` and `/bodies` are real (Skyfield DE440). `/trajectory` is still
-PLACEHOLDER physics behind the final signature.
+FastAPI service. All three endpoints are real: `/ephemeris` and `/bodies` use Skyfield with DE440,
+and `/trajectory` targets a full Earth-to-surface trajectory against the DE440 Moon.
 
 | Endpoint | Code to replace | Real implementation |
 |---|---|---|
 | `POST /ephemeris` | `app/core/ephemeris.py` | SPICE or Skyfield with kernels in `kernels/`; skyline from W4's horizon files |
 | `POST /bodies` | `app/core/bodies.py` | Same DE440 kernels: Moon/Sun in ECI J2000 + `moonQuat` (MOON_ME→J2000) |
-| `POST /trajectory` | `app/core/trajectory.py` + `trajectory_solver.py` | Drawable placeholder today; **implement** `solve_earth_to_moon` next (Lambert → RK → rocket eq). Moon at arrival already DE440; masses from catalog. |
+| `POST /trajectory` | `app/core/trajectory.py` → `trajectory_solver.py` → `targeting.py` | Launch window nearest the departure, Earth + Moon gravity integration with the TLI burn targeted so the lunar orbit passes over the site, LOI, and a guided descent onto the exact coordinates (1-4 s). `feasible` / `propellantUsedKg` come from the rocket equation with `spacecraft.py`. |
+
+Launch windows (not an endpoint yet, see below): `app/core/launch_windows.py` works backwards from a
+lunar landing site and time to Earth launch windows (lunar arrival -> Moon direction -> TLI point ->
+parking-orbit plane -> launch times and azimuths). No lunar constraints: any site, any time; choosing
+a sensible site and time happens elsewhere. It uses `bodies.moon_position` (DE440). Try it:
+`python -m app.core.launch_windows --landing=-89.45,-137 --time 2027-03-15T12:00:00Z`.
+Physics checks: `tests/test_launch_windows.py`. Exposing it as `POST /launch-windows` is a contract
+change (CONTRIBUTING.md rule 2) and waits for team approval.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
@@ -25,13 +33,14 @@ and only used with `LUNAR_ALLOW_DEMO_HORIZONS=1`; responses do not mark them, so
 on a public deployment. Without a real skyline the response has `horizon: null` (no terrain). Observer height = DEM (if present)
 + `heightM`. Visibility uses the upper limb (solar/terrestrial angular radius).
 
-### Trajectory handoff (next implementer)
+### Trajectory
 
-1. Edit only [`app/core/trajectory_solver.py`](app/core/trajectory_solver.py) → implement `solve_earth_to_moon`.
-2. Use [`bodies.moon_position_at`](app/core/bodies.py) for the Moon at arrival (already DE440).
-3. Use [`spacecraft.py`](app/core/spacecraft.py) for masses / Isp / rocket equation (`feasible`).
-4. Leave [`trajectory.compute`](app/core/trajectory.py) alone: it already switches from placeholder → real when the solver stops raising `NotImplementedError`.
-5. Web launch site is fixed at **Kennedy** (`28.573, -80.649`) in `apps/web/app/plan/page.tsx`.
+`trajectory.compute` -> `trajectory_solver.solve_earth_to_moon` -> `targeting.solve`. The request's
+`departureUtc` picks the nearest launch window; the response's `departureUtc` is the actual launch
+minute. `totalDeltaVKmS` is from the parking orbit (TLI + LOI + descent), and `feasible` /
+`propellantUsedKg` are the rocket equation against that spacecraft (`spacecraft.py`). No launch
+window or no converged transfer gives 422. The web launch site is Kennedy (`28.573, -80.649`) in
+`apps/web/app/plan/page.tsx`.
 
 `app/models.py` mirrors `packages/contracts/src/schemas.ts`. `tests/test_contract.py` checks both
 the models and the live endpoints against the shared fixtures. After an agreed contract change,
