@@ -2069,11 +2069,8 @@ export function SpaceScene({
 
   const moonMoveAlpha = useMemo(() => {
     const clamped = THREE.MathUtils.clamp(trajectoryProgress, 0, 1);
-    if (focus === "moon" && !isLaunching && clamped <= 0.001 && arrivalMoonPos) {
-      return 1;
-    }
     return computeMoonMoveAlpha(clamped);
-  }, [focus, isLaunching, arrivalMoonPos, trajectoryProgress]);
+  }, [trajectoryProgress]);
 
   // Moving opaque Moon: glides cleanly along orbit to arrival Moon before lunar capture
   const movingMoonPos: Vec3 = useMemo(() => {
@@ -2318,23 +2315,25 @@ export function SpaceScene({
     let att = tan.clone();
     if (p < 0.022) {
       att = slerpDir(uPad, tan, smootherstep(p / 0.022));
-    } else if (p < 0.62) {
+    } else if (p < 0.68) {
       att = tan.clone();
-    } else if (p < 0.69) {
+    } else if (p < 0.72) {
       let midAxis = uMoonRad.clone();
       if (Math.abs(midAxis.dot(tan)) > 0.96) {
         const ref = Math.abs(tan.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
         midAxis = new THREE.Vector3().crossVectors(tan, ref).normalize();
       }
-      const flipU = smootherstep((p - 0.62) / 0.07);
+      const flipU = smootherstep((p - 0.68) / 0.04);
       att =
         flipU < 0.5
           ? slerpDir(tan, midAxis, flipU * 2)
           : slerpDir(midAxis, tan.clone().negate(), (flipU - 0.5) * 2);
-    } else if (p < 0.83) {
+    } else if (p < 0.86) {
+      // LOI Braking burn & lunar capture orbit: retrograde thrust against velocity
       att = tan.clone().negate();
     } else {
-      const pitchU = smootherstep((p - 0.83) / 0.09);
+      // Powered Descent (0.86 -> 1.00): smoothly transition from retrograde braking to vertical upright landing
+      const pitchU = smootherstep((p - 0.86) / 0.11);
       att = pitchU >= 1 ? uVertical.clone() : slerpDir(tan.clone().negate(), uVertical, pitchU);
     }
 
@@ -2406,14 +2405,11 @@ export function SpaceScene({
   }, [layerTex]);
 
   const arrivalFade = useMemo(() => {
-    if (focus === "arrival" && trajectoryProgress > 0.35) {
-      return 1 - THREE.MathUtils.smoothstep(trajectoryProgress, 0.38, 0.65);
-    }
-    if (moonMoveAlpha >= 0.92) return 0;
-    return isDynamicSolver
-      ? 1 - THREE.MathUtils.smoothstep(moonMoveAlpha, 0.80, 0.92)
-      : 1 - THREE.MathUtils.smoothstep(trajectoryProgress, 0.85, 0.95);
-  }, [focus, moonMoveAlpha, isDynamicSolver, trajectoryProgress]);
+    const clamped = THREE.MathUtils.clamp(trajectoryProgress, 0, 1);
+    if (clamped >= 0.95) return 0;
+    if (clamped <= 0.80) return 1;
+    return 1 - THREE.MathUtils.smoothstep(clamped, 0.80, 0.95);
+  }, [trajectoryProgress]);
 
   const trajectoryKey = `${trajectory?.departureUtc ?? ""}:${Boolean(arrivalMoonPos)}`;
 
