@@ -13,7 +13,7 @@ Method (no time stepping):
   6 h, joined by cubic splines (error < 0.01 arcsec; one evaluation = one division + 3 cubics).
 - Per cell, g(t) = body centre elevation - skyline at its azimuth (linear between the 360 stored
   azimuths). The body moves at most OMEGA across the sky and its elevation changes at most
-  (|dlat/dt| + cos(phi) |dlon/dt|) / cos(e) (rates of its Moon-fixed latitude and longitude, x1.3),
+  (|dlat/dt| + cos(phi) |dlon/dt|) / cos(e) (rates of its Moon-fixed latitude and longitude; proven per spline piece, see _rate_bounds),
   so no crossing can happen sooner than (e - H_max)/rate above the highest skyline point,
   (H_min - e)/rate below the lowest, |g| / (rate + S * OMEGA / cos H) in between (S = steepest
   skyline slope). Steps of that size never jump over a crossing (except flickers shorter than
@@ -83,7 +83,6 @@ S15 = _load("step15", "15_prepare_horizons.py")
 KNOT_MIN = 360.0           # spline knots every 6 h
 MIN_STEP_MIN = 0.5         # crossings closer together than this may be skipped (flickers)
 TOL_MIN = 1.0 / 60.0       # crossing times solved to 1 s
-OMEGA_MARGIN = 1.3
 AZ_BAND_MARGIN = 0.5       # deg, around the skyline range when choosing which azimuths to read
 BANDS = ["sun_lit_fraction", "sun_longest_dark_h", "earth_visible_fraction", "earth_longest_blackout_h", "decision"]
 DECISIONS = {0: "excluded by slope mask", 1: "fails (optimistic bound)", 2: "passes (guaranteed bound)",
@@ -92,6 +91,47 @@ NO_LIMIT = 1e30
 
 
 # ---------------------------------------------------------------- body tracks
+R_OBS_MAX_KM = 1737.4 + 11.0  # observers anywhere on the surface, up to the highest summit
+
+
+def _rate_bounds(coef: np.ndarray) -> tuple[float, float, float]:
+    """Proven upper bounds (deg/min) on how fast a body's direction, seen from any surface point, can
+    move: overall (omega), and the rates of its Moon-fixed longitude (times cos latitude) and
+    latitude, used by the per-latitude elevation bound. Each 6 h spline piece is a polynomial in u
+    on [0, h], and for a polynomial sum(c_k u^k) on [0, h]:
+        |P(u)| <= sum |c_k| h^k        and        P(u) >= c_0 - sum_{k>=1} |c_k| h^k.
+    Positions/velocities are taken relative to the observer O (|O| <= R_OBS_MAX_KM), which only
+    adds R_OBS_MAX_KM terms, so the bounds hold for every point on the surface. Worst case over
+    all pieces; no sampling, no safety factor."""
+    from numpy.polynomial import polynomial as Pn
+    h = KNOT_MIN
+    Ro = R_OBS_MAX_KM
+    hp = h ** np.arange(8)
+    up = lambda c: float(np.sum(np.abs(c) * hp[:len(c)]))
+    lo = lambda c: float(c[0] - np.sum(np.abs(c[1:]) * hp[1:len(c)]))
+    om = lr = la = 0.0
+    for k in range(coef.shape[0]):
+        P = [coef[k, i, ::-1].copy() for i in range(3)]  # ascending: [d, c, b, a]
+        V = [Pn.polyder(P[i]) for i in range(3)]
+        R2 = Pn.polyadd(Pn.polyadd(Pn.polymul(P[0], P[0]), Pn.polymul(P[1], P[1])), Pn.polymul(P[2], P[2]))
+        V2 = Pn.polyadd(Pn.polyadd(Pn.polymul(V[0], V[0]), Pn.polymul(V[1], V[1])), Pn.polymul(V[2], V[2]))
+        PV = Pn.polyadd(Pn.polyadd(Pn.polymul(P[0], V[0]), Pn.polymul(P[1], V[1])), Pn.polymul(P[2], V[2]))
+        RHO2 = Pn.polyadd(Pn.polymul(P[0], P[0]), Pn.polymul(P[1], P[1]))
+        CROSS = Pn.polysub(Pn.polymul(P[0], V[1]), Pn.polymul(P[1], V[0]))
+        vmax = np.sqrt(up(V2))
+        rmin = np.sqrt(lo(R2)) - Ro              # |P - O| >= |P| - |O|
+        rmax = np.sqrt(up(R2)) + Ro
+        rhomin = np.sqrt(lo(RHO2)) - Ro          # distance from the Moon's axis, observer-relative
+        if rmin <= 0 or rhomin <= 0:
+            raise ValueError("rate bound undefined (body too close to the Moon's axis or surface)")
+        om = max(om, vmax / rmin)
+        # d(lat)/dt = (zdot r^2 - z (p.v)) / (r^2 rho);  cos(lat) d(lon)/dt = (x ydot - y xdot) / (rho r)
+        la = max(la, (up(V[2]) * rmax ** 2 + (up(P[2]) + Ro) * (up(PV) + Ro * vmax)) / (rmin ** 2 * rhomin))
+        lr = max(lr, (up(CROSS) + Ro * vmax) / (rhomin * rmin))
+    f = np.degrees(1.0) * (1 + 1e-9)  # radians -> degrees, plus rounding headroom
+    return om * f, lr * f, la * f
+
+
 class Track:
     """Cubic spline of a body's Moon-fixed position (km) on uniform knots; times in minutes from t0."""
 
@@ -100,17 +140,12 @@ class Track:
         t = np.arange(pos_km.shape[0]) * KNOT_MIN
         sp = CubicSpline(t, pos_km, axis=0)
         self.coef = np.ascontiguousarray(np.transpose(sp.c, (1, 2, 0)))  # (piece, xyz, [u^3, u^2, u, 1])
+        self.omega, self.lon_rate, self.lat_rate = _rate_bounds(self.coef)
+        # sampled maximum, kept only to show how tight the proven bound is
         tt = np.arange(0, t[-1], 30.0)
-        d = sp(tt)
-        v = sp(tt, 1)
+        d, v = sp(tt), sp(tt, 1)
         r = np.linalg.norm(d, axis=1)
-        rate = np.linalg.norm(v - d * ((d * v).sum(1) / r ** 2)[:, None], axis=1) / r
-        self.omega = float(np.degrees(rate.max()) * OMEGA_MARGIN)  # deg/min, any direction
-        rho2 = d[:, 0] ** 2 + d[:, 1] ** 2
-        dlon = (d[:, 0] * v[:, 1] - d[:, 1] * v[:, 0]) / rho2
-        dlat = (v[:, 2] * rho2 - d[:, 2] * (d[:, 0] * v[:, 0] + d[:, 1] * v[:, 1])) / (r ** 2 * np.sqrt(rho2))
-        self.lon_rate = float(np.degrees(np.abs(dlon * np.sqrt(rho2) / r).max()) * OMEGA_MARGIN)
-        self.lat_rate = float(np.degrees(np.abs(dlat).max()) * OMEGA_MARGIN)
+        self.sampled_omega = float(np.degrees((np.linalg.norm(v - d * ((d * v).sum(1) / r ** 2)[:, None], axis=1) / r).max()))
 
     def args(self):
         return self.coef, self.omega, self.lon_rate, self.lat_rate
