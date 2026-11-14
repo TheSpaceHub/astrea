@@ -1,54 +1,62 @@
 "use client";
-/** Home: Earth/Moon/Sun + date slider that moves space and surface samples together. */
+/** Home: any catalog site + date window (up to ~10y with API); slider moves space + surface. */
 import { useEffect, useMemo, useState } from "react";
 import { sites, siteById } from "@lunar/catalog";
 import type { BodiesResponse, EphemerisResponse } from "@lunar/contracts";
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
+import { clampStepMinutes } from "@/lib/time-range";
 import { SpaceScene } from "@/components/scenes";
 import { TimeSlider } from "@/components/TimeSlider";
-
-/** Aligned with packages/contracts/fixtures/ephemeris.request.json for mock mode. */
-const START = "2027-03-01T00:00:00Z";
-const END = "2027-03-30T00:00:00Z";
-const STEP_MIN = 720;
+import { TimeRangeControls } from "@/components/TimeRangeControls";
 
 function moonRangeKm(moonPosKm: [number, number, number]) {
   return Math.hypot(moonPosKm[0], moonPosKm[1], moonPosKm[2]);
 }
 
 export default function HomePage() {
-  const { siteId, setSiteId, advanced, timeIndex, setTimeIndex } = useAppState();
+  const {
+    siteId, setSiteId, advanced, timeIndex, setTimeIndex, startUtc, endUtc, stepMinutes,
+  } = useAppState();
   const site = siteById(siteId) ?? sites[0];
   const [bodies, setBodies] = useState<BodiesResponse | null>(null);
   const [eph, setEph] = useState<EphemerisResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const step = clampStepMinutes(startUtc, endUtc, stepMinutes);
 
   useEffect(() => {
     setEph(null);
+    setBodies(null);
     setTimeIndex(0);
+    setError(null);
+    setLoading(true);
     let cancelled = false;
     (async () => {
       try {
         const e = await api.ephemeris({
           site: { latDeg: site.latDeg, lonDeg: site.lonDeg },
-          startUtc: START,
-          endUtc: END,
-          stepMinutes: STEP_MIN,
-          useTerrain: false,
+          startUtc,
+          endUtc,
+          stepMinutes: step,
+          useTerrain: !api.mock,
         });
         if (cancelled) return;
         setEph(e);
         const utc = e.samples.map((s) => s.utc);
-        const b = await api.bodies({ utc: utc.length ? utc : [START] });
+        const b = await api.bodies({ utc: utc.length ? utc : [startUtc] });
         if (!cancelled) setBodies(b);
       } catch (err) {
-        console.error(err);
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [site.latDeg, site.lonDeg, setTimeIndex]);
+  }, [site.latDeg, site.lonDeg, startUtc, endUtc, step, setTimeIndex]);
 
   const n = Math.min(eph?.samples.length ?? 0, bodies?.samples.length ?? 0);
   const i = n ? Math.min(timeIndex, n - 1) : 0;
@@ -78,21 +86,17 @@ export default function HomePage() {
       </div>
       <aside className="panel">
         <h2>Landing site</h2>
-        <p style={{ fontSize: 13, opacity: 0.8, marginTop: 0 }}>
-          Mock check: <strong>Apollo 11</strong> matches the fixtures. Drag the date slider — Moon, Sun direction and surface az/el all move together.
-        </p>
         <select value={site.id} onChange={(e) => setSiteId(e.target.value)} style={{ width: "100%", marginBottom: 12 }}>
           {sites.map((s) => (
             <option key={s.id} value={s.id}>{s.name}</option>
           ))}
         </select>
 
-        <TimeSlider
-          index={i}
-          count={n}
-          utc={now?.utc}
-          onChange={setTimeIndex}
-        />
+        <h2>Time window</h2>
+        <TimeRangeControls />
+        <TimeSlider index={i} count={n} utc={now?.utc} onChange={setTimeIndex} />
+        {loading && <p>Loading samples…</p>}
+        {error && <p style={{ color: "#f66" }}>{error}</p>}
 
         <dl>
           <dt>Latitude</dt><dd>{site.latDeg.toFixed(3)}°</dd>
@@ -108,7 +112,7 @@ export default function HomePage() {
             <dd>Sun dir · Moon · Earth</dd>
           </dl>
         ) : (
-          <p>Loading…</p>
+          !loading && <p>No bodies samples.</p>
         )}
 
         <h2>Surface (ephemeris)</h2>
@@ -135,10 +139,12 @@ export default function HomePage() {
             )}
           </dl>
         ) : (
-          <p>Loading…</p>
+          !loading && <p>No ephemeris samples.</p>
         )}
         <p style={{ fontSize: 12, opacity: 0.75 }}>
-          <strong>Explore</strong> uses the same date slider (shared). Green = north, red = east.
+          {api.mock
+            ? "Mock: one fixed Apollo-11 month in fixtures. Set NEXT_PUBLIC_API_URL for any site and 1y/10y windows."
+            : "Live API: changing site or window refetches DE440 samples (10y @ 1 day ≈ 3.6k points)."}
         </p>
       </aside>
     </>

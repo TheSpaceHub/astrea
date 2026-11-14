@@ -1,20 +1,15 @@
-# Mock data + date slider
+# Mock fixtures vs live windows
 
-Fixtures: **Apollo 11**, 2027-03-01 → 03-30, every 12 h (**59** aligned samples for ephemeris **and** bodies).
+## Mock (`npm run dev` without API)
 
-## How to use
+Fixed **Apollo 11**, March 2027, 12 h steps (~59 samples). Date slider works inside that window only.
 
-```bash
-npm run dev
-```
-
-1. **Home** — drag **Date / time**. Grey Moon moves; yellow Sun direction updates; panel az/el update.  
-2. **Explore** — same slider (shared). Start, look around; Sun/Earth discs follow the date.  
-3. Green = north (az 0°), red = east (az 90°).
-
-## Regenerate
+## Live (any site, up to ~10 years)
 
 ```bash
-cd services/api
-python tools_write_fixtures.py   # keeps bodies utc list = ephemeris samples
+cd services/api && uvicorn app.main:app --reload --port 8000
+# apps/web/.env.local:
+# NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
+
+In the UI: pick a site, then **1 month / 1 year / 10 years** (or custom from–to). The step auto-raises if you’d exceed ~4000 samples (API hard cap 5000). Slider then scrubs that window; Moon + Sun/Earth az/el move together.
