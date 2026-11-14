@@ -12,7 +12,7 @@ import { SpaceScene } from "@/components/scenes";
 import { architectureById } from "@/data/lunarArchitectures";
 import { liftoffTWR } from "@/data/rocketsData";
 import {
-  BODIES_QUERY_UTCS,
+  stayBodiesUtcs,
   FIXED_LAUNCH_SITE,
   computeStayWindowMetrics,
 } from "@/lib/mission-data";
@@ -71,8 +71,17 @@ export default function PlanPage() {
   }, []);
 
   useEffect(() => {
-    api.bodies({ utc: BODIES_QUERY_UTCS }).then(setBodies).catch(console.error);
-  }, []);
+    let alive = true;
+    api
+      .bodies({ utc: stayBodiesUtcs(stayMetrics) })
+      .then((r) => {
+        if (alive) setBodies(r);
+      })
+      .catch(console.error);
+    return () => {
+      alive = false;
+    };
+  }, [stayMetrics.departureUtc, stayMetrics.surfaceEndUtc]);
 
   // Dense DE440 samples (hourly) across the flight, so the 3D Moon is exact at every instant.
   const [moonTrack, setMoonTrack] = useState<BodiesResponse | null>(null);
@@ -229,7 +238,7 @@ export default function PlanPage() {
         <SpaceScene
           bodies={bodies}
           moonTrack={moonTrack}
-          timeIndex={stayMetrics.timeIndex}
+          timeIndex={0}
           trajectory={traj}
           trajectoryProgress={progress}
           sites={sites}
@@ -261,6 +270,11 @@ export default function PlanPage() {
             onClick={() => setVehicleModalOpen(true)}
           >
             {hasSelectedVehicle ? activeVehicleName : "Select Spacecraft"}
+            {hasSelectedVehicle && !isCustomVehicle && activePreset && !activePreset.verified && (
+              <span className="tag" title="Lander mass and thrust in the catalog are placeholders, not checked against sources">
+                unverified specs
+              </span>
+            )}
           </button>
 
           <label className="field">

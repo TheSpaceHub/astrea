@@ -9,11 +9,11 @@ export function Nav() {
   const pathname = usePathname();
   const isFullBleed = pathname === "/" || pathname === "/plan" || pathname === "/moon";
 
-  const { advanced, setAdvanced, resetToHome, vehicleModalOpen, setVehicleModalOpen } = useAppState();
+  const { advanced, setAdvanced, resetView, vehicleModalOpen, setVehicleModalOpen } = useAppState();
 
   return (
     <nav className={isFullBleed ? "top-nav floating" : "top-nav"}>
-      <Link href="/" className="brand" onClick={() => resetToHome()}>
+      <Link href="/" className="brand" onClick={() => resetView()}>
         <span className="brand-dot" aria-hidden="true" />
         <span>Lunar Planner</span>
       </Link>
@@ -22,7 +22,7 @@ export function Nav() {
         <Link
           href="/"
           className={pathname === "/" ? "nav-link active" : "nav-link"}
-          onClick={() => resetToHome()}
+          onClick={() => resetView()}
         >
           Moon
         </Link>
@@ -40,6 +40,9 @@ export function Nav() {
           }}
         >
           Spacecraft
+        </Link>
+        <Link href="/plan" className={pathname === "/plan" ? "nav-link active" : "nav-link"}>
+          Plan a launch
         </Link>
         <Link href="/explore" className={pathname === "/explore" ? "nav-link active" : "nav-link"}>
           Surface

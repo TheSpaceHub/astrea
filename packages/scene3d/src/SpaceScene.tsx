@@ -2250,7 +2250,7 @@ export function SpaceScene({
         const dhE = ((rgba[i * 4] - 128) / 127) * 0.8;
         const dhN = ((rgba[i * 4 + 1] - 128) / 127) * 0.8;
         const slopeDeg = Math.atan(Math.hypot(dhE, dhN)) * (180 / Math.PI);
-        grid[i] = THREE.MathUtils.clamp(slopeDeg / 12, 0.04, 0.98);
+        grid[i] = THREE.MathUtils.clamp(slopeDeg / 20, 0.04, 0.98);
       }
       setSlopeGrid(grid);
     };

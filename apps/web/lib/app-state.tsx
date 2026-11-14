@@ -108,6 +108,7 @@ interface AppState {
   applyPreset(presetId: (typeof RANGE_PRESETS)[number]["id"]): void;
   homeResetCount: number;
   resetToHome(): void;
+  resetView(): void;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -131,8 +132,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [showRiskOverlay3D, setShowRiskOverlay3D] = useState(false);
   const [homeResetCount, setHomeResetCount] = useState(0);
 
-  const startUtc = `${stayStartDate}T00:00:00Z`;
-  const endUtc = `${stayEndDate}T00:00:00Z`;
+  // The /explore window is its own state (full ISO times), independent of the home stay dates.
+  const [startUtc, setStartUtc] = useState(`${DEFAULT_STAY_START_DATE}T00:00:00Z`);
+  const [endUtc, setEndUtc] = useState(
+    toUtcIso(new Date(Date.parse(`${DEFAULT_STAY_START_DATE}T00:00:00Z`) + RANGE_PRESETS[0].days * 86_400_000)),
+  );
 
   const setStayStartDate = useCallback(
     (date: string) => {
@@ -152,10 +156,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   );
 
   const setTimeWindow = useCallback((nextStart: string, nextEnd: string, nextStep: number) => {
-    const sDate = nextStart.slice(0, 10);
-    const eDate = nextEnd.slice(0, 10);
-    if (sDate) setStayStartDateRaw(sDate);
-    if (eDate) setStayEndDateRaw(sDate && eDate < sDate ? sDate : eDate);
+    setStartUtc(nextStart);
+    setEndUtc(Date.parse(nextEnd) < Date.parse(nextStart) ? nextStart : nextEnd);
     setStepMinutes(nextStep);
     setTimeIndex(0);
   }, []);
@@ -163,12 +165,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const applyPreset = useCallback(
     (presetId: (typeof RANGE_PRESETS)[number]["id"]) => {
       const p = RANGE_PRESETS.find((x) => x.id === presetId) ?? RANGE_PRESETS[0];
-      const baseMs = Date.parse(`${stayStartDate}T00:00:00Z`);
+      const baseMs = Date.parse(startUtc);
       const start = Number.isFinite(baseMs) ? new Date(baseMs) : new Date(Date.UTC(2027, 2, 1));
       const end = new Date(start.getTime() + p.days * 86_400_000);
       setTimeWindow(toUtcIso(start), toUtcIso(end), p.stepMinutes);
     },
-    [stayStartDate, setTimeWindow],
+    [startUtc, setTimeWindow],
   );
 
   // Hydrate saved launch vehicle configuration after mount so server and client HTML match.
@@ -197,6 +199,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  /** Brand / "Moon" nav: return the home view to its start without clearing the mission setup. */
+  const resetView = useCallback(() => {
+    setShowRiskOverlay3D(false);
+    setVehicleModalOpen(false);
+    setHomeResetCount((c) => c + 1);
+  }, []);
+
+  /** Explicit "Home" button: clear the vehicle and stay dates too. */
   const resetToHome = useCallback(() => {
     setLaunchVehicle(null);
     setShowRiskOverlay3D(false);
@@ -247,6 +257,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       applyPreset,
       homeResetCount,
       resetToHome,
+      resetView,
     }),
     [
       advanced,
@@ -274,6 +285,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       applyPreset,
       homeResetCount,
       resetToHome,
+      resetView,
     ],
   );
 
