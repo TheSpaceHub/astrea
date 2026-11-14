@@ -19,6 +19,8 @@ FIXTURES = [
     ("bodies.response.json", models.BodiesResponse),
     ("trajectory.request.json", models.TrajectoryRequest),
     ("trajectory.response.json", models.TrajectoryResponse),
+    ("launch-windows.request.json", models.LaunchWindowsRequest),
+    ("launch-windows.response.json", models.LaunchWindowsResponse),
     ("layers.manifest.json", models.LayerManifest),
 ]
 
@@ -32,6 +34,7 @@ def test_fixture_matches_python_model(name, model):
     ("ephemeris", models.EphemerisResponse),
     ("bodies", models.BodiesResponse),
     ("trajectory", models.TrajectoryResponse),
+    ("launch-windows", models.LaunchWindowsResponse),
 ])
 def test_endpoint_answers_fixture_request(endpoint, model):
     res = client.post(f"/{endpoint}", json=json.loads((FIX / f"{endpoint}.request.json").read_text()))

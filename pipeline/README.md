@@ -19,6 +19,7 @@ steps/    one script per step, run in order
 | 6 | `steps/06_risk.py` | steps 3 and 5 | `out/risk.png` = one score from sunlight, Earth visibility and slope |
 | 7 | `steps/07_publish.py` | `out/*` | copies to `apps/web/public/layers` (or uploads to the object store) and writes `manifest.json` |
 | 8 | `steps/08_convert_gaia.py` | `catalog-gaia-dr3-tiny/` | `out/gaia/gaia-dr3-tiny-v1.bin` + metadata JSON, compact 3D star point cloud |
+| 9 | `steps/09_moon_textures.py` | SVS CGI Moon Kit in `data/visualizacion de la luna/` (`lroc_color_poles_16k.tif`, `ldem_64_uint.tif`) | `apps/web/public/moon/` 8k/4k colour JPEG + relief (slope) PNG for the `/moon` globe |
 
 Already wired into step 1 (real elevation, every pixel is a height):
 

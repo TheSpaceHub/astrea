@@ -5,10 +5,13 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .core import bodies, ephemeris, trajectory
+from dataclasses import asdict
+
+from .core import bodies, ephemeris, launch_windows, trajectory
 from .core.kernels import KernelsMissing, OutOfCoverage
 from .models import (BodiesRequest, BodiesResponse, EphemerisRequest, EphemerisResponse,
-                     TrajectoryRequest, TrajectoryResponse)
+                     TrajectoryRequest, TrajectoryResponse,
+                     LaunchWindowsRequest, LaunchWindowsResponse)
 
 app = FastAPI(title="Lunar planner API", version="0.1.0")
 app.add_middleware(
@@ -47,3 +50,14 @@ def post_bodies(req: BodiesRequest) -> BodiesResponse:
 @app.post("/trajectory", response_model=TrajectoryResponse)
 def post_trajectory(req: TrajectoryRequest) -> TrajectoryResponse:
     return trajectory.compute(req)
+
+
+@app.post("/launch-windows", response_model=LaunchWindowsResponse)
+def post_launch_windows(req: LaunchWindowsRequest) -> LaunchWindowsResponse:
+    """Earth launch windows for a landing at `landing` at `landingUtc` (launch_windows.py)."""
+    from .core.kernels import check_coverage
+    from .core.timeutil import parse_utc
+    check_coverage(parse_utc(req.landingUtc))
+    op = launch_windows.find_launch_windows((req.launch.latDeg, req.launch.lonDeg),
+                                            (req.landing.latDeg, req.landing.lonDeg), req.landingUtc)
+    return LaunchWindowsResponse(**asdict(op))
