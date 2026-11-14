@@ -37,5 +37,12 @@ environment texture. Sources: [LROC Apollo 17 DTM](https://data.lroc.im-ldi.com/
 
 `sky-galaxy/` contains the Gaia Sky billboard sprites (`blb-*` and `irr-*`)
 copied from `pipeline/raw/default-data/galaxy/sprites/`. The immersive sky
-combines these with a procedural Milky Way dust band and the Gaia DR3 star
+combines these with the Milky Way panorama below and the Gaia DR3 star
 catalog; the sprites are scenic deep-sky accents, not separate measured maps.
+
+`sky-galaxy/milky-way-equirect.jpg` is a procedurally generated (not
+photographic) 4096×2048 equirectangular Milky Way in J2000 equatorial
+coordinates: RA 0→360° left to right, Dec +90° at the top. The galactic plane
+uses the IAU north galactic pole and galactic centre, so the band sits where
+the real Milky Way is relative to the Gaia stars; cloud and dust-lane detail is
+artistic. It matches the look of the vehicle selector's deep-space backdrop.

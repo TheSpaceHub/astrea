@@ -19,6 +19,12 @@ interface AppState {
   stepMinutes: number;
   setTimeWindow(startUtc: string, endUtc: string, stepMinutes: number): void;
   applyPreset(presetId: (typeof RANGE_PRESETS)[number]["id"]): void;
+  /** Set by Plan a launch when the flight animation lands; /explore plays the touchdown. */
+  landingPending: boolean;
+  setLandingPending(v: boolean): void;
+  /** Arrival time of the last computed trajectory (TrajectoryResponse.arrivalUtc). */
+  arrivalUtc: string | null;
+  setArrivalUtc(utc: string | null): void;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -39,6 +45,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [startUtc, setStartUtc] = useState(initial.startUtc);
   const [endUtc, setEndUtc] = useState(initial.endUtc);
   const [stepMinutes, setStepMinutes] = useState(initial.stepMinutes);
+  const [landingPending, setLandingPending] = useState(false);
+  const [arrivalUtc, setArrivalUtc] = useState<string | null>(null);
 
   function setTimeWindow(nextStart: string, nextEnd: string, nextStep: number) {
     setStartUtc(nextStart);
@@ -68,8 +76,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       stepMinutes,
       setTimeWindow,
       applyPreset,
+      landingPending,
+      setLandingPending,
+      arrivalUtc,
+      setArrivalUtc,
     }),
-    [advanced, siteId, spacecraftId, timeIndex, startUtc, endUtc, stepMinutes],
+    [advanced, siteId, spacecraftId, timeIndex, startUtc, endUtc, stepMinutes, landingPending, arrivalUtc],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
