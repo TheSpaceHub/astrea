@@ -3,5 +3,5 @@ pydantic>=2.7
 uvicorn>=0.30
 numpy>=2.0
 scipy>=1.13
-# Add when you implement the real thing (W3):
-# skyfield or spiceypy
+skyfield>=1.49
+jplephem>=2.21

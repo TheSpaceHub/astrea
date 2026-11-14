@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: lunar-planner-api
+    runtime: python
+    rootDir: services/api
+    buildCommand: pip install -r requirements.txt && python tools_download_kernels.py
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    buildFilter:
+      paths:
+        - services/api/**
+        - packages/catalog/src/spacecraft.json
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.13
+      - key: CORS_ORIGINS
+        sync: false

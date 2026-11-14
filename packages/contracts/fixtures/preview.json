@@ -1,0 +1,18 @@
+{
+  "purpose": "Verify relative positions in the UI mock",
+  "site": "apollo-11 (0.674N, 23.473E)",
+  "utc": "2027-03-15T00:00:00Z",
+  "surface": {
+    "sun": { "azDeg": 89.33, "elDeg": 18.729, "visible": true, "expect": "yellow disc ~east, above horizon" },
+    "earth": { "azDeg": 255.744, "elDeg": 61.693, "visible": true, "expect": "blue disc high in sky (near side)" }
+  },
+  "space": {
+    "earth": "blue sphere at origin",
+    "moon": "grey sphere ~400e3 km",
+    "sun": "yellow marker along true Sun direction (scaled in)"
+  },
+  "ui": {
+    "home": "slider = bodies time; panel = az/el",
+    "explore": "green=north az0, red=east az90; HUD shows numbers"
+  }
+}

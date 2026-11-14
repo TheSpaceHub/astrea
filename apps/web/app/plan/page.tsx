@@ -8,7 +8,7 @@ import { useAppState } from "@/lib/app-state";
 import { SpaceScene } from "@/components/scenes";
 
 const DEPARTURE = "2027-03-01T00:00:00Z";
-const LAUNCH_SITE = { latDeg: 28.573, lonDeg: -80.649 }; // Kennedy Space Center, placeholder default
+const LAUNCH_SITE = { latDeg: 28.573, lonDeg: -80.649 }; // Kennedy Space Center (fixed)
 
 export default function PlanPage() {
   const { siteId, spacecraftId, setSpacecraftId, advanced } = useAppState();
