@@ -3,7 +3,10 @@
 Real LOLA skylines live in:
   LUNAR_HORIZONS_DIR / pipeline/out/horizons / data/horizons
 Demo/synthetic files must set `"source": "demo"` (or live under data/horizons/demo/).
-Prefer `source: "lola"` over demo when both exist.
+They are ignored unless LUNAR_ALLOW_DEMO_HORIZONS=1: responses do not say which skyline was
+used, so a synthetic one would be shown as real terrain (the demo Shackleton ridge skyline
+makes one of the best-lit sites read 0% sunlit). Prefer `source: "lola"` over demo when both
+exist.
 """
 from __future__ import annotations
 
@@ -17,6 +20,10 @@ from ..models import Horizon
 from .paths import API_ROOT, repo_root
 
 
+def demo_horizons_allowed() -> bool:
+    return os.environ.get("LUNAR_ALLOW_DEMO_HORIZONS") == "1"
+
+
 def horizons_dirs() -> list[Path]:
     dirs: list[Path] = []
     env = os.environ.get("LUNAR_HORIZONS_DIR")
@@ -26,7 +33,8 @@ def horizons_dirs() -> list[Path]:
     if repo is not None:
         dirs.append(repo / "pipeline" / "out" / "horizons")
     dirs.append(API_ROOT / "data" / "horizons")
-    dirs.append(API_ROOT / "data" / "horizons" / "demo")
+    if demo_horizons_allowed():
+        dirs.append(API_ROOT / "data" / "horizons" / "demo")
     return dirs
 
 
@@ -65,7 +73,10 @@ def _nearest_site_file(lat_deg: float, lon_deg: float) -> Path | None:
         dist = math.hypot(dlat, dlon * max(0.01, math.cos(math.radians(lat_deg))))
         if dist > 0.05:
             continue
-        key = (_source_rank(data, path), dist)
+        rank = _source_rank(data, path)
+        if rank == 2 and not demo_horizons_allowed():
+            continue
+        key = (rank, dist)
         if best is None or key < best[0]:
             best = (key, path)
     return None if best is None else best[1]

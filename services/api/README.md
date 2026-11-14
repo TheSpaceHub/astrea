@@ -20,7 +20,9 @@ pytest                                        # contract tests
 `/ephemeris` uses Skyfield + **DE440s / MOON_ME** for Sun/Earth az/el (kernels installed with
 `tools_download_kernels.py`; the API never downloads them itself, see Deploying below).
 With `useTerrain=true` it loads a skyline from `LUNAR_HORIZONS_DIR`, `pipeline/out/horizons`,
-or `data/horizons` (LOLA preferred over `data/horizons/demo`). Observer height = DEM (if present)
+or `data/horizons` (LOLA preferred). The synthetic skylines in `data/horizons/demo` are PLACEHOLDER
+and only used with `LUNAR_ALLOW_DEMO_HORIZONS=1`; responses do not mark them, so never enable that
+on a public deployment. Without a real skyline the response has `horizon: null` (no terrain). Observer height = DEM (if present)
 + `heightM`. Visibility uses the upper limb (solar/terrestrial angular radius).
 
 ### Trajectory handoff (next implementer)
