@@ -29,6 +29,7 @@ export const ROCKET_EXTENT: Record<RocketId, { heightM: number; halfWidthM: numb
   "vulcan-vc6": { heightM: 61.6, halfWidthM: 4.4, bodyDiameterM: 5.4 },
   "new-glenn": { heightM: 98, halfWidthM: 5.2, bodyDiameterM: 7 },
   "starship-hls": { heightM: 123, halfWidthM: 7.4, bodyDiameterM: 9 },
+  "custom-vehicle": { heightM: 75, halfWidthM: 2.85, bodyDiameterM: 5.5 },
 };
 
 /* ------------------------------------------------------------------------------------ */
@@ -666,6 +667,40 @@ function StarshipHLS({ p }: { p: string }) {
   );
 }
 
+
+/** Generic two-stage launcher used for the user-defined vehicle (75 m × 5.5 m). */
+function CustomVehicle({ p }: { p: string }) {
+  const c: Ctx = { p, H: 75 };
+  const D = 5.5;
+  const R = D / 2;
+  return (
+    <g>
+      {[-1.65, 0, 1.65].map((x) => (
+        <Bell key={x} c={c} x={x} hTop={3.2} hBot={0} dt={0.6} de={1.45} />
+      ))}
+      <Cyl c={c} h0={2.9} h1={4.4} d={D} m="steelDark" />
+      {/* First stage */}
+      <Cyl c={c} h0={4.4} h1={47.0} d={D} m="white" />
+      <Band c={c} h0={4.4} h1={12.0} x0={-R} x1={0} m="black" />
+      <Corrugation c={c} h0={4.4} h1={12.0} d={D} pitch={0.55} />
+      <Corrugation c={c} h0={27.2} h1={30.4} d={D} pitch={0.55} />
+      {[12.0, 20.0, 27.2, 30.4, 38.5, 44.6].map((h) => (
+        <Seam key={h} c={c} h={h} d={D} />
+      ))}
+      {/* Interstage and second stage */}
+      <Cyl c={c} h0={47.0} h1={51.2} d={D} m="carbon" />
+      <Cyl c={c} h0={51.2} h1={60.0} d={D} m="silver" />
+      {[54.2, 57.2].map((h) => (
+        <Seam key={h} c={c} h={h} d={D} />
+      ))}
+      {/* Payload fairing */}
+      <Cyl c={c} h0={60.0} h1={66.4} d={D} m="white" />
+      <Ogive c={c} h0={66.4} r0={R} L={8.6} m="white" blunt={0.3} />
+      <line x1={0} y1={Y(c, 60)} x2={0} y2={Y(c, 74.7)} stroke={SEAM} strokeWidth={0.7} vectorEffect="non-scaling-stroke" />
+    </g>
+  );
+}
+
 /* ------------------------------------------------------------------------------------ */
 /* Public components                                                                    */
 /* ------------------------------------------------------------------------------------ */
@@ -691,6 +726,8 @@ export function RocketGraphic({ id, p }: { id: RocketId; p: string }) {
       return <NewGlenn p={p} />;
     case "starship-hls":
       return <StarshipHLS p={p} />;
+    case "custom-vehicle":
+      return <CustomVehicle p={p} />;
   }
 }
 

@@ -19,6 +19,7 @@ export const ROCKET_IDS = [
   "vulcan-vc6",
   "new-glenn",
   "starship-hls",
+  "custom-vehicle",
 ] as const;
 export type RocketId = (typeof ROCKET_IDS)[number];
 

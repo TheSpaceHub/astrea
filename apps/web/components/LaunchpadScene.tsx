@@ -108,6 +108,15 @@ const PADS: Record<RocketId, PadConfig> = {
       { h: 95, r: 4.5 },
     ],
   },
+  "custom-vehicle": {
+    mountH: 6,
+    towerH: 80,
+    towerW: 10,
+    arms: [
+      { h: 40, r: 2.75 },
+      { h: 56, r: 2.75 },
+    ],
+  },
   starship: {
     mountH: 9,
     towerH: 146,
@@ -240,9 +249,11 @@ export interface LaunchpadSceneProps {
   style?: CSSProperties;
   /** Language of the overlay text and number format. Default "es". */
   lang?: "es" | "en";
+  /** "site": whole complex incl. tower top. "vehicle": close-up on the vehicle on the pad. */
+  framing?: "site" | "vehicle";
 }
 
-export function LaunchpadScene({ rocketId, className, style, lang = "es" }: LaunchpadSceneProps) {
+export function LaunchpadScene({ rocketId, className, style, lang = "es", framing = "site" }: LaunchpadSceneProps) {
   const p = useSvgPrefix("pad");
   const [wrapRef, aspect] = useAspect(0.75);
   const DECK = HARDSTAND - PADS[rocketId].mountH;
@@ -256,13 +267,16 @@ export function LaunchpadScene({ rocketId, className, style, lang = "es" }: Laun
   const trenchW = Math.max(ext.halfWidthM * 1.6, 4.5);
 
   // Camera: frame the taller of vehicle and tower with headroom, keep the ground strip.
-  const contentTop = Math.min(DECK - H, mastTop);
-  const vbH = Math.max(70, (GROUND - contentTop) * 1.28 + 12);
+  const close = framing === "vehicle";
+  const contentTop = close ? DECK - H : Math.min(DECK - H, mastTop);
+  const vbH = close ? Math.max(30, (HARDSTAND + 3 - contentTop) * 1.1) : Math.max(70, (GROUND - contentTop) * 1.28 + 12);
   const vbW = vbH * aspect;
-  const vbY = GROUND + 12 - vbH;
+  const vbY = close ? HARDSTAND + 3 - vbH : GROUND + 12 - vbH;
   const leftEdge = CX - ext.halfWidthM;
   const rightEdge = towerX0 + pad.towerW;
-  const vbX = (leftEdge + rightEdge) / 2 - vbW / 2 - vbW * 0.04;
+  const vbX = close
+    ? CX - vbW * 0.42
+    : (leftEdge + rightEdge) / 2 - vbW / 2 - vbW * 0.04;
   const VB = { x: vbX, y: vbY, w: vbW, h: vbH };
   const k = vbH / 252; // overlay scale relative to the reference framing
   const major = vbH > 170 ? 50 : vbH > 90 ? 25 : 10;
@@ -334,7 +348,7 @@ export function LaunchpadScene({ rocketId, className, style, lang = "es" }: Laun
       </g>
 
       {/* Ground */}
-      <rect x={VB.x} y={GROUND} width={VB.w} height={VB.y + VB.h - GROUND + 1} fill={`url(#${p}-ground)`} />
+      <rect x={VB.x} y={GROUND} width={VB.w} height={Math.max(0, VB.y + VB.h - GROUND + 1)} fill={`url(#${p}-ground)`} />
       <line x1={VB.x} y1={GROUND} x2={VB.x + VB.w} y2={GROUND} stroke="#2a2e33" {...HAIR} />
 
       {/* Lightning-protection catenary from the tower mast */}

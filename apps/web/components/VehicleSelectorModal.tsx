@@ -1,457 +1,419 @@
 "use client";
 /**
- * Lunar mission architecture selector (launcher + lander, lunar South Pole), English
- * edition with reference-sheet styling. Owner: W1.
+ * Lunar South Pole vehicle selector. Owner: W1.
+ *
+ * Five reference vehicles are read-only; the sixth (Custom) exposes mass, thrust and
+ * maximum landing slope controls.
  *
  * - <VehicleSelectorModal>   full-screen selector; controlled through props.
- * - <VehicleSelectorTrigger> summary box + "Vehicle" button for the main screen; wires
- *                            the modal to the app state (and through it to localStorage).
+ * - <VehicleSelectorTrigger> summary + button for the main screen; wires the modal to the
+ *                            app state (and through it to localStorage).
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
-import { MASS_RANGE, liftoffAccel, liftoffTWR, massStep, type RocketId } from "@/data/rocketsData";
-import { enRange, fmtEn } from "@/data/rocketsDataEn";
-import { ARCHITECTURES, architectureById, lunarMargin, type LunarArchitecture } from "@/data/lunarArchitectures";
+import type { RocketId } from "@/data/rocketsData";
+import { CUSTOM_LIMITS, VEHICLES, fmt, twr, vehicleById, type Vehicle } from "@/data/vehicles";
 import { useAppState, type LaunchVehicleConfig } from "@/lib/app-state";
 import { LaunchpadScene } from "./LaunchpadScene";
-import { ROCKET_EXTENT, RocketDefs, RocketGraphic, RocketIllustration, useSvgPrefix } from "./RocketIllustrations";
+import { MeshRocket } from "./MeshRocket";
+import { RocketScaleComparison, type ScaleItem } from "./RocketScaleComparison";
 import s from "./VehicleSelectorModal.module.css";
 
-type RocketSpec = LunarArchitecture;
-const ROCKETS = ARCHITECTURES;
-const rocketByIdEn = architectureById;
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
 
-/** Common height for the comparative scale strip, metres. */
-const STRIP_SCALE_M = 125;
-/** Upper end of the TWR gauge. */
-const TWR_GAUGE_MAX = 2.5;
+const SCALE_ITEMS: ScaleItem[] = VEHICLES.map((v) => ({
+  id: v.id,
+  name: v.name,
+  label: v.editable ? "CUSTOM" : v.name.replace("Vulcan Centaur ", "").replace("Starship ", "SS-"),
+}));
 
-function nominalMasses(): Record<RocketId, number> {
-  return Object.fromEntries(ROCKETS.map((r) => [r.id, r.massT])) as Record<RocketId, number>;
+interface CustomParams {
+  massT: number;
+  thrustKN: number;
+  slopeDeg: number;
 }
-function clampMass(r: RocketSpec, m: number) {
-  return Math.min(r.massT * MASS_RANGE.max, Math.max(r.massT * MASS_RANGE.min, m));
-}
-function roundToStep(m: number, step: number) {
-  return Math.round(m / step) * step;
-}
-function parseNum(t: string) {
-  return parseFloat(t.replace(/[\s, ]/g, ""));
-}
+
+const CUSTOM_DEFAULT: CustomParams = (() => {
+  const c = VEHICLES.find((v) => v.editable)!;
+  return { massT: c.massT, thrustKN: c.thrustKN, slopeDeg: c.slope.max };
+})();
 
 /* ------------------------------------------------------------------------------------ */
-/* Side drawing with dimension lines                                                    */
+/* Slope gauge: graduated arc 0–20°, tolerated range as a wedge                          */
 /* ------------------------------------------------------------------------------------ */
 
-function Blueprint({ rocket }: { rocket: RocketSpec }) {
-  const p = useSvgPrefix("bp");
-  const ext = ROCKET_EXTENT[rocket.id];
-  const H = ext.heightM;
-  const R = ext.halfWidthM;
-  const D = rocket.diameterM;
-  const u = H / 100;
-  const cotaX = R + 9 * u;
-  const cotaY = H + 6 * u;
-  const vb = { x: -R - 26 * u, y: -4 * u, w: 2 * R + 64 * u, h: H + 17 * u };
-  const font = 4.3 * u;
-  const tick = 1.6 * u;
-  const L = ({ x1, y1, x2, y2, o = 1 }: { x1: number; y1: number; x2: number; y2: number; o?: number }) => (
-    <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#2b2b2b" strokeOpacity={o} strokeWidth={1} vectorEffect="non-scaling-stroke" />
-  );
-
+function SlopeGauge({ min, max }: { min: number; max: number }) {
+  const W = 260;
+  const Hh = 116;
+  const ox = 14;
+  const oy = 100;
+  const r = 214;
+  const pt = (deg: number, rr = r) => {
+    const a = (deg * Math.PI) / 180;
+    return [ox + rr * Math.cos(a), oy - rr * Math.sin(a)] as const;
+  };
+  const wedge = (d0: number, d1: number) => {
+    const [x0, y0] = pt(d0);
+    const [x1, y1] = pt(d1);
+    return `M${ox},${oy} L${x0},${y0} A${r},${r} 0 0 0 ${x1},${y1} Z`;
+  };
+  const [ex, ey] = pt(max);
+  const ticks = Array.from({ length: 21 }, (_, i) => i);
   return (
-    <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={`${rocket.name} side elevation`}>
-      <RocketDefs p={p} />
-      <line x1={0} y1={-3 * u} x2={0} y2={H + 2 * u} stroke="#4d4890" strokeOpacity={0.45} strokeWidth={1} strokeDasharray="10 3 2 3" vectorEffect="non-scaling-stroke" />
-      <line x1={vb.x} y1={H} x2={vb.x + vb.w} y2={H} stroke="#9b9585" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-      <RocketGraphic id={rocket.id} p={p} />
-      {/* Height */}
-      <L x1={1.2 * u} y1={0} x2={cotaX + 2 * u} y2={0} o={0.45} />
-      <L x1={R + 1.5 * u} y1={H} x2={cotaX + 2 * u} y2={H} o={0.45} />
-      <L x1={cotaX} y1={0} x2={cotaX} y2={H} />
-      <L x1={cotaX - tick} y1={tick} x2={cotaX + tick} y2={-tick} />
-      <L x1={cotaX - tick} y1={H + tick} x2={cotaX + tick} y2={H - tick} />
-      {/* Diameter */}
-      <L x1={-D / 2} y1={H + 1 * u} x2={-D / 2} y2={cotaY + 1.6 * u} o={0.45} />
-      <L x1={D / 2} y1={H + 1 * u} x2={D / 2} y2={cotaY + 1.6 * u} o={0.45} />
-      <L x1={-D / 2 - 3 * u} y1={cotaY} x2={D / 2 + 3 * u} y2={cotaY} />
-      <L x1={-D / 2 - tick} y1={cotaY + tick} x2={-D / 2 + tick} y2={cotaY - tick} />
-      <L x1={D / 2 - tick} y1={cotaY + tick} x2={D / 2 + tick} y2={cotaY - tick} />
-      <g fontFamily="Helvetica, Arial, sans-serif" fontSize={font} fill="#1b1b1b">
-        <text x={cotaX + 2.4 * u} y={H / 2 + 1.2 * u}>
-          {rocket.heightLabel ?? fmtEn(rocket.heightM, 1)} m
-        </text>
-        <text x={D / 2 + 4.5 * u} y={cotaY + 1.2 * u}>
-          Ø {fmtEn(D, 2)} m
-        </text>
+    <svg viewBox={`0 0 ${W} ${Hh}`} className={s.gauge} role="img" aria-label={`Maximum tolerable slope ${max} degrees`}>
+      <defs>
+        <pattern id="regolith-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2="5" stroke="rgba(255,255,255,0.35)" strokeWidth="0.8" />
+        </pattern>
+      </defs>
+      <path d={wedge(0, max)} fill="rgba(255,255,255,0.07)" />
+      {min < max && <path d={wedge(min, max)} fill="rgba(255,255,255,0.12)" />}
+      {/* Graduated arc */}
+      <path d={`M${pt(0)[0]},${pt(0)[1]} A${r},${r} 0 0 0 ${pt(20)[0]},${pt(20)[1]}`} fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth={1} />
+      {ticks.map((d) => {
+        const major = d % 5 === 0;
+        const [x0, y0] = pt(d, r - (major ? 9 : 5));
+        const [x1, y1] = pt(d, r);
+        return <line key={d} x1={x0} y1={y0} x2={x1} y2={y1} stroke={major ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.3)"} strokeWidth={1} />;
+      })}
+      {[5, 10, 15, 20].map((d) => {
+        const [tx, ty] = pt(d, r + 11);
+        return (
+          <text key={d} x={tx} y={ty + 3.5} fontSize={9.5} fill="#8a94a6" textAnchor="middle" fontFamily="'JetBrains Mono', Consolas, monospace">
+            {d}°
+          </text>
+        );
+      })}
+      {/* Horizontal reference and terrain at the limiting slope */}
+      <line x1={ox} y1={oy} x2={ox + r + 6} y2={oy} stroke="rgba(255,255,255,0.45)" strokeWidth={1} />
+      <path d={`M${ox},${oy} L${ex},${ey} L${ex},${oy} Z`} fill="url(#regolith-hatch)" />
+      <line x1={ox} y1={oy} x2={ex} y2={ey} stroke="#f0f4f8" strokeWidth={1.6} />
+      {/* Angle arc and readout at the origin */}
+      <path d={`M${pt(0, 46)[0]},${pt(0, 46)[1]} A46,46 0 0 0 ${pt(max, 46)[0]},${pt(max, 46)[1]}`} fill="none" stroke="#f0f4f8" strokeWidth={1} />
+      <text x={ox + 30} y={oy + 11} fontSize={10.5} fill="#f0f4f8" fontFamily="'JetBrains Mono', Consolas, monospace">
+        {fmt(max, max % 1 ? 1 : 0)}°
+      </text>
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* Slider + numeric input (custom vehicle only)                                          */
+/* ------------------------------------------------------------------------------------ */
+
+function NumberControl({
+  label,
+  unit,
+  value,
+  min,
+  max,
+  step,
+  decimals = 0,
+  onChange,
+}: {
+  label: string;
+  unit: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  decimals?: number;
+  onChange(v: number): void;
+}) {
+  const [text, setText] = useState(value.toFixed(decimals));
+  const editing = useRef(false);
+  useEffect(() => {
+    if (!editing.current) setText(value.toFixed(decimals));
+  }, [value, decimals]);
+  const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v / step) * step));
+  const commit = () => {
+    editing.current = false;
+    const v = parseFloat(text.replace(/,/g, ""));
+    const next = Number.isFinite(v) ? clamp(v) : value;
+    onChange(next);
+    setText(next.toFixed(decimals));
+  };
+  const onKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      commit();
+      (e.target as HTMLInputElement).blur();
+    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      editing.current = false;
+      onChange(clamp(value + (e.shiftKey ? 10 : 1) * step * (e.key === "ArrowUp" ? 1 : -1)));
+    }
+  };
+  const fill = ((value - min) / (max - min)) * 100;
+  return (
+    <div className={s.control}>
+      <div className={s.controlHead}>
+        <span className={s.label}>{label}</span>
+        <label className={s.controlInput}>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={text}
+            onChange={(e) => {
+              editing.current = true;
+              setText(e.target.value);
+              const v = parseFloat(e.target.value.replace(/,/g, ""));
+              if (Number.isFinite(v) && v >= min && v <= max) onChange(v);
+            }}
+            onBlur={commit}
+            onKeyDown={onKey}
+            aria-label={`${label} (${unit})`}
+          />
+          <span className={s.unit}>{unit}</span>
+        </label>
+      </div>
+      <input
+        className={s.slider}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => {
+          editing.current = false;
+          onChange(parseFloat(e.target.value));
+        }}
+        style={{ "--fill": `${fill}%` } as CSSProperties}
+        aria-label={label}
+      />
+      <div className={s.scale}>
+        {Array.from({ length: 11 }, (_, i) => (
+          <span key={i} className={cx(s.scaleTick, i % 5 === 0 && s.scaleTickMajor)} style={{ left: `${i * 10}%` }} />
+        ))}
+        <span className={s.scaleLabel} style={{ left: 0 }}>
+          {fmt(min)}
+        </span>
+        <span className={cx(s.scaleLabel, s.scaleLabelEnd)} style={{ left: "100%" }}>
+          {fmt(max)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------------------------ */
+/* Trajectory: low-poly rocket, smoke trail and three parameter nodes                   */
+/* ------------------------------------------------------------------------------------ */
+
+type Pt = [number, number];
+
+/** Elevation of the mesh rocket above the horizontal, degrees. */
+const ROCKET_ELEVATION = 50;
+/** Where each parameter node sits along the trail (0 = launch point, 1 = nozzle). */
+const NODE_T = [0.22, 0.5, 0.8];
+
+function bezier(p0: Pt, p1: Pt, p2: Pt, p3: Pt, t: number): Pt {
+  const u = 1 - t;
+  const a = u * u * u;
+  const b = 3 * u * u * t;
+  const c = 3 * u * t * t;
+  const d = t * t * t;
+  return [a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]];
+}
+
+/** Engineering leader: 45° segment from the node, then straight to the anchor. */
+function leader(n: Pt, a: Pt): string {
+  const dx = a[0] - n[0];
+  const dy = a[1] - n[1];
+  const m = Math.min(Math.abs(dx), Math.abs(dy));
+  const k: Pt = [n[0] + Math.sign(dx) * m, n[1] + Math.sign(dy) * m];
+  return `M${n[0]},${n[1]} L${k[0]},${k[1]} L${a[0]},${a[1]}`;
+}
+
+interface Geometry {
+  w: number;
+  h: number;
+  trail: string;
+  p0: Pt;
+  p3: Pt;
+  nodes: Pt[];
+  anchors: Pt[];
+  /** Top-left of each block, px, relative to the trajectory area. */
+  boxes: Pt[];
+  rocketLength: number;
+}
+
+function useTrajectoryGeometry(container: RefObject<HTMLDivElement | null>, blocks: RefObject<(HTMLElement | null)[]>, deps: unknown[]) {
+  const [geo, setGeo] = useState<Geometry | null>(null);
+  useLayoutEffect(() => {
+    const el = container.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (!w || !h) return;
+      const box = el.getBoundingClientRect();
+      const L = Math.min(0.3 * h, 0.27 * w);
+      const ang = (ROCKET_ELEVATION * Math.PI) / 180;
+      const dir: Pt = [Math.cos(ang), -Math.sin(ang)];
+      const p3: Pt = [0.72 * w, Math.max(0.27 * h, L * Math.sin(ang) + 0.035 * h)];
+      const p0: Pt = [0.02 * w, 0.985 * h];
+      const p1: Pt = [0.26 * w, 0.9 * h];
+      const k = 0.32 * Math.min(w, h);
+      const p2: Pt = [p3[0] - dir[0] * k, p3[1] - dir[1] * k];
+      const nodes = NODE_T.map((t) => bezier(p0, p1, p2, p3, t));
+      const els = blocks.current ?? [];
+      const size = (i: number): Pt => [els[i]?.offsetWidth ?? 0, els[i]?.offsetHeight ?? 0];
+      const clampBox = (x: number, y: number, bw: number, bh: number): Pt => [
+        Math.min(Math.max(8, x), Math.max(8, w - bw - 8)),
+        Math.min(Math.max(8, y), Math.max(8, h - bh - 8)),
+      ];
+      // 01 below-right of the low node, 02 above-left of the middle node, 03 below-right
+      // of the high node (under the rocket): the blocks alternate around the trail.
+      const [w0, h0] = size(0);
+      const [w1, h1] = size(1);
+      const [w2, h2] = size(2);
+      const boxes: Pt[] = [
+        clampBox(nodes[0][0] + 90, nodes[0][1] - 20, w0, h0),
+        clampBox(nodes[1][0] - 60 - w1, nodes[1][1] + 10 - h1, w1, h1),
+        clampBox(nodes[2][0] + 50, nodes[2][1] - 10, w2, h2),
+      ];
+      const anchors: Pt[] = nodes.map((n, i) => {
+        const [bx, by] = boxes[i];
+        const [bw, bh] = size(i);
+        if (n[0] < bx || n[0] > bx + bw) {
+          const x = n[0] < bx ? bx : bx + bw;
+          // Offset the attachment so the leader shows its 45° elbow before running flat.
+          const elbow = i === 1 ? -24 : 24;
+          return [x, Math.min(Math.max(n[1] + elbow, by + 14), by + bh - 14)];
+        }
+        return [n[0], n[1] < by ? by : by + bh];
+      });
+      setGeo({
+        w,
+        h,
+        trail: `M${p0[0]},${p0[1]} C${p1[0]},${p1[1]} ${p2[0]},${p2[1]} ${p3[0]},${p3[1]}`,
+        p0,
+        p3,
+        nodes,
+        anchors,
+        boxes,
+        rocketLength: L,
+      });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    (blocks.current ?? []).forEach((b) => b && ro.observe(b));
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return geo;
+}
+
+function TrajectoryArt({ geo }: { geo: Geometry }) {
+  const { w, h, trail, p0, p3, nodes, anchors, rocketLength } = geo;
+  return (
+    <svg className={s.trajArt} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="trail-grad" gradientUnits="userSpaceOnUse" x1={p0[0]} y1={p0[1]} x2={p3[0]} y2={p3[1]}>
+          <stop offset="0" stopColor="#dfe6ee" stopOpacity="0" />
+          <stop offset="0.3" stopColor="#dfe6ee" stopOpacity="0.45" />
+          <stop offset="0.85" stopColor="#f4f7fa" stopOpacity="0.9" />
+          <stop offset="1" stopColor="#ffffff" stopOpacity="1" />
+        </linearGradient>
+        <filter id="trail-smoke" x="-20%" y="-20%" width="140%" height="140%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.018" numOctaves="3" seed="4" result="noise" />
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale="22" xChannelSelector="R" yChannelSelector="G" result="d" />
+          <feGaussianBlur in="d" stdDeviation="7" />
+        </filter>
+        <filter id="trail-soft" x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur stdDeviation="2.4" />
+        </filter>
+        <filter id="node-halo" x="-100%" y="-100%" width="300%" height="300%">
+          <feGaussianBlur stdDeviation="3" />
+        </filter>
+        <radialGradient id="plume" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0.85" />
+          <stop offset="0.45" stopColor="#dfe6ee" stopOpacity="0.25" />
+          <stop offset="1" stopColor="#dfe6ee" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+
+      {/* Smoke / exhaust trail: billowing outer layer, soft body, bright core */}
+      <path d={trail} fill="none" stroke="url(#trail-grad)" strokeWidth={46} strokeLinecap="round" opacity={0.2} filter="url(#trail-smoke)" />
+      <path d={trail} fill="none" stroke="url(#trail-grad)" strokeWidth={14} strokeLinecap="round" opacity={0.32} filter="url(#trail-soft)" />
+      <path d={trail} fill="none" stroke="url(#trail-grad)" strokeWidth={1.6} strokeLinecap="round" />
+
+      {/* Leaders from nodes to blocks */}
+      {nodes.map((n, i) => (
+        <g key={`l${i}`}>
+          <path d={leader(n, anchors[i])} fill="none" stroke="rgba(240,244,248,0.6)" strokeWidth={1} />
+          <circle cx={anchors[i][0]} cy={anchors[i][1]} r={2} fill="#f0f4f8" />
+        </g>
+      ))}
+
+      {/* Nodes on the trail */}
+      {nodes.map((n, i) => (
+        <g key={`n${i}`}>
+          <circle cx={n[0]} cy={n[1]} r={9} fill="#ffffff" opacity={0.35} filter="url(#node-halo)" />
+          <circle cx={n[0]} cy={n[1]} r={7} fill="none" stroke="rgba(255,255,255,0.55)" strokeWidth={1} />
+          <circle cx={n[0]} cy={n[1]} r={3.2} fill="#ffffff" />
+          <text
+            x={n[0] + (i === 1 ? 12 : -12)}
+            y={n[1] + (i === 1 ? 16 : -10)}
+            textAnchor={i === 1 ? "start" : "end"}
+            fontSize={10.5}
+            fill="#8a94a6"
+            fontFamily="'JetBrains Mono', Consolas, monospace"
+          >
+            {`0${i + 1}`}
+          </text>
+        </g>
+      ))}
+
+      {/* Exhaust plume and the low-poly rocket */}
+      <g transform={`translate(${p3[0]} ${p3[1]}) rotate(${90 - ROCKET_ELEVATION})`}>
+        <ellipse cx={0} cy={rocketLength * 0.09} rx={rocketLength * 0.07} ry={rocketLength * 0.16} fill="url(#plume)" />
+        <MeshRocket length={rocketLength} />
       </g>
     </svg>
   );
 }
 
-/* ------------------------------------------------------------------------------------ */
-/* Comparative scale strip                                                              */
-/* ------------------------------------------------------------------------------------ */
-
-function ScaleStrip({ activeId, onPick }: { activeId: RocketId; onPick(id: RocketId): void }) {
-  const ticks = [0, 25, 50, 75, 100, 125];
+function Block({
+  index,
+  title,
+  locked,
+  className,
+  blockRef,
+  at,
+  children,
+}: {
+  index: string;
+  title: string;
+  locked?: boolean;
+  className: string;
+  blockRef(el: HTMLElement | null): void;
+  at?: Pt;
+  children: ReactNode;
+}) {
   return (
-    <div className={s.strip}>
-      <div className={s.stripHead}>
-        <span>Scale comparison</span>
-        <span>Height · m</span>
+    <section
+      className={cx(s.block, className)}
+      ref={blockRef}
+      style={at ? { left: at[0], top: at[1] } : { visibility: "hidden" }}
+    >
+      <div className={s.blockHead}>
+        <span className={s.blockIndex}>{index}</span>
+        <span className={s.blockTitle}>{title}</span>
+        {locked && <span className={s.lock}>READ-ONLY</span>}
       </div>
-      <div className={s.stripBody}>
-        <div className={s.stripRuler}>
-          {ticks.map((t) => (
-            <div key={t} className={s.stripTick} style={{ bottom: `${(t / STRIP_SCALE_M) * 100}%` }}>
-              <span>{t}</span>
-            </div>
-          ))}
-        </div>
-        {ticks.slice(1).map((t) => (
-          <div key={t} className={s.stripGrid} style={{ bottom: `${(t / STRIP_SCALE_M) * 100}%` }} />
-        ))}
-        <div className={s.stripCols}>
-          {ROCKETS.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              className={cx(s.stripCol, r.id === activeId && s.stripColActive)}
-              onClick={() => onPick(r.id)}
-              aria-label={`Select ${r.name}`}
-              aria-pressed={r.id === activeId}
-            >
-              <RocketIllustration id={r.id} padM={0} style={{ height: `${(ROCKET_EXTENT[r.id].heightM / STRIP_SCALE_M) * 100}%` }} title={r.name} />
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className={s.stripCodes}>
-        {ROCKETS.map((r) => (
-          <span key={r.id} className={cx(s.stripCode, r.id === activeId && s.stripCodeActive)}>
-            {r.code}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------------------------ */
-/* Specification boxes                                                                   */
-/* ------------------------------------------------------------------------------------ */
-
-type Tint = "beige" | "orange" | "lavender" | "steel" | "gray";
-const TINT: Record<Tint, string> = { beige: s.tintBeige, orange: s.tintOrange, lavender: s.tintLavender, steel: s.tintSteel, gray: s.tintGray };
-
-/** Landing-slope gauge: tolerated range drawn as a wedge on a 0–20° scale. */
-function SlopeGauge({ range }: { range: { min: number; max: number } | null }) {
-  const W = 230;
-  const Hh = 92;
-  const ox = 18;
-  const oy = 80;
-  const r = 190;
-  const SCALE = 20;
-  const pt = (deg: number, rr = r) => {
-    const a = (deg * Math.PI) / 180;
-    return [ox + rr * Math.cos(a), oy - rr * Math.sin(a)] as const;
-  };
-  const arc = (d0: number, d1: number, rr: number) => {
-    const [x0, y0] = pt(d0, rr);
-    const [x1, y1] = pt(d1, rr);
-    return `M${ox},${oy} L${x0},${y0} A${rr},${rr} 0 0 0 ${x1},${y1} Z`;
-  };
-  return (
-    <svg viewBox={`0 0 ${W} ${Hh}`} className={s.gauge} role="img" aria-label="Maximum tolerable landing slope">
-      {range && <path d={arc(0, range.max, r)} fill="#e8e7f5" stroke="none" />}
-      {range && range.min < range.max && <path d={arc(range.min, range.max, r)} fill="#d6d4ee" stroke="none" />}
-      <line x1={ox} y1={oy} x2={ox + r + 8} y2={oy} stroke="#1b1b1b" strokeWidth={1.2} />
-      {[0, 5, 10, 15, 20].map((d) => {
-        const [x0, y0] = pt(d, r - 6);
-        const [x1, y1] = pt(d, r);
-        const [tx, ty] = pt(d, r + 9);
-        return (
-          <g key={d}>
-            <line x1={x0} y1={y0} x2={x1} y2={y1} stroke="#6b6558" strokeWidth={1} />
-            {d > 0 && (
-              <text x={tx} y={ty + 3} fontSize={9} fill="#6b6558" textAnchor="middle" fontFamily="Helvetica, Arial, sans-serif">
-                {d}°
-              </text>
-            )}
-          </g>
-        );
-      })}
-      <path d={`M${pt(0, r)[0]},${pt(0, r)[1]} A${r},${r} 0 0 0 ${pt(SCALE, r)[0]},${pt(SCALE, r)[1]}`} fill="none" stroke="#b8a888" strokeWidth={1} />
-      {range && (
-        <>
-          <line x1={ox} y1={oy} x2={pt(range.max, r)[0]} y2={pt(range.max, r)[1]} stroke="#4d4890" strokeWidth={1.6} />
-          {/* Ground at the limiting slope */}
-          <path d={`M${ox},${oy} L${pt(range.max, r)[0]},${pt(range.max, r)[1]} L${pt(range.max, r)[0]},${oy} Z`} fill="url(#slope-hatch)" opacity={0.35} />
-        </>
-      )}
-      <defs>
-        <pattern id="slope-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <line x1="0" y1="0" x2="0" y2="6" stroke="#6b6558" strokeWidth="1" />
-        </pattern>
-      </defs>
-      {!range && (
-        <text x={ox + 10} y={oy - 12} fontSize={11} fill="#6b6558" fontFamily="Helvetica, Arial, sans-serif">
-          Set by the docked HLS lander
-        </text>
-      )}
-    </svg>
-  );
-}
-
-function SpecBoxes({ rocket }: { rocket: RocketSpec }) {
-  const boxes: { title: string; tint: Tint; rows: [string, string, string?][] }[] = [
-    {
-      title: "Dimensions",
-      tint: "beige",
-      rows: [
-        ["Height", `${rocket.heightLabel ?? fmtEn(rocket.heightM, 1)} m`],
-        ["Diameter", `${fmtEn(rocket.diameterM, 1)} m`, rocket.diameterNote],
-      ],
-    },
-    {
-      title: "Mass and thrust",
-      tint: "orange",
-      rows: [
-        ["Lift-off mass", `${fmtEn(rocket.massT)} t`, rocket.massNote ? `nominal · ${rocket.massNote}` : "nominal"],
-        ["Lift-off thrust", `${rocket.thrustLabel ? enRange(rocket.thrustLabel) : fmtEn(rocket.thrustKN)} kN`],
-      ],
-    },
-    {
-      title: "Lunar capacity",
-      tint: "lavender",
-      rows: [
-        ...(rocket.leoT !== null ? ([["Low Earth orbit", rocket.leoLabel]] as [string, string][]) : []),
-        ...(rocket.tliT !== null ? ([["Trans-lunar injection", rocket.tliLabel]] as [string, string][]) : []),
-        ["Lunar surface", rocket.surfaceLabel],
-      ],
-    },
-    {
-      title: "Configuration",
-      tint: "steel",
-      rows: [
-        ["Stages", String(rocket.stageCount), rocket.stagesSummary],
-        ["Lander", rocket.lander],
-        ...(rocket.crew > 0 ? ([["Crew", `${rocket.crew} astronauts`]] as [string, string][]) : []),
-      ],
-    },
-  ];
-  return (
-    <div className={s.boxGrid}>
-      {boxes.map((b) => (
-        <section key={b.title} className={cx(s.box, TINT[b.tint])}>
-          <h4 className={s.boxTitle}>{b.title}</h4>
-          <dl className={s.rows}>
-            {b.rows.map(([k, v, note]) => (
-              <div key={k}>
-                <dt>{k}:</dt>
-                <dd>
-                  {v}
-                  {note && <span className={s.rowNote}> ({note})</span>}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      ))}
-      <section className={cx(s.box, s.tintGray, s.boxWide)}>
-        <h4 className={s.boxTitle}>South Pole viability</h4>
-        <div className={s.viability}>
-          <dl className={s.rows}>
-            <div>
-              <dt>Max. tolerable slope:</dt>
-              <dd>{rocket.slopeLabel}</dd>
-            </div>
-            <div>
-              <dt>Transfer:</dt>
-              <dd>{rocket.transferLabel}</dd>
-            </div>
-            <div>
-              <dt>Trajectory profile:</dt>
-              <dd>{rocket.trajectoryProfile}</dd>
-            </div>
-          </dl>
-          <SlopeGauge range={rocket.maxSlopeDeg} />
-        </div>
-      </section>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------------------------ */
-/* Mass customiser                                                                       */
-/* ------------------------------------------------------------------------------------ */
-
-function MassCustomizer({ rocket, mass, onMass }: { rocket: RocketSpec; mass: number; onMass(m: number): void }) {
-  const step = massStep(rocket.massT);
-  const dec = step < 1 ? 1 : 0;
-  const lo = roundToStep(rocket.massT * MASS_RANGE.min, step);
-  const hi = roundToStep(rocket.massT * MASS_RANGE.max, step);
-  const [text, setText] = useState(() => mass.toFixed(dec));
-  const editing = useRef(false);
-
-  useEffect(() => {
-    if (!editing.current) setText(mass.toFixed(dec));
-  }, [mass, dec]);
-
-  const commitText = () => {
-    editing.current = false;
-    const v = parseNum(text);
-    const next = Number.isFinite(v) ? clampMass(rocket, roundToStep(v, step)) : mass;
-    onMass(next);
-    setText(next.toFixed(dec));
-  };
-  const onText = (e: ChangeEvent<HTMLInputElement>) => {
-    editing.current = true;
-    setText(e.target.value);
-    const v = parseNum(e.target.value);
-    if (Number.isFinite(v) && v >= lo && v <= hi) onMass(v);
-  };
-  const onFieldKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      commitText();
-      (e.target as HTMLInputElement).blur();
-    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      e.preventDefault();
-      editing.current = false;
-      const k = (e.shiftKey ? 10 : 1) * step * (e.key === "ArrowUp" ? 1 : -1);
-      onMass(clampMass(rocket, roundToStep(mass + k, step)));
-    }
-  };
-
-  const dM = mass - rocket.massT;
-  const dPct = (dM / rocket.massT) * 100;
-  const twr = liftoffTWR(rocket.thrustKN, mass);
-  const twrNominal = liftoffTWR(rocket.thrustKN, rocket.massT);
-  const a0 = liftoffAccel(rocket.thrustKN, mass);
-  const lifts = twr > 1;
-  const modified = Math.abs(dPct) >= 0.05;
-  const fillPct = ((mass - lo) / (hi - lo)) * 100;
-  const nominalPct = ((rocket.massT - lo) / (hi - lo)) * 100;
-  const lm = lunarMargin(rocket, mass);
-  const lmDec = rocket.lunarBasisT < 20 ? 2 : 1;
-
-  return (
-    <section className={s.massBox}>
-      <div className={s.massHead}>
-        <span>Lift-off mass</span>
-        <span className={cx(s.status, !lifts || lm.status === "exhausted" ? s.statusCaution : modified && s.statusModified)}>
-          {!lifts ? "Insufficient thrust" : lm.status === "exhausted" ? "Lunar margin exhausted" : modified ? "Modified" : "Nominal"}
-        </span>
-      </div>
-      <div className={s.massTop}>
-        <div className={s.sliderWrap}>
-          <input
-            className={s.slider}
-            type="range"
-            min={lo}
-            max={hi}
-            step={step}
-            value={mass}
-            onChange={(e) => {
-              editing.current = false;
-              onMass(parseFloat(e.target.value));
-            }}
-            style={{ "--fill": `${fillPct}%` } as CSSProperties}
-            aria-label="Lift-off mass in tonnes"
-            aria-valuetext={`${fmtEn(mass, dec)} tonnes`}
-          />
-          <div className={s.scale}>
-            {Array.from({ length: 17 }, (_, i) => (
-              <span key={i} className={cx(s.scaleTick, i % 4 === 0 && s.scaleTickMajor)} style={{ left: `${(i / 16) * 100}%` }} />
-            ))}
-            <span className={s.scaleNominal} style={{ left: `${nominalPct}%` }} title="Nominal mass" />
-            <span className={cx(s.scaleLabel, s.scaleLabelStart)} style={{ left: 0 }}>
-              {fmtEn(lo, dec)}
-            </span>
-            <span className={s.scaleLabel} style={{ left: `${nominalPct}%` }}>
-              Nominal {fmtEn(rocket.massT, dec)}
-            </span>
-            <span className={cx(s.scaleLabel, s.scaleLabelEnd)} style={{ left: "100%" }}>
-              {fmtEn(hi, dec)}
-            </span>
-          </div>
-        </div>
-        <label className={s.massInput}>
-          <input type="text" inputMode="decimal" value={text} onChange={onText} onBlur={commitText} onKeyDown={onFieldKey} aria-label="Lift-off mass (t)" />
-          <span className={s.massUnit}>t</span>
-        </label>
-      </div>
-
-      <dl className={cx(s.readouts)} style={{ margin: 0 }}>
-        <div className={s.readout}>
-          <dt>Δ Mass</dt>
-          <dd>
-            {fmtEn(dM, dec, true)}
-            <span className={s.readoutUnit}>t</span>
-          </dd>
-        </div>
-        <div className={s.readout}>
-          <dt>Δ %</dt>
-          <dd>
-            {fmtEn(dPct, 2, true)}
-            <span className={s.readoutUnit}>%</span>
-          </dd>
-        </div>
-        <div className={s.readout}>
-          <dt>Lift-off TWR</dt>
-          <dd className={cx(!lifts && s.caution)}>{fmtEn(twr, 2)}</dd>
-        </div>
-        <div className={s.readout}>
-          <dt>Initial accel. a₀</dt>
-          <dd className={cx(!lifts && s.caution)}>
-            {fmtEn(a0, 2, true)}
-            <span className={s.readoutUnit}>m/s²</span>
-          </dd>
-        </div>
-      </dl>
-
-      <div className={s.twrBar}>
-        <div className={s.twrHead}>
-          <b>Thrust-to-weight ratio · F / (m·g₀)</b>
-          <span>
-            Nominal {fmtEn(twrNominal, 2)} · F {rocket.thrustLabel ? enRange(rocket.thrustLabel) : fmtEn(rocket.thrustKN)} kN
-          </span>
-        </div>
-        <div className={s.twrTrack}>
-          <div className={cx(s.twrFill, !lifts && s.twrFillCaution)} style={{ width: `${Math.min(100, (twr / TWR_GAUGE_MAX) * 100)}%` }} />
-          <div className={s.twrUnity} style={{ left: `${(1 / TWR_GAUGE_MAX) * 100}%` }} />
-        </div>
-        <div className={s.twrMarks}>
-          {[0, 0.5, 1, 1.5, 2, 2.5].map((v) => (
-            <span key={v} className={s.twrMark} style={{ left: `${(v / TWR_GAUGE_MAX) * 100}%` }}>
-              {fmtEn(v, 1)}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <div className={s.twrBar}>
-        <div className={s.twrHead}>
-          <b>Lunar manoeuvre margin · {rocket.lunarBasisLabel === "TLI" ? "payload to TLI" : "payload to the surface"}</b>
-          <span>
-            {fmtEn(Math.max(0, lm.marginT), lmDec)} of {fmtEn(rocket.lunarBasisT, lmDec)} t ·{" "}
-            {lm.surfaceT !== null ? `surface ≈ ${lm.surfaceT < 1 ? `${fmtEn(lm.surfaceT * 1000)} kg` : `${fmtEn(lm.surfaceT, 1)} t`}` : "surface set by HLS"}
-          </span>
-        </div>
-        <div className={s.twrTrack}>
-          <div
-            className={cx(s.twrFill, lm.status !== "ample" && s.twrFillCaution)}
-            style={{ width: `${Math.max(0, Math.min(1, lm.fraction)) * 100}%` }}
-          />
-        </div>
-        <p className={s.marginNote}>
-          {lm.status === "exhausted"
-            ? `The ${fmtEn(Math.max(0, dM), dec)} t added exceeds the lunar payload: no margin left for the mission.`
-            : "Assumes any mass added above nominal is carried to the Moon; a lighter stack is not credited with extra capacity."}
-        </p>
-      </div>
+      {children}
     </section>
   );
 }
@@ -470,41 +432,47 @@ export interface VehicleSelectorModalProps {
 export function VehicleSelectorModal({ open, initial, onClose, onConfirm }: VehicleSelectorModalProps) {
   const [mounted, setMounted] = useState(false);
   const [idx, setIdx] = useState(0);
-  const [masses, setMasses] = useState<Record<RocketId, number>>(nominalMasses);
+  const [custom, setCustom] = useState<CustomParams>(CUSTOM_DEFAULT);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const trajRef = useRef<HTMLDivElement>(null);
+  const blockRefs = useRef<(HTMLElement | null)[]>([]);
 
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
     if (!open) return;
-    const base = nominalMasses();
-    const start = initial && rocketByIdEn(initial.id) ? initial : null;
-    if (start) base[start.id] = start.massT;
-    setMasses(base);
-    setIdx(Math.max(0, ROCKETS.findIndex((r) => r.id === start?.id)));
+    const v = initial ? vehicleById(initial.id) : undefined;
+    setIdx(v ? VEHICLES.indexOf(v) : 0);
+    if (v?.editable && initial) {
+      setCustom({
+        massT: initial.massT,
+        thrustKN: initial.thrustKN ?? CUSTOM_DEFAULT.thrustKN,
+        slopeDeg: initial.maxSlopeDeg ?? CUSTOM_DEFAULT.slopeDeg,
+      });
+    } else {
+      setCustom(CUSTOM_DEFAULT);
+    }
     dialogRef.current?.focus();
   }, [open, initial]);
 
-  const rocket = ROCKETS[idx];
-  const mass = masses[rocket.id];
+  const vehicle: Vehicle = VEHICLES[idx];
+  const editable = vehicle.editable;
+  const massT = editable ? custom.massT : vehicle.massT;
+  const thrustKN = editable ? custom.thrustKN : vehicle.thrustKN;
+  const slope = editable ? { min: custom.slopeDeg, max: custom.slopeDeg } : vehicle.slope;
+  const ratio = twr(thrustKN, massT);
+  const lifts = ratio > 1;
 
-  const go = useCallback((delta: number) => setIdx((i) => (i + delta + ROCKETS.length) % ROCKETS.length), []);
-  const pick = useCallback((id: RocketId) => setIdx(ROCKETS.findIndex((r) => r.id === id)), []);
-  const setMass = useCallback((m: number) => setMasses((prev) => ({ ...prev, [rocket.id]: m })), [rocket.id]);
-  const confirm = useCallback(() => {
-    const lm = lunarMargin(rocket, mass);
+  const go = useCallback((d: number) => setIdx((i) => (i + d + VEHICLES.length) % VEHICLES.length), []);
+  const pick = useCallback((id: RocketId) => setIdx(VEHICLES.findIndex((v) => v.id === id)), []);
+  const confirm = () =>
     onConfirm({
-      id: rocket.id,
-      massT: mass,
-      lunar: {
-        lunarMarginT: lm.marginT,
-        lunarBasis: rocket.lunarBasisLabel,
-        surfacePayloadT: lm.surfaceT,
-        maxSlopeDeg: rocket.maxSlopeDeg ? rocket.maxSlopeDeg.max : null,
-        liftoffTWR: liftoffTWR(rocket.thrustKN, mass),
-      },
+      id: vehicle.id,
+      massT,
+      thrustKN,
+      maxSlopeDeg: slope.max,
+      custom: editable,
     });
-  }, [onConfirm, rocket, mass]);
 
   useEffect(() => {
     if (!open) return;
@@ -525,149 +493,181 @@ export function VehicleSelectorModal({ open, initial, onClose, onConfirm }: Vehi
       }
     };
     window.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
+    const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
+      document.body.style.overflow = prev;
     };
   }, [open, onClose, go]);
 
-  const site = rocket.launchSite;
-  const coords = useMemo(
-    () =>
-      `${Math.abs(site.latDeg).toFixed(3)}° ${site.latDeg >= 0 ? "N" : "S"} · ${Math.abs(site.lonDeg).toFixed(3)}° ${site.lonDeg >= 0 ? "E" : "W"}`,
-    [site.latDeg, site.lonDeg],
-  );
+  const geo = useTrajectoryGeometry(trajRef, blockRefs, [open, mounted, idx, editable]);
 
   if (!open || !mounted) return null;
 
+  const setBlock = (i: number) => (el: HTMLElement | null) => {
+    blockRefs.current[i] = el;
+  };
+
   return createPortal(
     <div className={s.root} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={dialogRef} className={s.dialog} role="dialog" aria-modal="true" aria-labelledby="veh-sel-title-en" tabIndex={-1}>
+      <div ref={dialogRef} className={s.dialog} role="dialog" aria-modal="true" aria-labelledby="veh-sel-title" tabIndex={-1}>
         <header className={s.header}>
-          <span id="veh-sel-title-en" className={s.headerTitle}>
-            Lunar mission architecture
+          <span id="veh-sel-title" className={s.headerTitle}>
+            Vehicle selection · Lunar South Pole
           </span>
-          <span className={s.headerSub}>Launcher + lander for the lunar South Pole</span>
+          <span className={s.headerSub}>SYS/VEH-SEL</span>
           <span className={s.spacer} />
           <button type="button" className={s.btnGhost} onClick={onClose}>
-            Close<span className={s.kbd}>Esc</span>
+            Close <span className={s.kbd}>ESC</span>
           </button>
         </header>
 
         <div className={s.split}>
+          {/* Left: close-up of the vehicle on the pad */}
           <div className={s.padCol}>
-            <LaunchpadScene rocketId={rocket.id} className={s.padScene} lang="en" />
+            <LaunchpadScene rocketId={vehicle.id} className={s.padScene} lang="en" framing="vehicle" />
             <div className={s.padChip}>
-              <div className={s.padChipTitle}>Launch pad</div>
-              <div className={s.padChipBody}>
-                {site.name}
-                <br />
-                <span className={s.num} style={{ color: "#6b6558" }}>
-                  {coords}
-                </span>
-              </div>
+              <span className={s.label}>On pad</span>
+              <span className={s.padChipName}>{vehicle.name}</span>
             </div>
             <div className={s.padFoot}>
-              <span>Side elevation · true scale</span>
-              <span>{rocket.code}</span>
+              <span className={s.label}>Close-up · true scale</span>
+              <span className={cx(s.label, s.mono)} style={{ textTransform: "none" }}>
+                H {vehicle.heightLabel ?? fmt(vehicle.heightM, 1)} m
+              </span>
             </div>
           </div>
 
-          <div className={s.dataCol}>
+          {/* Right: deep-space panel */}
+          <div className={s.spaceCol}>
             <div className={s.idBar}>
-              <div className={s.idCell}>
-                <span className={s.idLabel}>Architecture</span>
-                <span className={s.idValue}>
-                  {idx + 1} of {ROCKETS.length}
-                </span>
-              </div>
-              <div className={s.idCell}>
-                <span className={s.idLabel}>Code</span>
-                <span className={s.idValue}>{rocket.code}</span>
-              </div>
-              <div className={s.idCell}>
-                <span className={s.idLabel}>Name</span>
-                <span className={s.idName}>{rocket.name}</span>
-              </div>
-              <div className={s.idCell}>
-                <span className={s.idLabel}>Agency</span>
-                <span className={s.agency}>{rocket.agencyLabel}</span>
-              </div>
-            </div>
-
-            <div className={s.viewer}>
-              <div className={s.stage}>
-                <button type="button" className={s.arrow} onClick={() => go(-1)} aria-label="Previous architecture">
+              <div className={s.nav}>
+                <button type="button" className={s.arrow} onClick={() => go(-1)} aria-label="Previous vehicle">
                   ←
                 </button>
-                <div className={s.blueprint}>
-                  <Blueprint rocket={rocket} />
-                </div>
-                <button type="button" className={s.arrow} onClick={() => go(1)} aria-label="Next architecture">
+                <span className={s.position} aria-live="polite">
+                  {idx + 1}
+                  <span> / {VEHICLES.length}</span>
+                </span>
+                <button type="button" className={s.arrow} onClick={() => go(1)} aria-label="Next vehicle">
                   →
                 </button>
-                <div className={s.stageCaption}>
-                  <span>Side elevation</span>
-                  <span>Dimensions in metres</span>
-                </div>
               </div>
-              <ScaleStrip activeId={rocket.id} onPick={pick} />
+              <span className={s.divider} />
+              <div className={s.nameBlock}>
+                <span className={s.name}>{vehicle.name}</span>
+                <span className={s.agency}>{vehicle.agency}</span>
+              </div>
+              <span className={cx(s.modeTag, editable && s.modeTagEdit)}>{editable ? "EDITABLE" : "REFERENCE · LOCKED"}</span>
             </div>
 
-            <div className={s.data}>
-              <section>
-                <h3 className={s.sectionTitle}>Specifications</h3>
-                <SpecBoxes rocket={rocket} />
-              </section>
+            <div className={s.scaleBox}>
+              <RocketScaleComparison items={SCALE_ITEMS} activeId={vehicle.id} onPick={pick} />
+            </div>
 
-              <MassCustomizer key={rocket.id} rocket={rocket} mass={mass} onMass={setMass} />
+            <div className={s.trajWrap}>
+              <div className={cx(s.traj, editable && s.trajTall)} ref={trajRef}>
+                {geo && <TrajectoryArt geo={geo} />}
 
-              <section>
-                <h3 className={s.sectionTitle}>Propulsion</h3>
-                <table className={s.table}>
-                  <thead>
-                    <tr>
-                      <th>Stage</th>
-                      <th>Engines</th>
-                      <th>Propellant</th>
-                      <th className={s.right}>Thrust</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rocket.stages.map((st) => (
-                      <tr key={st.name}>
-                        <td className={s.stageName}>{st.name}</td>
-                        <td>
-                          {st.engines}
-                          {st.note && <span className={s.stageNote}>{st.note}</span>}
-                        </td>
-                        <td>{st.propellant}</td>
-                        <td className={s.right}>
-                          {st.thrustKN
-                            ? `${rocket.thrustLabel && st.thrustKN === rocket.thrustKN ? enRange(rocket.thrustLabel) : fmtEn(st.thrustKN)} kN`
-                            : "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
+                <Block index="01" title="Dimensions" className={s.pos1} blockRef={setBlock(0)} at={geo?.boxes[0]}>
+                  <dl className={s.rows}>
+                    <div className={s.row}>
+                      <dt>Height</dt>
+                      <dd>
+                        {vehicle.heightLabel ?? fmt(vehicle.heightM, 1)}
+                        <span className={s.unit}>m</span>
+                      </dd>
+                    </div>
+                    <div className={s.row}>
+                      <dt>Diameter</dt>
+                      <dd>
+                        {fmt(vehicle.diameterM, 1)}
+                        <span className={s.unit}>m</span>
+                      </dd>
+                    </div>
+                  </dl>
+                </Block>
 
-              <section>
-                <h3 className={s.sectionTitle}>Mission profile</h3>
-                <p className={s.mission}>
-                  {rocket.role} {rocket.missionProfile}
-                </p>
-              </section>
+                <Block index="02" title="Mass and thrust" locked={!editable} className={s.pos2} blockRef={setBlock(1)} at={geo?.boxes[1]}>
+                  <dl className={s.rows}>
+                    <div className={s.row}>
+                      <dt>Lift-off mass</dt>
+                      <dd>
+                        {fmt(massT)}
+                        <span className={s.unit}>t</span>
+                      </dd>
+                    </div>
+                    <div className={s.row}>
+                      <dt>Lift-off thrust</dt>
+                      <dd>
+                        {fmt(thrustKN)}
+                        <span className={s.unit}>kN</span>
+                      </dd>
+                    </div>
+                    <div className={s.row}>
+                      <dt>Lift-off TWR</dt>
+                      <dd className={cx(!lifts && s.caution)}>
+                        {fmt(ratio, 2)}
+                        {!lifts && <span className={s.note}>insufficient thrust</span>}
+                      </dd>
+                    </div>
+                  </dl>
+                  {editable && (
+                    <>
+                      <NumberControl
+                        label="Lift-off mass"
+                        unit="t"
+                        value={custom.massT}
+                        {...CUSTOM_LIMITS.massT}
+                        onChange={(v) => setCustom((c) => ({ ...c, massT: v }))}
+                      />
+                      <NumberControl
+                        label="Thrust"
+                        unit="kN"
+                        value={custom.thrustKN}
+                        {...CUSTOM_LIMITS.thrustKN}
+                        onChange={(v) => setCustom((c) => ({ ...c, thrustKN: v }))}
+                      />
+                    </>
+                  )}
+                </Block>
+
+                <Block index="03" title="South Pole viability" className={s.pos3} blockRef={setBlock(2)} at={geo?.boxes[2]}>
+                  <SlopeGauge min={slope.min} max={slope.max} />
+                  <dl className={s.rows}>
+                    <div className={s.row}>
+                      <dt>Max. tolerable slope</dt>
+                      <dd>
+                        {editable ? `${fmt(custom.slopeDeg, custom.slopeDeg % 1 ? 1 : 0)}°` : vehicle.slopeLabel}
+                        {vehicle.slopeNote && <span className={s.note}>{vehicle.slopeNote}</span>}
+                      </dd>
+                    </div>
+                    <div className={s.textRow}>
+                      <dt>Transfer</dt>
+                      <dd>{vehicle.transfer}</dd>
+                    </div>
+                    <div className={s.textRow}>
+                      <dt>Trajectory profile</dt>
+                      <dd>{vehicle.profile}</dd>
+                    </div>
+                  </dl>
+                  {editable && (
+                    <NumberControl
+                      label="Max. landing slope"
+                      unit="°"
+                      value={custom.slopeDeg}
+                      decimals={1}
+                      {...CUSTOM_LIMITS.slopeDeg}
+                      onChange={(v) => setCustom((c) => ({ ...c, slopeDeg: v }))}
+                    />
+                  )}
+                </Block>
+              </div>
             </div>
 
             <footer className={s.footer}>
-              <button type="button" className={s.btnGhost} onClick={() => setMass(rocket.massT)}>
-                Reset to nominal
-              </button>
-              <span className={s.footerHint}>← → change architecture · Esc close</span>
+              <span className={s.footerHint}>← → change vehicle · ESC close</span>
               <button type="button" className={s.btnPrimary} onClick={confirm}>
                 Confirm vehicle
               </button>
@@ -687,7 +687,7 @@ export function VehicleSelectorModal({ open, initial, onClose, onConfirm }: Vehi
 export function VehicleSelectorTrigger() {
   const { launchVehicle, setLaunchVehicle } = useAppState();
   const [open, setOpen] = useState(false);
-  const active = launchVehicle ? rocketByIdEn(launchVehicle.id) : undefined;
+  const active = launchVehicle ? vehicleById(launchVehicle.id) : undefined;
   const close = useCallback(() => setOpen(false), []);
   const confirm = useCallback(
     (cfg: LaunchVehicleConfig) => {
@@ -696,46 +696,49 @@ export function VehicleSelectorTrigger() {
     },
     [setLaunchVehicle],
   );
+  const thrust = launchVehicle?.thrustKN ?? active?.thrustKN ?? 0;
+  const slopeText = active
+    ? active.editable
+      ? `${fmt(launchVehicle?.maxSlopeDeg ?? active.slope.max, 1)}°`
+      : active.slopeLabel
+    : "";
 
   return (
     <div className={s.trigger}>
-      <div className={s.triggerTitle}>Lunar mission architecture</div>
+      <div className={s.triggerTitle}>Launch vehicle</div>
       <dl className={s.triggerRows}>
         {active && launchVehicle ? (
           <>
-            <div>
-              <dt>Architecture:</dt>
+            <div className={s.triggerRow}>
+              <dt>Vehicle</dt>
               <dd>{active.name}</dd>
             </div>
-            <div>
-              <dt>Lift-off mass:</dt>
-              <dd>{fmtEn(launchVehicle.massT, launchVehicle.massT < 100 ? 1 : 0)} t</dd>
+            <div className={s.triggerRow}>
+              <dt>Lift-off mass</dt>
+              <dd>{fmt(launchVehicle.massT)} t</dd>
             </div>
-            <div>
-              <dt>Lift-off TWR:</dt>
-              <dd>{fmtEn(liftoffTWR(active.thrustKN, launchVehicle.massT), 2)}</dd>
+            <div className={s.triggerRow}>
+              <dt>Thrust</dt>
+              <dd>{fmt(thrust)} kN</dd>
             </div>
-            <div>
-              <dt>Lunar margin:</dt>
-              <dd>
-                {fmtEn(Math.max(0, lunarMargin(active, launchVehicle.massT).marginT), active.lunarBasisT < 20 ? 2 : 1)} t (
-                {active.lunarBasisLabel})
-              </dd>
+            <div className={s.triggerRow}>
+              <dt>TWR</dt>
+              <dd>{fmt(twr(thrust, launchVehicle.massT), 2)}</dd>
             </div>
-            <div>
-              <dt>Max. slope:</dt>
-              <dd>{active.slopeLabel}</dd>
+            <div className={s.triggerRow}>
+              <dt>Max. slope</dt>
+              <dd>{slopeText}</dd>
             </div>
           </>
         ) : (
-          <div>
-            <dt>Architecture:</dt>
+          <div className={s.triggerRow}>
+            <dt>Vehicle</dt>
             <dd>not configured</dd>
           </div>
         )}
       </dl>
       <button type="button" className={s.triggerBtn} onClick={() => setOpen(true)}>
-        Vehicle · configure architecture
+        VEHICLE <span>CONFIGURE →</span>
       </button>
       <VehicleSelectorModal open={open} initial={launchVehicle} onClose={close} onConfirm={confirm} />
     </div>

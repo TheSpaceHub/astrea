@@ -23,6 +23,12 @@ export interface LunarViability {
 export interface LaunchVehicleConfig {
   id: RocketId;
   massT: number;
+  /** Lift-off thrust, kN (stored by the South Pole selector). */
+  thrustKN?: number;
+  /** Maximum tolerable landing slope, degrees. */
+  maxSlopeDeg?: number;
+  /** True when the user-editable custom vehicle was chosen. */
+  custom?: boolean;
   lunar?: LunarViability;
 }
 
@@ -46,7 +52,15 @@ function readStoredVehicle(): LaunchVehicleConfig | null {
     if (!raw) return null;
     const v = JSON.parse(raw) as Partial<LaunchVehicleConfig>;
     if (!isRocketId(v.id) || typeof v.massT !== "number" || !Number.isFinite(v.massT)) return null;
-    return { id: v.id, massT: v.massT, lunar: v.lunar };
+    const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
+    return {
+      id: v.id,
+      massT: v.massT,
+      thrustKN: num(v.thrustKN),
+      maxSlopeDeg: num(v.maxSlopeDeg),
+      custom: v.custom === true,
+      lunar: v.lunar,
+    };
   } catch {
     return null;
   }
