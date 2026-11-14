@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sites, siteById } from "@lunar/catalog";
 import type { EphemerisResponse } from "@lunar/contracts";
-import { createDeviceOrientationSource, createPointerSource, type PoseSource } from "@lunar/firstperson";
+import { createDeviceOrientationSource, createPointerSource, Starfield, type PoseSource } from "@lunar/firstperson";
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import { clampStepMinutes } from "@/lib/time-range";
@@ -17,6 +17,8 @@ export default function ExplorePage() {
   const stage = useRef<HTMLDivElement>(null);
   const [eph, setEph] = useState<EphemerisResponse | null>(null);
   const [source, setSource] = useState<PoseSource | null>(null);
+  const [apollo17Elevations, setApollo17Elevations] = useState<Float32Array | null>(null);
+  const [apollo17OuterElevations, setApollo17OuterElevations] = useState<Float32Array | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const step = clampStepMinutes(startUtc, endUtc, stepMinutes);
@@ -34,6 +36,30 @@ export default function ExplorePage() {
       .catch(console.error);
   }, [site.latDeg, site.lonDeg, startUtc, endUtc, step]);
   useEffect(() => () => source?.stop(), [source]);
+  useEffect(() => {
+    if (site.id !== "apollo-17") {
+      setApollo17Elevations(null);
+      setApollo17OuterElevations(null);
+      return;
+    }
+    let cancelled = false;
+    Promise.all([
+      fetch("/textures/apollo17/apollo17-dem-4km.f32"),
+      fetch("/textures/apollo17/apollo17-dem-outer-50km.f32"),
+    ])
+      .then(async ([near, far]) => {
+        if (!near.ok || !far.ok) throw new Error("Apollo 17 terrain tiles failed to load");
+        return Promise.all([near.arrayBuffer(), far.arrayBuffer()]);
+      })
+      .then(([near, far]) => {
+        if (!cancelled) {
+          setApollo17Elevations(new Float32Array(near));
+          setApollo17OuterElevations(new Float32Array(far));
+        }
+      })
+      .catch(console.error);
+    return () => { cancelled = true; };
+  }, [site.id]);
 
   const n = eph?.samples.length ?? 0;
   const i = n ? Math.min(timeIndex, n - 1) : 0;
@@ -55,7 +81,8 @@ export default function ExplorePage() {
       {source ? (
         <>
           <FirstPersonView source={source}>
-            <SurfaceWorld sample={sample} />
+            <Starfield />
+            <SurfaceWorld sample={sample} siteId={site.id} siteLatDeg={site.latDeg} siteLonDeg={site.lonDeg} apollo17Elevations={apollo17Elevations} apollo17OuterElevations={apollo17OuterElevations} />
           </FirstPersonView>
           <div
             style={{

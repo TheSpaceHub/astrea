@@ -33,7 +33,7 @@ function windowFromPreset(days: number, stepMinutes: number, anchor = new Date(D
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const initial = windowFromPreset(defaultPreset.days, defaultPreset.stepMinutes);
   const [advanced, setAdvanced] = useState(false);
-  const [siteId, setSiteId] = useState("apollo-11");
+  const [siteId, setSiteId] = useState("apollo-17");
   const [spacecraftId, setSpacecraftId] = useState("placeholder-lander");
   const [timeIndex, setTimeIndex] = useState(0);
   const [startUtc, setStartUtc] = useState(initial.startUtc);

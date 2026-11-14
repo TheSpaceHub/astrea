@@ -27,6 +27,14 @@ a 50 m/pixel ring extends that measured terrain to 12 km for the horizon.
 The foreground material adds fine-scale regolith color detail to keep the
 global map from looking soft at this south-pole location.
 
+`apollo17/` is the Taurus–Littrow surface package. It contains the LROC NAC DTM
+at 5 m/pixel, a 100 m/pixel outer horizon tile, and a local color tile resampled
+from the NASA SVS Apollo 17 orthomosaic; where that orthomosaic crop does not
+cover the full 4 km tile, the LROC global color map fills the margins. The
+Station 1 Apollo panorama is included as a visual reference, not as a 360°
+environment texture. Sources: [LROC Apollo 17 DTM](https://data.lroc.im-ldi.com/lroc/view_rdr_product/NAC_DTM_APOLLO17),
+[NASA SVS Apollo 17 landing site](https://svs.gsfc.nasa.gov/4302/).
+
 `sky-galaxy/` contains the Gaia Sky billboard sprites (`blb-*` and `irr-*`)
 copied from `pipeline/raw/default-data/galaxy/sprites/`. The immersive sky
 combines these with a procedural Milky Way dust band and the Gaia DR3 star

@@ -14,6 +14,7 @@ const colorSource = resolve(raw, "lroc_color_16bit_srgb_4k.tif");
 const heightSource = resolve(raw, "ldem_4.tif");
 const labelPath = resolve(raw, "NAC_DTM_APOLLO17.LBL");
 const localDemSource = resolve(raw, "NAC_DTM_APOLLO17.TIF");
+const panoramaSource = resolve(raw, "apollo17/apollo17-station1-panorama.tif");
 
 if (existsSync(colorSource)) {
   await sharp(colorSource).jpeg({ quality: 94, mozjpeg: true }).toFile(resolve(output, "lroc-color-global-4k.jpg"));
@@ -53,6 +54,16 @@ if (existsSync(heightSource)) {
 }
 
 let localDemMetadata = { available: false };
+let localColorMetadata = null;
+let panoramaMetadata = null;
+if (existsSync(panoramaSource)) {
+  await sharp(panoramaSource).jpeg({ quality: 92, mozjpeg: true }).toFile(resolve(output, "apollo17-station1-panorama.jpg"));
+  panoramaMetadata = {
+    file: "apollo17-station1-panorama.jpg",
+    source: "NASA SVS AS17-134-20430 3x3 surface panorama, Station 1",
+    use: "visual reference for the human-scale horizon; not a 360 degree environment map",
+  };
+}
 if (existsSync(labelPath)) {
   const label = await readFile(labelPath, "utf8");
   const number = (key) => {
@@ -74,7 +85,9 @@ if (existsSync(labelPath)) {
     source: "pipeline/raw/NAC_DTM_APOLLO17.TIF",
     ...bounds,
     noData: -3.40282266e38,
-    sourceNote: "The 5 m/pixel Apollo 17 DTM label is present. The binary image file named in the label must also be placed in pipeline/raw to generate a local mesh tile.",
+    sourceNote: existsSync(localDemSource)
+      ? "Prepared from the supplied 5 m/pixel LROC Apollo 17 NAC DTM."
+      : "The label is present, but the binary image file named in it is required to generate a local mesh tile.",
   };
 
   if (localDemMetadata.available) {
@@ -117,6 +130,106 @@ if (existsSync(labelPath)) {
       maxElevationM = Math.max(maxElevationM, relative);
     }
     await writeFile(resolve(output, "apollo17-dem-4km.f32"), Buffer.from(heights.buffer));
+
+    // Distant LOD from the same NAC DEM. The 100 m ring reaches the massifs and
+    // valley skyline while keeping the far mesh light enough for phones.
+    const outerExtentM = 50000;
+    const outerStepM = 100;
+    const outerSize = outerExtentM / outerStepM + 1;
+    const latRadiusOuterDeg = (outerExtentM / 2 / radiusM) * (180 / Math.PI);
+    const lonRadiusOuterDeg = latRadiusOuterDeg / Math.cos(centerLatDeg * Math.PI / 180);
+    const outerLeft = Math.max(0, Math.round(pixelX(centerLonDeg - lonRadiusOuterDeg)));
+    const outerTop = Math.max(0, Math.round(pixelY(centerLatDeg + latRadiusOuterDeg)));
+    const outerRight = Math.min(width - 1, Math.round(pixelX(centerLonDeg + lonRadiusOuterDeg)));
+    const outerBottom = Math.min(height - 1, Math.round(pixelY(centerLatDeg - latRadiusOuterDeg)));
+    const { data: outerData, info: outerInfo } = await sharp(localDemSource)
+      .extract({ left: outerLeft, top: outerTop, width: outerRight - outerLeft + 1, height: outerBottom - outerTop + 1 })
+      .resize(outerSize, outerSize, { fit: "fill", kernel: "nearest" })
+      .toColourspace("b-w").raw({ depth: "float" }).toBuffer({ resolveWithObject: true });
+    const outerSource = new Float32Array(outerData.buffer, outerData.byteOffset, outerData.byteLength / 4);
+    const outerHeights = new Float32Array(outerSize * outerSize);
+    let outerMinM = Infinity;
+    let outerMaxM = -Infinity;
+    for (let i = 0; i < outerHeights.length; i += 1) {
+      const value = outerSource[i];
+      const relative = Number.isFinite(value) && value > -1e20 ? value - centerElevationM : 0;
+      outerHeights[i] = relative;
+      outerMinM = Math.min(outerMinM, relative);
+      outerMaxM = Math.max(outerMaxM, relative);
+    }
+    await writeFile(resolve(output, "apollo17-dem-outer-50km.f32"), Buffer.from(outerHeights.buffer));
+    const outerDemMetadata = {
+      file: "apollo17-dem-outer-50km.f32",
+      width: outerSize,
+      height: outerSize,
+      extentM: outerExtentM,
+      stepM: outerStepM,
+      source: "LROC NAC_DTM_APOLLO17.TIF, nearest-sampled from 5 m/pixel",
+      relativeElevationRangeM: [outerMinM, outerMaxM],
+    };
+
+    // The NASA SVS NAC orthomosaic crop is a real grayscale high-resolution
+    // surface image. It is oriented west-up/north-right and centered on the LM;
+    // resample it to DEM scale and fill its uncovered margins with LROC global color.
+    const orthoSource = resolve(raw, "apollo17/apollo17-orthomosaic-crop.tif");
+    if (existsSync(orthoSource) && existsSync(colorSource)) {
+      const ORTHO_WIDTH = 9600;
+      const ORTHO_HEIGHT = 3240;
+      const ORTHO_METRES_PER_PIXEL = 0.48;
+      const orthoWidthAtDemScale = 960;
+      const orthoHeightAtDemScale = 324;
+      const { data: orthoSmall } = await sharp(orthoSource)
+        .resize(orthoWidthAtDemScale, orthoHeightAtDemScale, { fit: "fill", kernel: "lanczos3" })
+        .toColourspace("b-w").raw().toBuffer({ resolveWithObject: true });
+      const { data: globalColor, info: globalInfo } = await sharp(colorSource)
+        .toColourspace("srgb").raw().toBuffer({ resolveWithObject: true });
+      const colorTile = Buffer.alloc(cropWidth * cropHeight * 3);
+      const bilinear = (buffer, width, height, channels, x, y, channel) => {
+        const x0 = Math.max(0, Math.min(width - 1, Math.floor(x)));
+        const y0 = Math.max(0, Math.min(height - 1, Math.floor(y)));
+        const x1 = Math.min(width - 1, x0 + 1);
+        const y1 = Math.min(height - 1, y0 + 1);
+        const fx = Math.max(0, Math.min(1, x - x0));
+        const fy = Math.max(0, Math.min(1, y - y0));
+        const a = buffer[(y0 * width + x0) * channels + channel];
+        const b = buffer[(y0 * width + x1) * channels + channel];
+        const c = buffer[(y1 * width + x0) * channels + channel];
+        const d = buffer[(y1 * width + x1) * channels + channel];
+        return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+      };
+      for (let row = 0; row < cropHeight; row += 1) {
+        const northM = extentM / 2 - row * (extentM / (cropHeight - 1));
+        const lat = centerLatDeg + (northM / radiusM) * (180 / Math.PI);
+        for (let column = 0; column < cropWidth; column += 1) {
+          const eastM = -extentM / 2 + column * (extentM / (cropWidth - 1));
+          const lon = centerLonDeg + (eastM / (radiusM * Math.cos(centerLatDeg * Math.PI / 180))) * (180 / Math.PI);
+          const orthoX = (4800 + northM / ORTHO_METRES_PER_PIXEL) * (orthoWidthAtDemScale / ORTHO_WIDTH);
+          const orthoY = (1983 + eastM / ORTHO_METRES_PER_PIXEL) * (orthoHeightAtDemScale / ORTHO_HEIGHT);
+          const out = (row * cropWidth + column) * 3;
+          if (orthoX >= 0 && orthoX < orthoWidthAtDemScale && orthoY >= 0 && orthoY < orthoHeightAtDemScale) {
+            const gray = bilinear(orthoSmall, orthoWidthAtDemScale, orthoHeightAtDemScale, 1, orthoX, orthoY, 0);
+            colorTile[out] = gray;
+            colorTile[out + 1] = gray;
+            colorTile[out + 2] = gray;
+          } else {
+            const u = ((lon + 180) / 360 + 1) % 1;
+            const v = Math.max(0, Math.min(1, (90 - lat) / 180));
+            const gx = u * (globalInfo.width - 1);
+            const gy = v * (globalInfo.height - 1);
+            for (let channel = 0; channel < 3; channel += 1) {
+              colorTile[out + channel] = bilinear(globalColor, globalInfo.width, globalInfo.height, 3, gx, gy, channel);
+            }
+          }
+        }
+      }
+      await sharp(colorTile, { raw: { width: cropWidth, height: cropHeight, channels: 3 } })
+        .jpeg({ quality: 96, mozjpeg: true }).toFile(resolve(output, "apollo17-ortho-4km.jpg"));
+      localColorMetadata = {
+        file: "apollo17-ortho-4km.jpg",
+        dimensions: [cropWidth, cropHeight],
+        sources: ["NASA SVS apollo17_orthomosaic_crop.tif (0.48 m/px central coverage)", "LROC global 4k color outside orthomosaic coverage"],
+      };
+    }
     localDemMetadata = {
       ...localDemMetadata,
       available: true,
@@ -128,6 +241,7 @@ if (existsSync(labelPath)) {
       centerLonDeg,
       centerElevationM,
       relativeElevationRangeM: [minElevationM, maxElevationM],
+      outerLod: outerDemMetadata,
     };
   }
 }
@@ -137,6 +251,8 @@ await writeFile(resolve(output, "apollo17-assets.json"), `${JSON.stringify({
   globalColor: existsSync(colorSource) ? "lroc-color-global-4k.jpg" : null,
   globalHeight: globalHeightMetadata,
   localDtm: localDemMetadata,
+  localColor: localColorMetadata,
+  panoramaReference: panoramaMetadata,
   sources: {
     color: "LROC lroc_color_16bit_srgb_4k.tif",
     globalHeight: "LOLA ldem_4.tif",
