@@ -433,12 +433,24 @@ def needed_azimuths(lat, lon, height_m, lo_deg, hi_deg, coef, omega, t_a, t_b, o
 
 # ---------------------------------------------------------------- skyline sources
 class Skylines:
-    """Skylines and their summaries for grid cells from step 15 (prepared), step 13 (raw) or live."""
+    """Skylines and their summaries for grid cells from step 15 (prepared), step 13 (raw) or live.
+    In prepared mode, step 15's uncompressed cache (out/horizons_cache) is used for reads when present."""
 
-    def __init__(self, mode: str, folder: Path | None = None):
+    def __init__(self, mode: str, folder: Path | None = None, cache_dir: Path | None = None):
         self.mode = mode
         self.folder = folder or (S15.DST_DIR if mode == "prepared" else S13.OUT_DIR)
         self.cache = {}
+        cd = cache_dir or S15.CACHE_DIR
+        self.npy = cd if (mode == "prepared" and any(cd.glob("sky_r*.npy"))) else None
+        self._mm = {}
+
+    def _memmap(self, a):
+        if a not in self._mm:
+            p = S15.cache_path(self.npy, a)
+            if not p.exists():
+                raise SystemExit(f"missing {p} (run step 15 --cache)")
+            self._mm[a] = np.load(p, mmap_mode="r")
+        return self._mm[a]
 
     def _band(self, row: int) -> int:
         return (row // S13.BAND_ROWS) * S13.BAND_ROWS
@@ -464,8 +476,8 @@ class Skylines:
         return self.cache[key]
 
     def full_reads_only(self, r0) -> bool:
-        """True when a band is stored pixel-interleaved (or raw/live): every read returns all azimuths."""
-        if self.mode != "prepared":
+        """True when a band is stored pixel-interleaved (or raw/live/cache): every read returns all azimuths."""
+        if self.mode != "prepared" or self.npy is not None:
             return True
         a = self._band(r0)
         if a not in self.cache:
@@ -495,6 +507,13 @@ class Skylines:
             h = self._live(r0, r1, c0, c1)
             return h if sel is None else np.ascontiguousarray(h[sel])
         a = self._band(r0)
+        if self.npy is not None:  # uncompressed cache: gather the wanted cells' 360 values directly
+            mm = self._memmap(a)
+            w = c1 - c0
+            if sel is None:
+                return np.ascontiguousarray(mm[r0 - a:r1 - a, c0:c1, :]).reshape(-1, S13.N_AZ)
+            sel = np.asarray(sel)
+            return np.ascontiguousarray(mm[r0 - a + sel // w, c0 + sel % w, :])
         win = Window(c0, r0 - a, c1 - c0, r1 - r0)
         n = (r1 - r0) * (c1 - c0)
         full = self.mode == "raw" or az_mask is None or az_mask.sum() > 300

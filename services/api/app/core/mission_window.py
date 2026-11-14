@@ -34,7 +34,12 @@ class MissionDataUnavailable(RuntimeError):
     """The pipeline code, its packages or its data are not present on this server."""
 
 
+class MissionBusy(RuntimeError):
+    """A map is already being computed; maps run one at a time so the GPU is never oversubscribed."""
+
+
 _LOCK = threading.Lock()
+_MAP_SLOT = threading.Lock()  # at most one map at a time; a second request is refused (429), not queued
 _STATE: dict = {}
 _IMAGES: OrderedDict[str, bytes] = OrderedDict()
 MAX_IMAGES = 32
@@ -139,10 +144,14 @@ def site(req) -> dict:
 
 def map_query(req) -> dict:
     """Pass/fail and metrics over a region for a window; stores a PNG and returns its id."""
+    if not _MAP_SLOT.acquire(blocking=False):
+        raise MissionBusy("another map is being computed; try again in a few seconds")
     try:
         return _map_query(req)
     except SystemExit as exc:
         raise MissionDataUnavailable(str(exc)) from exc
+    finally:
+        _MAP_SLOT.release()
 
 
 def _site(req) -> dict:
@@ -277,10 +286,14 @@ def _map_query(req) -> dict:
     rgba, legend = _colorize(req.layer, out, H, W)
     from PIL import Image
     img = Image.fromarray(rgba, "RGBA")
-    if W > req.maxImageWidth or H > req.maxImageWidth:
-        # each axis on its own: the image is a plain lat/lon box (bounds in `region`), so a narrow
-        # polar strip keeps its rows instead of collapsing to a few pixels
-        img = img.resize((min(W, req.maxImageWidth), min(H, req.maxImageWidth)), Image.NEAREST)
+    mx = req.maxImageWidth
+    if W > mx or H > mx:
+        if W > mx and H > mx:  # both too big: shrink evenly, keeping the region's shape
+            f = mx / max(W, H)
+            size = (max(1, round(W * f)), max(1, round(H * f)))
+        else:  # a thin strip: shrink only the long axis, so a polar strip keeps its rows
+            size = (min(W, mx), min(H, mx))
+        img = img.resize(size, Image.NEAREST)
     buf = io.BytesIO()
     img.save(buf, "PNG", optimize=True)
     image_id = uuid.uuid4().hex
