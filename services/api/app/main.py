@@ -1,19 +1,19 @@
 """Lunar planner API. Run: uvicorn app.main:app --reload --port 8000 (from services/api)."""
 import os
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi import HTTPException
 from fastapi.responses import JSONResponse, Response
 
 from dataclasses import asdict
 
-from .core import bodies, ephemeris, launch_windows, mission_window, trajectory
+from .core import bodies, ephemeris, launch_windows, mission_window, risk, trajectory
 from .core.kernels import KernelsMissing, OutOfCoverage
 from .models import (BodiesRequest, BodiesResponse, EphemerisRequest, EphemerisResponse,
                      TrajectoryRequest, TrajectoryResponse,
                      LaunchWindowsRequest, LaunchWindowsResponse,
-                     MissionSiteRequest, MissionSiteResponse, MissionMapRequest, MissionMapResponse)
+                     MissionSiteRequest, MissionSiteResponse, MissionMapRequest, MissionMapResponse,
+                     RiskEvaluateRequest, RiskEvaluateResponse, RiskMapRequest, RiskMapResponse)
 
 app = FastAPI(title="Lunar planner API", version="0.1.0")
 app.add_middleware(
@@ -107,3 +107,19 @@ def get_mission_map_image(image_id: str) -> Response:
     if data is None:
         raise HTTPException(404, "map image expired or unknown (images are kept for the last 32 maps)")
     return Response(content=data, media_type="image/png")
+
+
+@app.post("/risk", response_model=RiskEvaluateResponse)
+def post_risk(req: RiskEvaluateRequest) -> RiskEvaluateResponse:
+    try:
+        return risk.compute(req)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@app.post("/risk/map", response_model=RiskMapResponse)
+def post_risk_map(req: RiskMapRequest) -> RiskMapResponse:
+    try:
+        return risk.compute_map(req)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e

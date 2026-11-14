@@ -3,15 +3,88 @@
   "layers": [
     {
       "id": "risk",
-      "title": "Overall landing risk (placeholder)",
+      "title": "Landing viability (placeholder)",
       "url": "risk_placeholder.png",
       "format": "png8",
       "projection": "SOUTH_POLAR_STEREO",
-      "extentM": [-304000, -304000, 304000, 304000],
-      "resolutionM": 2375,
+      "extentM": [
+        -304000.0,
+        -304000.0,
+        304000.0,
+        304000.0
+      ],
+      "resolutionM": 2375.0,
+      "valueMin": 0,
+      "valueMax": 100,
+      "units": "viability score, 0 = unsuitable, 100 = best"
+    },
+    {
+      "id": "slope",
+      "title": "Slope (placeholder)",
+      "url": "slope_placeholder.png",
+      "format": "png8",
+      "projection": "SOUTH_POLAR_STEREO",
+      "extentM": [
+        -304000.0,
+        -304000.0,
+        304000.0,
+        304000.0
+      ],
+      "resolutionM": 2375.0,
+      "valueMin": 0,
+      "valueMax": 32.5,
+      "units": "degrees"
+    },
+    {
+      "id": "roughness",
+      "title": "Roughness (placeholder)",
+      "url": "roughness_placeholder.png",
+      "format": "png8",
+      "projection": "SOUTH_POLAR_STEREO",
+      "extentM": [
+        -304000.0,
+        -304000.0,
+        304000.0,
+        304000.0
+      ],
+      "resolutionM": 2375.0,
+      "valueMin": 0,
+      "valueMax": 2,
+      "units": "metres"
+    },
+    {
+      "id": "illumination",
+      "title": "Average illumination (placeholder)",
+      "url": "illumination_placeholder.png",
+      "format": "png8",
+      "projection": "SOUTH_POLAR_STEREO",
+      "extentM": [
+        -304000.0,
+        -304000.0,
+        304000.0,
+        304000.0
+      ],
+      "resolutionM": 2375.0,
       "valueMin": 0,
       "valueMax": 1,
-      "units": "risk score, 0 = best, 1 = worst"
+      "units": "fraction of time sunlit"
+    },
+    {
+      "id": "earth_visibility",
+      "title": "Earth visibility (placeholder)",
+      "url": "earth_visibility_placeholder.png",
+      "format": "png8",
+      "projection": "SOUTH_POLAR_STEREO",
+      "extentM": [
+        -304000.0,
+        -304000.0,
+        304000.0,
+        304000.0
+      ],
+      "resolutionM": 2375.0,
+      "valueMin": 0,
+      "valueMax": 1,
+      "units": "fraction of time Earth visible"
     }
   ]
 }

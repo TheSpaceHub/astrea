@@ -21,6 +21,10 @@ const cases: [string, { parse(v: unknown): unknown }][] = [
   ["mission-site.response.json", S.MissionSiteResponse],
   ["mission-map.request.json", S.MissionMapRequest],
   ["mission-map.response.json", S.MissionMapResponse],
+  ["risk.request.json", S.RiskEvaluateRequest],
+  ["risk.response.json", S.RiskEvaluateResponse],
+  ["risk.map.request.json", S.RiskMapRequest],
+  ["risk.map.response.json", S.RiskMapResponse],
   ["layers.manifest.json", S.LayerManifest],
 ];
 
