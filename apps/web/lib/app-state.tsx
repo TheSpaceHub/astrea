@@ -43,6 +43,8 @@ export interface LaunchVehicleConfig {
 // v2: SLS-only selector with landing parameters; v1 entries (other vehicles) are dropped.
 const LV_STORAGE_KEY = "lunar-planner.launchVehicle.v2";
 
+export type SurfaceMode = "pip" | "full" | null;
+
 function mapRocketToCatalogId(id: RocketId): string {
   switch (id) {
     case "starship-hls":
@@ -112,6 +114,12 @@ interface AppState {
   setLaunchUtc(utc: string): void;
   showRiskOverlay3D: boolean;
   setShowRiskOverlay3D(show: boolean): void;
+  surfaceMode: SurfaceMode;
+  setSurfaceMode(mode: SurfaceMode): void;
+  landingPending: boolean;
+  setLandingPending(pending: boolean): void;
+  arrivalUtc: string | null;
+  setArrivalUtc(utc: string | null): void;
   timeIndex: number;
   setTimeIndex(i: number): void;
   startUtc: string;
@@ -146,6 +154,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [timeIndex, setTimeIndex] = useState(0);
   const [stepMinutes, setStepMinutes] = useState<number>(RANGE_PRESETS[0].stepMinutes);
   const [showRiskOverlay3D, setShowRiskOverlay3D] = useState(false);
+  const [surfaceMode, setSurfaceMode] = useState<SurfaceMode>(null);
+  const [landingPending, setLandingPending] = useState(false);
+  const [arrivalUtc, setArrivalUtc] = useState<string | null>(null);
   const [homeResetCount, setHomeResetCount] = useState(0);
 
   // The /explore window is its own state (full ISO times), independent of the home stay dates.
@@ -225,6 +236,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const resetView = useCallback(() => {
     setShowRiskOverlay3D(false);
     setVehicleModalOpen(false);
+    setSurfaceMode(null);
+    setLandingPending(false);
     setHomeResetCount((c) => c + 1);
   }, []);
 
@@ -233,6 +246,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setLaunchVehicle(null);
     setShowRiskOverlay3D(false);
     setVehicleModalOpen(false);
+    setSurfaceMode(null);
+    setLandingPending(false);
+    setArrivalUtc(null);
     setStayStartDateRaw(DEFAULT_STAY_START_DATE);
     setStayEndDateRaw(DEFAULT_STAY_END_DATE);
     setLaunchUtc(DEFAULT_DEPARTURE_UTC);
@@ -276,6 +292,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setLaunchUtc,
       showRiskOverlay3D,
       setShowRiskOverlay3D,
+      surfaceMode,
+      setSurfaceMode,
+      landingPending,
+      setLandingPending,
+      arrivalUtc,
+      setArrivalUtc,
       timeIndex,
       setTimeIndex,
       startUtc,
@@ -309,6 +331,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setStayDates,
       launchUtc,
       showRiskOverlay3D,
+      surfaceMode,
+      landingPending,
+      arrivalUtc,
       timeIndex,
       startUtc,
       endUtc,

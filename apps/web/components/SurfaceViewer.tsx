@@ -1,0 +1,239 @@
+"use client";
+/**
+ * Surface view of the selected site, opened from the Moon globe:
+ *   double-click a yellow site marker  -> floating preview window (live 360° scene),
+ *   double-click the preview (or ⤢)     -> smooth expansion to full screen with the
+ *                                          full telemetry panel; EXIT / minimise go back.
+ * One element is animated between the two layouts, so the WebGL canvas is never remounted.
+ *
+ * Terrain = the repo's DEMs for the site (+ procedural micro-relief below their resolution);
+ * Sun/Earth = ephemeris samples for the site. Arriving from Plan a launch plays the touchdown.
+ */
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { sites, siteById } from "@lunar/catalog";
+import type { EphemerisResponse } from "@lunar/contracts";
+import type { SiteTerrain } from "@lunar/scene3d";
+import { createPointerSource, Starfield, type PoseSource } from "@lunar/firstperson";
+import { api } from "@/lib/api";
+import { useAppState } from "@/lib/app-state";
+import { clampStepMinutes } from "@/lib/time-range";
+import { loadSiteTerrain } from "@/lib/lunar-terrain";
+import { fmtSigned, isForSite, modelEphemeris, nearestIndex } from "@/lib/surface-telemetry";
+import { FirstPersonView, SurfaceWorld, TouchdownDust } from "@/components/scenes";
+import { SurfaceTelemetry } from "@/components/SurfaceTelemetry";
+import { TimeSlider } from "@/components/TimeSlider";
+import styles from "@/app/explore/explore.module.css";
+
+type Landing = "none" | "waiting" | "dust";
+const DUST_S = 3.2;
+/** Observer height: astronaut eye level standing on the lunar surface. */
+export const SURFACE_EYE_HEIGHT_M = 2.2;
+
+/** Mounted once in the root layout; shows the viewer whenever app state asks for it. */
+export function SurfaceViewerHost() {
+  const { surfaceMode, siteId } = useAppState();
+  if (!surfaceMode) return null;
+  return <SurfaceViewer key={siteId} />;
+}
+
+function SurfaceViewer() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const {
+    siteId, timeIndex, setTimeIndex, startUtc, endUtc, stepMinutes,
+    landingPending, setLandingPending, arrivalUtc, surfaceMode, setSurfaceMode,
+  } = useAppState();
+  const mode = surfaceMode ?? "pip";
+  const site = siteById(siteId) ?? sites[0];
+  const viewport = useRef<HTMLDivElement>(null);
+  const [rawEph, setRawEph] = useState<EphemerisResponse | null>(null);
+  const [ephFailed, setEphFailed] = useState(false);
+  const [terrain, setTerrain] = useState<SiteTerrain | null>(null);
+  const [terrainError, setTerrainError] = useState<string | null>(null);
+  const [source, setSource] = useState<PoseSource | null>(null);
+  const [landing, setLanding] = useState<Landing>("none");
+  const [surveyMesh, setSurveyMesh] = useState(false);
+  const [skyGuides, setSkyGuides] = useState(true);
+  const arrivalApplied = useRef(false);
+  const step = clampStepMinutes(startUtc, endUtc, stepMinutes);
+
+  useEffect(() => {
+    let cancelled = false;
+    setRawEph(null);
+    setEphFailed(false);
+    api
+      .ephemeris({ site: { latDeg: site.latDeg, lonDeg: site.lonDeg }, startUtc, endUtc, stepMinutes: step, useTerrain: !api.mock })
+      .then((e) => { if (!cancelled) setRawEph(e); })
+      .catch((e) => { console.error(e); if (!cancelled) setEphFailed(true); });
+    return () => { cancelled = true; };
+  }, [site.latDeg, site.lonDeg, startUtc, endUtc, step]);
+
+  // The mock fixtures are one Apollo 11 month. For any other site, answer the same window with
+  // the repo's moon-centric model instead of showing another site's sky.
+  const { eph, ephSource } = useMemo(() => {
+    if (rawEph && isForSite(rawEph, site)) return { eph: rawEph, ephSource: api.mock ? "contract fixture" : "API (DE440)" };
+    if (rawEph || ephFailed) return { eph: modelEphemeris(site, startUtc, endUtc, step), ephSource: "repo model (moon-centric)" };
+    return { eph: null, ephSource: "loading…" };
+  }, [rawEph, ephFailed, site, startUtc, endUtc, step]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadSiteTerrain(site)
+      .then((t) => { if (!cancelled) setTerrain(t); })
+      .catch((e) => { console.error(e); if (!cancelled) setTerrainError(e instanceof Error ? e.message : String(e)); });
+    return () => { cancelled = true; };
+  }, [site]);
+
+  // Drag-to-look is live in both the preview and full screen (360° yaw, ±86° pitch).
+  useEffect(() => {
+    const s = createPointerSource(() => viewport.current, SURFACE_EYE_HEIGHT_M, 0, -3);
+    let alive = true;
+    s.start().then(() => { if (alive) setSource(s); });
+    return () => { alive = false; s.stop(); };
+  }, []);
+
+  const samples = eph?.samples ?? [];
+  const n = samples.length;
+  const i = n ? Math.min(timeIndex, n - 1) : 0;
+  const sample = samples[i] ?? null;
+
+  // On opening: if the Sun is too low (< 8°), move to the nearest daylight sample with the
+  // Sun 8–35° up (clean, readable lunar shadows without grazing shadow-acne), then face the Sun.
+  const aimed = useRef(false);
+  useEffect(() => {
+    if (aimed.current || !source || !sample || landing !== "none") return;
+    aimed.current = true;
+    let target = sample;
+    if (!sample.sun.visible || sample.sun.elDeg < 8) {
+      let best = -1;
+      for (let k = 0; k < samples.length; k += 1) {
+        const el = samples[k].sun.elDeg;
+        if (el < 8 || el > 35) continue;
+        if (best < 0 || Math.abs(k - i) < Math.abs(best - i)) best = k;
+      }
+      if (best >= 0) { setTimeIndex(best); target = samples[best]; }
+    }
+    const body = target.sun.visible ? target.sun : target.earth;
+    source.lookAt?.(body.azDeg, Math.min(10, Math.max(-12, body.elDeg * 0.4 - 8)));
+  }, [source, sample, samples, i, landing, setTimeIndex]);
+
+  // Arrival from Plan a launch: hold a dust veil until ground and sky are ready.
+  useEffect(() => {
+    if (!landingPending) return;
+    setLandingPending(false);
+    arrivalApplied.current = false;
+    aimed.current = true;
+    setLanding("waiting");
+  }, [landingPending, setLandingPending]);
+
+  useEffect(() => {
+    if (landing !== "waiting" || arrivalApplied.current || !n) return;
+    arrivalApplied.current = true;
+    const idx = arrivalUtc ? nearestIndex(samples, arrivalUtc) : null;
+    if (idx !== null) setTimeIndex(idx);
+  }, [landing, n, samples, arrivalUtc, setTimeIndex]);
+
+  useEffect(() => {
+    if (landing !== "waiting" || !terrain || !sample || !source || !arrivalApplied.current) return;
+    const body = sample.sun.visible ? sample.sun : sample.earth;
+    source.lookAt?.(body.azDeg, Math.min(10, Math.max(-12, body.elDeg * 0.4 - 8)));
+    setLanding("dust");
+  }, [landing, terrain, sample, source]);
+
+  // Esc: full screen -> preview -> closed.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (mode === "full") setSurfaceMode("pip");
+      else setSurfaceMode(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode, setSurfaceMode]);
+
+  function backToGlobe(nextMode: "pip" | null) {
+    setSurfaceMode(nextMode);
+    if (pathname !== "/") router.push("/");
+  }
+
+  const veil = landing === "waiting" ? styles.veilHold : landing === "dust" ? styles.veilClear : null;
+  const full = mode === "full";
+
+  return (
+    <div
+      className={`${styles.viewer} ${full ? styles.viewerFull : styles.viewerPip}`}
+      onDoubleClick={full ? undefined : () => setSurfaceMode("full")}
+      role="dialog"
+      aria-label={`Surface view · ${site.name}`}
+    >
+      <div ref={viewport} className={styles.viewport}>
+        {source && (
+          <FirstPersonView source={source}>
+            <Suspense fallback={null}>
+              <Starfield daylight={Boolean(sample && sample.sun.elDeg > -0.27)} sunElDeg={sample?.sun.elDeg} />
+            </Suspense>
+            <SurfaceWorld
+              sample={sample} samples={samples} siteId={site.id} siteLatDeg={site.latDeg} siteLonDeg={site.lonDeg}
+              terrain={terrain} surveyMesh={surveyMesh} skyGuides={skyGuides}
+            />
+            {landing === "dust" && <TouchdownDust durationS={DUST_S} eyeHeightM={SURFACE_EYE_HEIGHT_M} />}
+          </FirstPersonView>
+        )}
+        {!terrain && (
+          <div className={styles.loading}>{terrainError ?? `Loading terrain · ${site.name}…`}</div>
+        )}
+      </div>
+
+      {!full && (
+        <>
+          <header className={styles.pipHead} onDoubleClick={(e) => e.stopPropagation()}>
+            <div className={styles.pipTitle}>
+              <strong>{site.name}</strong>
+              <span>{fmtSigned(site.latDeg, 3)} lat · {fmtSigned(site.lonDeg, 3)} lon · eye {SURFACE_EYE_HEIGHT_M} m</span>
+            </div>
+            <button type="button" className={styles.iconBtn} onClick={() => setSurfaceMode("full")} title="Expand to full screen" aria-label="Expand to full screen">⤢</button>
+            <button type="button" className={styles.iconBtn} onClick={() => setSurfaceMode(null)} title="Close" aria-label="Close">×</button>
+          </header>
+          {sample && (
+            <footer className={styles.pipFoot}>
+              <span><b>SUN</b> {fmtSigned(sample.sun.elDeg)} · az {sample.sun.azDeg.toFixed(0)}°</span>
+              <span><b>EARTH</b> {fmtSigned(sample.earth.elDeg)} · az {sample.earth.azDeg.toFixed(0)}°</span>
+              <span className={styles.hint}>Drag to look · double-click to expand</span>
+            </footer>
+          )}
+        </>
+      )}
+
+      {full && (
+        <>
+          {eph && sample && (
+            <SurfaceTelemetry
+              site={site} eph={eph} index={i} onJump={setTimeIndex}
+              ephemerisSource={ephSource} terrainSource={terrain?.label ?? terrainError}
+              surveyMesh={surveyMesh} onSurveyMesh={setSurveyMesh} skyGuides={skyGuides} onSkyGuides={setSkyGuides}
+            />
+          )}
+          <div className={styles.timebar}>
+            <TimeSlider index={i} count={n} utc={sample?.utc} onChange={setTimeIndex} />
+          </div>
+          <div className={styles.fullActions}>
+            <button className={styles.exit} onClick={() => backToGlobe(null)}>Exit</button>
+            <button className={styles.exit} onClick={() => backToGlobe("pip")} title="Back to the floating preview">Minimise</button>
+          </div>
+        </>
+      )}
+
+      {veil && (
+        <div
+          className={`${styles.veil} ${veil}`}
+          style={{ animationDuration: `${DUST_S}s` }}
+          onAnimationEnd={() => setLanding("none")}
+          aria-hidden
+        >
+          <span>{landing === "waiting" ? `Touchdown · ${site.name}` : ""}</span>
+        </div>
+      )}
+    </div>
+  );
+}

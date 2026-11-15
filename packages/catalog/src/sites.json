@@ -137,11 +137,19 @@
   "category": "artemis_candidate",
   "verified": true
  },
- {
+  {
   "id": "south-pole",
   "name": "Near the south pole (89.9° S, ~3 km from the pole)",
   "latDeg": -89.9,
   "lonDeg": 0.0,
+  "category": "custom",
+  "verified": false
+ },
+ {
+  "id": "esqueleton-point",
+  "name": "Esqueleton Point · Site 04",
+  "latDeg": -89.775,
+  "lonDeg": -156.5,
   "category": "custom",
   "verified": false
  }

@@ -23,7 +23,7 @@ const MAIN_ACTIONS = [
 
 export function Nav() {
   const pathname = usePathname();
-  const isFullBleed = pathname === "/" || pathname === "/plan" || pathname === "/moon";
+  const isFullBleed = pathname === "/" || pathname === "/plan";
 
   const { advanced, setAdvanced, resetView, vehicleModalOpen, setVehicleModalOpen, launchVehicle, requestLaunch } =
     useAppState();

@@ -1,0 +1,13 @@
+{
+  "projection": "SOUTH_POLAR_STEREO",
+  "extentM": [-304000, -304000, 304000, 304000],
+  "resolutionM": 50000,
+  "width": 2,
+  "height": 2,
+  "valueMin": 0,
+  "valueMax": 100,
+  "units": "viability score, 0 = unsuitable, 100 = best",
+  "values": [80, 60, 40, -1],
+  "placeholder": true,
+  "notes": "Tiny fixture grid for contract checks."
+}

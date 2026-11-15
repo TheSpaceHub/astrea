@@ -8,8 +8,8 @@
  * procedurally generated CanvasTextures until W2/W4 real imagery is integrated.
  */
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Line, OrbitControls, Stars } from "@react-three/drei";
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { Line, OrbitControls } from "@react-three/drei";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as THREE from "three";
 import {
   EARTH_RADIUS_KM,
@@ -19,8 +19,8 @@ import {
   earthSiteEciKm,
   eciToScene,
   gmstRad,
-  moonAtUtcMs,
   latLonToMoonFixed,
+  moonAtUtcMs,
   type BodiesResponse,
   type LatLon,
   type MoonState,
@@ -37,6 +37,7 @@ import {
   moonVertex,
 } from "./moon-centric/shaders";
 import { moonTextureUrls } from "./moon-centric/system";
+import { GalaxySkybox } from "./GalaxySkybox";
 
 export type SpaceCameraFocus = "earth" | "moon" | "arrival";
 export type SpaceLayerOverlay = "none" | "risk" | "illumination" | "earth_visibility" | "slope" | "elevation";
@@ -340,18 +341,23 @@ function buildTrajectoryCurveData(
     lunarTimes.push(THREE.MathUtils.lerp(tLoi, tPdi, f));
   }
 
-  // Leg 5: Guided Powered Descent riding M(0.86..1.00) from capture altitude down to exact landing site
+  // Leg 5: Guided Powered Descent riding M(0.86..1.00) -> hover over landing site -> vertical touchdown
   const descPts: THREE.Vector3[] = [];
   const descSpeeds: number[] = [];
   const descTimes: number[] = [];
   const descCount = 51;
+  const hoverR = MOON_R * 1.022;
   for (let i = 0; i < descCount; i++) {
     const f = i / (descCount - 1);
     const uGlobal = THREE.MathUtils.lerp(U_PDI, 1.0, f);
     const mPos = slerpOrbitPosition(departureMoonPos, arrMoonTuple, computeMoonMoveAlpha(uGlobal));
     const mVec = new THREE.Vector3(mPos[0], mPos[1], mPos[2]);
-    const ang = THREE.MathUtils.lerp(thetaPdi, thetaToSite, f);
-    const rDesc = THREE.MathUtils.lerp(rLunarVis, MOON_R, smootherstep(f));
+    const fHoriz = f < 0.78 ? 1 - Math.pow(1 - f / 0.78, 2.2) : 1.0;
+    const ang = THREE.MathUtils.lerp(thetaPdi, thetaToSite, fHoriz);
+    const rDesc =
+      f < 0.78
+        ? THREE.MathUtils.lerp(rLunarVis, hoverR, smootherstep(f / 0.78))
+        : THREE.MathUtils.lerp(hoverR, MOON_R, smootherstep((f - 0.78) / 0.22));
     const dir = uLoiLunar.clone().multiplyScalar(Math.cos(ang)).addScaledVector(wLunar, Math.sin(ang));
     const pt = mVec.addScaledVector(dir, rDesc);
     if (i === descCount - 1 && exactLandingWorldPos) {
@@ -791,74 +797,6 @@ function createGlowTexture(): THREE.CanvasTexture | null {
   return tex;
 }
 
-/** High-contrast glassmorphism pill + arrow pointer texture for locating the moving Moon at orbital scale. */
-function createMoonPointerTexture(): THREE.CanvasTexture | null {
-  if (typeof document === "undefined") return null;
-  const size = 256;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-
-  ctx.clearRect(0, 0, size, size);
-
-  // Subtle glow behind badge & arrow
-  const glow = ctx.createRadialGradient(size / 2, size * 0.48, 8, size / 2, size * 0.48, size * 0.44);
-  glow.addColorStop(0, "rgba(251, 191, 36, 0.28)");
-  glow.addColorStop(1, "rgba(251, 191, 36, 0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, size, size);
-
-  // Dark translucent badge with gold border
-  const pillX = 36;
-  const pillY = 30;
-  const pillW = 184;
-  const pillH = 68;
-  const radius = 34;
-
-  ctx.beginPath();
-  ctx.moveTo(pillX + radius, pillY);
-  ctx.lineTo(pillX + pillW - radius, pillY);
-  ctx.quadraticCurveTo(pillX + pillW, pillY, pillX + pillW, pillY + radius);
-  ctx.lineTo(pillX + pillW, pillY + pillH - radius);
-  ctx.quadraticCurveTo(pillX + pillW, pillY + pillH, pillX + pillW - radius, pillY + pillH);
-  ctx.lineTo(pillX + radius, pillY + pillH);
-  ctx.quadraticCurveTo(pillX, pillY + pillH, pillX, pillY + pillH - radius);
-  ctx.lineTo(pillX, pillY + radius);
-  ctx.quadraticCurveTo(pillX, pillY, pillX + radius, pillY);
-  ctx.closePath();
-
-  ctx.fillStyle = "rgba(8, 12, 22, 0.9)";
-  ctx.fill();
-  ctx.lineWidth = 4.5;
-  ctx.strokeStyle = "rgba(251, 191, 36, 0.95)";
-  ctx.stroke();
-
-  // "MOON" label
-  ctx.font = "700 36px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "#fef3c7";
-  ctx.fillText("MOON", size / 2, pillY + pillH / 2 + 1);
-
-  // Prominent downward pointer arrow
-  ctx.beginPath();
-  ctx.moveTo(size / 2 - 22, 118);
-  ctx.lineTo(size / 2 + 22, 118);
-  ctx.lineTo(size / 2, 162);
-  ctx.closePath();
-  ctx.fillStyle = "#fbbf24";
-  ctx.fill();
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = "#fef9c3";
-  ctx.stroke();
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 /** Smooth orbital radius blending between departure radius `ra` and arrival radius `rb` over central angle `omega`. */
 function orbitRadiusAtAngle(theta: number, ra: number, rb: number, omega: number): number {
   const twoPi = Math.PI * 2;
@@ -911,6 +849,7 @@ interface CameraRigProps {
   trajectoryProgress: number;
   timeIndex: number;
   selectedSiteId?: string | null;
+  trajectoryKey: string;
   moonSiteNormal: Vec3 | null;
   arrivalSiteNormal: Vec3 | null;
   shipPos: Vec3 | null;
@@ -935,14 +874,15 @@ function CameraRig({
   trajectoryProgress,
   timeIndex,
   selectedSiteId,
+  trajectoryKey,
   moonSiteNormal,
   arrivalSiteNormal,
   shipPos,
   hasBodies,
 }: CameraRigProps) {
-  const { camera } = useThree();
+  const { camera, size } = useThree();
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
-  const autoFramingRef = useRef(false);
+  const autoFramingRef = useRef(true);
   const pendingTransitionRef = useRef(false);
   const transitioningRef = useRef(false);
   const transitionElapsedRef = useRef(0);
@@ -951,7 +891,7 @@ function CameraRig({
   const startRRef = useRef(5);
   const snappedInitialBodiesRef = useRef(false);
   const prevMoonPosRef = useRef<Vec3>(moonPos);
-  const prevKeyRef = useRef<string>(`${focus}:${timeIndex}:${selectedSiteId ?? ""}`);
+  const prevKeyRef = useRef<string>(`${focus}:${timeIndex}:${selectedSiteId ?? ""}:${trajectoryKey}`);
 
   const latestRef = useRef({
     focus,
@@ -1048,7 +988,7 @@ function CameraRig({
         return;
       }
 
-      // Anchor directly to moving Moon M(p) while swinging smoothly from approach corridor to landing site
+      // Anchor directly to moving Moon M(p) while swinging smoothly from approach corridor to oblique landing view
       const depVec = new THREE.Vector3(...cur.departureMoonPos);
       const toApproaching = depVec.clone().sub(moonVec);
       if (toApproaching.lengthSq() < 1e-4) toApproaching.copy(moonVec).negate();
@@ -1067,22 +1007,24 @@ function CameraRig({
         .normalize();
       const siteViewDir = siteDir
         .clone()
-        .addScaledVector(up, 0.12)
-        .addScaledVector(right, 0.08)
+        .multiplyScalar(0.76)
+        .addScaledVector(up, 0.36)
+        .addScaledVector(right, 0.54)
         .normalize();
       const dirBlend = smootherstep((p - 0.44) / 0.34);
       const viewDir = approachDir.lerp(siteViewDir, dirBlend).normalize();
 
       let dist: number;
       if (p < 0.72) {
-        dist = THREE.MathUtils.lerp(22.0, 7.6, smootherstep((p - 0.44) / 0.28));
+        dist = THREE.MathUtils.lerp(22.0, 7.4, smootherstep((p - 0.44) / 0.28));
       } else if (p < 0.86) {
-        dist = THREE.MathUtils.lerp(7.6, 5.4, smootherstep((p - 0.72) / 0.14));
+        dist = THREE.MathUtils.lerp(7.4, 5.0, smootherstep((p - 0.72) / 0.14));
       } else {
-        dist = THREE.MathUtils.lerp(5.4, 4.1, smootherstep((p - 0.86) / 0.14));
+        dist = THREE.MathUtils.lerp(5.0, 3.55, smootherstep((p - 0.86) / 0.14));
       }
 
-      outTarget.copy(moonVec).addScaledVector(siteDir, MOON_R * 0.28 * smootherstep((p - 0.44) / 0.28));
+      const targetRadius = MOON_R * THREE.MathUtils.lerp(0.28, 0.82, smootherstep((p - 0.72) / 0.28));
+      outTarget.copy(moonVec).addScaledVector(siteDir, targetRadius);
       if (p < 0.72 && cur.shipPos) {
         const shipOffset = new THREE.Vector3(...cur.shipPos).sub(moonVec);
         if (shipOffset.length() > 12) shipOffset.setLength(12);
@@ -1093,42 +1035,83 @@ function CameraRig({
       return;
     }
 
-    // Full trajectory view: unobstructed framing of Earth [0,0,0], Moon & full Earth-to-Moon transfer arch.
-    const refMoon = cur.arrivalMoonPos ? new THREE.Vector3(...cur.arrivalMoonPos) : moonVec;
+    // Full trajectory view: guaranteed left-to-right framing of Earth, transfer arch, departure & arrival Moons.
     const depMoon = new THREE.Vector3(...cur.departureMoonPos);
+    const refMoon = cur.arrivalMoonPos ? new THREE.Vector3(...cur.arrivalMoonPos) : moonVec;
     const midMoon = depMoon.clone().lerp(refMoon, 0.5);
-    const spanDist = Math.max(300, refMoon.length(), depMoon.length());
-    const earthToMoon = midMoon.clone().normalize();
-    const side = new THREE.Vector3().crossVectors(normalVec, earthToMoon);
-    if (side.lengthSq() < 1e-4) side.set(0, 0, 1);
-    side.normalize();
+    const earthToMoon = midMoon.lengthSq() > 1e-4 ? midMoon.clone().normalize() : new THREE.Vector3(1, 0, 0);
+    const upAxis = normalVec.clone().lerp(new THREE.Vector3(0, 1, 0), 0.35).normalize();
+    const frontSide = new THREE.Vector3().crossVectors(earthToMoon, normalVec);
+    if (frontSide.lengthSq() < 1e-4) frontSide.set(0, 0, 1);
+    frontSide.normalize();
 
-    const glide =
-      cur.trajectoryProgress > 0.08 && cur.trajectoryProgress < 0.46
-        ? smootherstep((cur.trajectoryProgress - 0.08) / 0.36)
-        : 0;
+    const worldUp = new THREE.Vector3(0, 1, 0);
+    let camDir = upAxis.clone().multiplyScalar(0.68).addScaledVector(frontSide, 0.73).normalize();
+    let screenRight = new THREE.Vector3().crossVectors(worldUp, camDir);
+    if (screenRight.lengthSq() < 1e-4) screenRight.set(1, 0, 0);
+    screenRight.normalize();
 
-    // Shift target right along +earthToMoon so the Moon & arrival arc sit left of the right-hand HUD panel
+    if (screenRight.dot(earthToMoon) < 0) {
+      frontSide.negate();
+      camDir = upAxis.clone().multiplyScalar(0.68).addScaledVector(frontSide, 0.73).normalize();
+      screenRight = new THREE.Vector3().crossVectors(worldUp, camDir);
+      if (screenRight.lengthSq() < 1e-4) screenRight.set(1, 0, 0);
+      screenRight.normalize();
+    }
+
+    const screenUp = new THREE.Vector3().crossVectors(camDir, screenRight).normalize();
+    const geomCenter = midMoon.clone().multiplyScalar(0.48);
+    const bounds = [
+      new THREE.Vector3(0, 0, 0),
+      depMoon,
+      refMoon,
+      moonVec,
+      midMoon.clone().multiplyScalar(0.52).addScaledVector(frontSide, -65),
+      midMoon.clone().multiplyScalar(0.52).addScaledVector(frontSide, 65),
+    ];
+
+    let xMin = Infinity;
+    let xMax = -Infinity;
+    let yMin = Infinity;
+    let yMax = -Infinity;
+    for (const pt of bounds) {
+      const rel = pt.clone().sub(geomCenter);
+      const px = rel.dot(screenRight);
+      const py = rel.dot(screenUp);
+      if (px < xMin) xMin = px;
+      if (px > xMax) xMax = px;
+      if (py < yMin) yMin = py;
+      if (py > yMax) yMax = py;
+    }
+
+    const boxCenter = geomCenter
+      .clone()
+      .addScaledVector(screenRight, (xMin + xMax) * 0.5)
+      .addScaledVector(screenUp, (yMin + yMax) * 0.5);
+    const halfW = (xMax - xMin) * 0.5 + 48;
+    const halfH = (yMax - yMin) * 0.5 + 48;
+
+    const aspect = Math.max(0.85, size.width / Math.max(1, size.height));
+    const tanHalfFov = Math.tan((27 * Math.PI) / 180);
+    const panelFrac = size.width > 760 ? Math.min(0.28, 336 / size.width) : 0;
+    const distH = halfW / (tanHalfFov * aspect * (1 - panelFrac) * 0.78);
+    const distV = halfH / (tanHalfFov * 0.76);
+    const camDist = Math.max(360, distH, distV);
+
     outTarget
-      .copy(midMoon)
-      .multiplyScalar(0.60)
-      .lerp(refMoon, glide * 0.15);
-
-    const zoomFactor = 1 - 0.18 * glide;
-    outCamPos
-      .copy(outTarget)
-      .addScaledVector(normalVec, spanDist * 0.90 * zoomFactor)
-      .addScaledVector(side, spanDist * 0.82 * zoomFactor);
+      .copy(boxCenter)
+      .addScaledVector(screenRight, camDist * tanHalfFov * aspect * panelFrac);
+    outCamPos.copy(outTarget).addScaledVector(camDir, camDist);
   }
 
   useEffect(() => {
-    const key = `${focus}:${timeIndex}:${selectedSiteId ?? ""}`;
+    const key = `${focus}:${timeIndex}:${selectedSiteId ?? ""}:${trajectoryKey}`;
     if (key !== prevKeyRef.current) {
       prevKeyRef.current = key;
       pendingTransitionRef.current = true;
       autoFramingRef.current = true;
     }
-  }, [focus, timeIndex, selectedSiteId]);
+  }, [focus, timeIndex, selectedSiteId, trajectoryKey]);
 
   useFrame((_, delta) => {
     const controls = controlsRef.current;
@@ -1148,12 +1131,14 @@ function CameraRig({
       prevMoonPosRef.current = cur.moonPos;
       pendingTransitionRef.current = false;
       transitioningRef.current = false;
-      autoFramingRef.current = false;
+      autoFramingRef.current = true;
       return;
     }
 
+    let triggeredTransition = false;
     if (pendingTransitionRef.current) {
       pendingTransitionRef.current = false;
+      triggeredTransition = true;
       startTargetRef.current.copy(controls.target);
       const offset = camera.position.clone().sub(controls.target);
       const r0 = Math.max(0.5, offset.length());
@@ -1171,7 +1156,7 @@ function CameraRig({
     const dz = cur.moonPos[2] - prev[2];
     prevMoonPosRef.current = cur.moonPos;
 
-    if ((cur.focus === "moon" || cur.focus === "arrival") && (dx !== 0 || dy !== 0 || dz !== 0)) {
+    if (!triggeredTransition && (cur.focus === "moon" || cur.focus === "arrival") && (dx !== 0 || dy !== 0 || dz !== 0)) {
       camera.position.x += dx;
       camera.position.y += dy;
       camera.position.z += dz;
@@ -1255,103 +1240,15 @@ function CameraRig({
   );
 }
 
-interface MoonLocationIndicatorProps {
-  position: Vec3;
-  texture: THREE.CanvasTexture | null;
-}
-
-/** Distance-scaled golden pointer ("LUNA ▼" + target ring) so the moving Moon stays legible from orbital distance. */
-function MoonLocationIndicator({ position, texture }: MoonLocationIndicatorProps) {
-  const groupRef = useRef<THREE.Group>(null);
-  const spriteRef = useRef<THREE.Sprite>(null);
-  const spriteMatRef = useRef<THREE.SpriteMaterial>(null);
-  const coneRef = useRef<THREE.Mesh>(null);
-  const coneMatRef = useRef<THREE.MeshBasicMaterial>(null);
-  const ringRef = useRef<THREE.Mesh>(null);
-  const ringMatRef = useRef<THREE.MeshBasicMaterial>(null);
-
-  useFrame(({ camera, clock }) => {
-    const group = groupRef.current;
-    if (!group) return;
-
-    const dist = camera.position.distanceTo(group.position);
-    const alpha = THREE.MathUtils.smoothstep(dist, 14, 34);
-    group.visible = alpha > 0.01;
-    if (!group.visible) return;
-
-    const scale = THREE.MathUtils.clamp(dist * 0.055, 0.6, 24);
-    const bob = Math.sin(clock.elapsedTime * 3.0) * 0.08 * scale;
-
-    if (ringRef.current && ringMatRef.current) {
-      ringRef.current.quaternion.copy(camera.quaternion);
-      ringRef.current.scale.setScalar(Math.max(MOON_R * 1.45, scale * 0.42));
-      ringMatRef.current.opacity = alpha * 0.75;
-    }
-
-    if (coneRef.current && coneMatRef.current) {
-      coneRef.current.position.set(0, Math.max(MOON_R * 1.55, scale * 0.62) + bob, 0);
-      coneRef.current.scale.setScalar(scale * 0.24);
-      coneMatRef.current.opacity = alpha * 0.85;
-    }
-
-    if (spriteRef.current && spriteMatRef.current) {
-      spriteRef.current.position.set(0, Math.max(MOON_R * 2.2, scale * 1.45) + bob, 0);
-      spriteRef.current.scale.set(scale * 1.5, scale * 1.5, 1);
-      spriteMatRef.current.opacity = alpha * 0.96;
-    }
-  });
-
-  return (
-    <group ref={groupRef} position={position}>
-      <mesh ref={ringRef} renderOrder={9}>
-        <ringGeometry args={[1, 1.18, 32]} />
-        <meshBasicMaterial
-          ref={ringMatRef}
-          color="#fbbf24"
-          transparent
-          opacity={0}
-          side={THREE.DoubleSide}
-          depthTest={false}
-          depthWrite={false}
-        />
-      </mesh>
-
-      <mesh ref={coneRef} rotation={[Math.PI, 0, 0]} renderOrder={10}>
-        <coneGeometry args={[0.5, 1, 12]} />
-        <meshBasicMaterial
-          ref={coneMatRef}
-          color="#fde047"
-          transparent
-          opacity={0}
-          depthTest={false}
-          depthWrite={false}
-        />
-      </mesh>
-
-      {texture && (
-        <sprite ref={spriteRef} renderOrder={11}>
-          <spriteMaterial
-            ref={spriteMatRef}
-            map={texture}
-            transparent
-            opacity={0}
-            depthTest={false}
-            depthWrite={false}
-          />
-        </sprite>
-      )}
-    </group>
-  );
-}
-
 interface RocketMarkerProps {
   position: Vec3;
   heading: Vec3;
   isFlying: boolean;
+  progress?: number;
 }
 
-/** Detailed multi-stage lunar launch/lander spacecraft model with animated Mach exhaust plume. */
-function RocketMarker({ position, heading, isFlying }: RocketMarkerProps) {
+/** Detailed multi-stage lunar launch/lander spacecraft model with deployable legs and animated retro-plume. */
+function RocketMarker({ position, heading, isFlying, progress = 0 }: RocketMarkerProps) {
   const groupRef = useRef<THREE.Group>(null);
   const plumeRef = useRef<THREE.Group>(null);
   const { camera } = useThree();
@@ -1363,6 +1260,21 @@ function RocketMarker({ position, heading, isFlying }: RocketMarkerProps) {
     return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
   }, [heading]);
 
+  const clampedP = THREE.MathUtils.clamp(progress, 0, 1);
+  const legDeploy = smootherstep((clampedP - 0.8) / 0.1);
+
+  let plumeThrottle = 0;
+  if (isFlying && clampedP > 0.001 && clampedP < 0.996) {
+    if (clampedP <= 0.024) plumeThrottle = 1.05;
+    else if (clampedP <= 0.082) plumeThrottle = 0.12;
+    else if (clampedP <= 0.106) plumeThrottle = 1.05;
+    else if (clampedP <= 0.705) plumeThrottle = 0.08;
+    else if (clampedP <= 0.742) plumeThrottle = 0.85;
+    else if (clampedP <= 0.86) plumeThrottle = 0.1;
+    else if (clampedP < 0.95) plumeThrottle = 0.8;
+    else plumeThrottle = THREE.MathUtils.lerp(0.75, 0.24, (clampedP - 0.95) / 0.046);
+  }
+
   useFrame(({ clock }) => {
     const g = groupRef.current;
     if (g) {
@@ -1371,12 +1283,16 @@ function RocketMarker({ position, heading, isFlying }: RocketMarkerProps) {
       g.scale.setScalar(scale);
     }
     if (plumeRef.current) {
-      const pulse = isFlying ? 0.92 + 0.16 * Math.sin(clock.elapsedTime * 28) : 0.48;
-      plumeRef.current.scale.set(1, pulse, 1);
+      plumeRef.current.visible = plumeThrottle > 0.02;
+      if (plumeRef.current.visible) {
+        const pulse = plumeThrottle * (0.9 + 0.18 * Math.sin(clock.elapsedTime * 28));
+        plumeRef.current.scale.set(0.65 + 0.38 * plumeThrottle, pulse, 0.65 + 0.38 * plumeThrottle);
+      }
     }
   });
 
   const radialAngles = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5];
+  const legAngles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
   const outerNozzles: [number, number][] = [
     [0.2, 0.2],
     [-0.2, 0.2],
@@ -1384,143 +1300,208 @@ function RocketMarker({ position, heading, isFlying }: RocketMarkerProps) {
     [-0.2, -0.2],
   ];
 
+  // Leg kinematics (hinge at aft skirt -> radially extending strut + brace + footpad)
+  const hipX = 0.43;
+  const hipY = -0.96;
+  const braceX = 0.44;
+  const braceY = -1.24;
+  const footX = THREE.MathUtils.lerp(0.47, 0.78, legDeploy);
+  const footY = THREE.MathUtils.lerp(-1.38, -1.48, legDeploy);
+
+  const mainDx = footX - hipX;
+  const mainDy = footY - hipY;
+  const mainLen = Math.hypot(mainDx, mainDy);
+  const mainRotZ = Math.atan2(mainDx, -mainDy);
+
+  const braceTargetX = footX - 0.08 * legDeploy;
+  const braceTargetY = footY + 0.05;
+  const braceDx = braceTargetX - braceX;
+  const braceDy = braceTargetY - braceY;
+  const braceLen = Math.hypot(braceDx, braceDy);
+  const braceRotZ = Math.atan2(braceDx, -braceDy);
+
   return (
     <group ref={groupRef} position={position} quaternion={quaternion}>
-      {/* 1. Aerodynamic nose cap & upper ogive fairing */}
-      <mesh position={[0, 1.98, 0]}>
-        <sphereGeometry args={[0.08, 16, 12]} />
-        <meshStandardMaterial color="#f8fafc" metalness={0.35} roughness={0.28} />
-      </mesh>
-      <mesh position={[0, 1.72, 0]}>
-        <cylinderGeometry args={[0.08, 0.27, 0.52, 24]} />
-        <meshStandardMaterial color="#f8fafc" metalness={0.25} roughness={0.35} />
-      </mesh>
-      {/* Forward optical / docking collar */}
-      <mesh position={[0, 1.42, 0]}>
-        <cylinderGeometry args={[0.275, 0.295, 0.1, 24]} />
-        <meshStandardMaterial color="#0f172a" metalness={0.6} roughness={0.25} />
-      </mesh>
-      {/* Crew / payload upper stage hull */}
-      <mesh position={[0, 1.04, 0]}>
-        <cylinderGeometry args={[0.29, 0.35, 0.66, 24]} />
-        <meshStandardMaterial color="#f1f5f9" metalness={0.3} roughness={0.35} />
-      </mesh>
-
-      {/* 2. Gold Kapton MLI thermal collar & carbon interstage */}
-      <mesh position={[0, 0.65, 0]}>
-        <cylinderGeometry args={[0.356, 0.356, 0.14, 24]} />
-        <meshStandardMaterial color="#d97706" metalness={0.78} roughness={0.22} />
-      </mesh>
-      <mesh position={[0, 0.44, 0]}>
-        <cylinderGeometry args={[0.35, 0.42, 0.28, 24]} />
-        <meshStandardMaterial color="#1e293b" metalness={0.45} roughness={0.45} />
-      </mesh>
-      {radialAngles.map((a) => (
-        <mesh
-          key={`rcs-${a}`}
-          position={[Math.cos(a) * 0.4, 0.52, Math.sin(a) * 0.4]}
-          rotation={[0, -a, 0]}
-        >
-          <boxGeometry args={[0.07, 0.12, 0.07]} />
-          <meshStandardMaterial color="#475569" metalness={0.65} roughness={0.3} />
+      {/* Shift geometry up by 1.48 so local y=0 aligns with the engine bells / footpads */}
+      <group position={[0, 1.48, 0]}>
+        {/* 1. Aerodynamic nose cap & upper ogive fairing */}
+        <mesh position={[0, 1.98, 0]}>
+          <sphereGeometry args={[0.08, 16, 12]} />
+          <meshStandardMaterial color="#f8fafc" metalness={0.35} roughness={0.28} />
         </mesh>
-      ))}
-
-      {/* 3. Cryogenic main core stage + structural rings + LOX/CH4 feedlines */}
-      <mesh position={[0, -0.35, 0]}>
-        <cylinderGeometry args={[0.42, 0.42, 1.32, 24]} />
-        <meshStandardMaterial color="#e2e8f0" metalness={0.35} roughness={0.32} />
-      </mesh>
-      <mesh position={[0, 0.0, 0]}>
-        <cylinderGeometry args={[0.432, 0.432, 0.08, 24]} />
-        <meshStandardMaterial color="#1e293b" metalness={0.5} roughness={0.4} />
-      </mesh>
-      <mesh position={[0, -0.7, 0]}>
-        <cylinderGeometry args={[0.432, 0.432, 0.08, 24]} />
-        <meshStandardMaterial color="#1e293b" metalness={0.5} roughness={0.4} />
-      </mesh>
-      {[-0.43, 0.43].map((xOff) => (
-        <mesh key={`line-${xOff}`} position={[xOff, -0.35, 0]}>
-          <cylinderGeometry args={[0.032, 0.032, 1.24, 10]} />
-          <meshStandardMaterial color="#94a3b8" metalness={0.7} roughness={0.28} />
+        <mesh position={[0, 1.72, 0]}>
+          <cylinderGeometry args={[0.08, 0.27, 0.52, 24]} />
+          <meshStandardMaterial color="#f8fafc" metalness={0.25} roughness={0.35} />
         </mesh>
-      ))}
-      <mesh position={[0, -1.14, 0]}>
-        <cylinderGeometry args={[0.42, 0.45, 0.28, 24]} />
-        <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.3} />
-      </mesh>
-
-      {/* 4. 4 swept aft stabilizer strakes */}
-      {radialAngles.map((a) => (
-        <mesh
-          key={`fin-${a}`}
-          position={[Math.cos(a) * 0.49, -1.0, Math.sin(a) * 0.49]}
-          rotation={[0, -a, 0]}
-        >
-          <boxGeometry args={[0.18, 0.44, 0.04]} />
-          <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.35} />
+        {/* Forward optical / docking collar */}
+        <mesh position={[0, 1.42, 0]}>
+          <cylinderGeometry args={[0.275, 0.295, 0.1, 24]} />
+          <meshStandardMaterial color="#0f172a" metalness={0.6} roughness={0.25} />
         </mesh>
-      ))}
+        {/* Crew / payload upper stage hull */}
+        <mesh position={[0, 1.04, 0]}>
+          <cylinderGeometry args={[0.29, 0.35, 0.66, 24]} />
+          <meshStandardMaterial color="#f1f5f9" metalness={0.3} roughness={0.35} />
+        </mesh>
 
-      {/* 5. 5-nozzle Inconel parabolic engine cluster + combustion glow */}
-      <mesh position={[0, -1.39, 0]}>
-        <cylinderGeometry args={[0.09, 0.17, 0.24, 16]} />
-        <meshStandardMaterial color="#1f2937" metalness={0.85} roughness={0.22} />
-      </mesh>
-      {outerNozzles.map(([nx, nz], idx) => (
-        <mesh key={`bell-${idx}`} position={[nx, -1.36, nz]}>
-          <cylinderGeometry args={[0.06, 0.115, 0.2, 14]} />
+        {/* 2. Gold Kapton MLI thermal collar & carbon interstage */}
+        <mesh position={[0, 0.65, 0]}>
+          <cylinderGeometry args={[0.356, 0.356, 0.14, 24]} />
+          <meshStandardMaterial color="#d97706" metalness={0.78} roughness={0.22} />
+        </mesh>
+        <mesh position={[0, 0.44, 0]}>
+          <cylinderGeometry args={[0.35, 0.42, 0.28, 24]} />
+          <meshStandardMaterial color="#1e293b" metalness={0.45} roughness={0.45} />
+        </mesh>
+        {radialAngles.map((a) => (
+          <mesh
+            key={`rcs-${a}`}
+            position={[Math.cos(a) * 0.4, 0.52, Math.sin(a) * 0.4]}
+            rotation={[0, -a, 0]}
+          >
+            <boxGeometry args={[0.07, 0.12, 0.07]} />
+            <meshStandardMaterial color="#475569" metalness={0.65} roughness={0.3} />
+          </mesh>
+        ))}
+
+        {/* 3. Cryogenic main core stage + structural rings + LOX/CH4 feedlines */}
+        <mesh position={[0, -0.35, 0]}>
+          <cylinderGeometry args={[0.42, 0.42, 1.32, 24]} />
+          <meshStandardMaterial color="#e2e8f0" metalness={0.35} roughness={0.32} />
+        </mesh>
+        <mesh position={[0, 0.0, 0]}>
+          <cylinderGeometry args={[0.432, 0.432, 0.08, 24]} />
+          <meshStandardMaterial color="#1e293b" metalness={0.5} roughness={0.4} />
+        </mesh>
+        <mesh position={[0, -0.7, 0]}>
+          <cylinderGeometry args={[0.432, 0.432, 0.08, 24]} />
+          <meshStandardMaterial color="#1e293b" metalness={0.5} roughness={0.4} />
+        </mesh>
+        {[-0.43, 0.43].map((xOff) => (
+          <mesh key={`line-${xOff}`} position={[xOff, -0.35, 0]}>
+            <cylinderGeometry args={[0.032, 0.032, 1.24, 10]} />
+            <meshStandardMaterial color="#94a3b8" metalness={0.7} roughness={0.28} />
+          </mesh>
+        ))}
+        <mesh position={[0, -1.14, 0]}>
+          <cylinderGeometry args={[0.42, 0.45, 0.28, 24]} />
+          <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.3} />
+        </mesh>
+
+        {/* 4. 4 swept aft stabilizer strakes */}
+        {radialAngles.map((a) => (
+          <mesh
+            key={`fin-${a}`}
+            position={[Math.cos(a) * 0.49, -1.0, Math.sin(a) * 0.49]}
+            rotation={[0, -a, 0]}
+          >
+            <boxGeometry args={[0.18, 0.44, 0.04]} />
+            <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.35} />
+          </mesh>
+        ))}
+
+        {/* 5. 4 deployable lunar landing legs + shock struts + circular footpads */}
+        {legAngles.map((a) => (
+          <group key={`leg-${a}`} rotation={[0, a, 0]}>
+            <mesh
+              position={[(hipX + footX) * 0.5, (hipY + footY) * 0.5, 0]}
+              rotation={[0, 0, mainRotZ]}
+            >
+              <cylinderGeometry args={[0.034, 0.028, mainLen, 10]} />
+              <meshStandardMaterial color="#cbd5e1" metalness={0.75} roughness={0.28} />
+            </mesh>
+            <mesh
+              position={[(braceX + braceTargetX) * 0.5, (braceY + braceTargetY) * 0.5, 0]}
+              rotation={[0, 0, braceRotZ]}
+            >
+              <cylinderGeometry args={[0.022, 0.022, braceLen, 8]} />
+              <meshStandardMaterial color="#94a3b8" metalness={0.7} roughness={0.32} />
+            </mesh>
+            <mesh position={[footX, footY, 0]}>
+              <cylinderGeometry args={[0.09, 0.125, 0.04, 16]} />
+              <meshStandardMaterial color="#d97706" metalness={0.8} roughness={0.25} />
+            </mesh>
+          </group>
+        ))}
+
+        {/* 6. 5-nozzle Inconel parabolic engine cluster + combustion glow */}
+        <mesh position={[0, -1.39, 0]}>
+          <cylinderGeometry args={[0.09, 0.17, 0.24, 16]} />
           <meshStandardMaterial color="#1f2937" metalness={0.85} roughness={0.22} />
         </mesh>
-      ))}
-      <mesh position={[0, -1.48, 0]}>
-        <cylinderGeometry args={[0.12, 0.24, 0.05, 16]} />
-        <meshBasicMaterial color={isFlying ? "#fb923c" : "#f59e0b"} toneMapped={false} />
-      </mesh>
+        {outerNozzles.map(([nx, nz], idx) => (
+          <mesh key={`bell-${idx}`} position={[nx, -1.36, nz]}>
+            <cylinderGeometry args={[0.06, 0.115, 0.2, 14]} />
+            <meshStandardMaterial color="#1f2937" metalness={0.85} roughness={0.22} />
+          </mesh>
+        ))}
+        <mesh position={[0, -1.48, 0]}>
+          <cylinderGeometry args={[0.12, 0.24, 0.05, 16]} />
+          <meshBasicMaterial color={plumeThrottle > 0.02 ? "#fb923c" : "#334155"} toneMapped={false} />
+        </mesh>
 
-      {/* 6. Multi-layer supersonic Mach exhaust plume (pointing aft -Y) */}
-      <group ref={plumeRef} position={[0, -1.5, 0]}>
-        <mesh position={[0, -0.45, 0]} rotation={[Math.PI, 0, 0]}>
-          <coneGeometry args={[0.16, 0.9, 16]} />
-          <meshBasicMaterial
-            color="#fef08a"
-            transparent
-            opacity={isFlying ? 0.95 : 0.42}
-            blending={THREE.AdditiveBlending}
-            depthWrite={false}
-            toneMapped={false}
-          />
-        </mesh>
-        <mesh position={[0, -0.82, 0]} rotation={[Math.PI, 0, 0]}>
-          <coneGeometry args={[0.28, 1.64, 18]} />
-          <meshBasicMaterial
-            color="#fbbf24"
-            transparent
-            opacity={isFlying ? 0.65 : 0.24}
-            blending={THREE.AdditiveBlending}
-            depthWrite={false}
-            toneMapped={false}
-          />
-        </mesh>
-        <mesh position={[0, -1.05, 0]} rotation={[Math.PI, 0, 0]}>
-          <coneGeometry args={[0.38, 2.1, 18]} />
-          <meshBasicMaterial
-            color="#f97316"
-            transparent
-            opacity={isFlying ? 0.34 : 0.1}
-            blending={THREE.AdditiveBlending}
-            depthWrite={false}
-            toneMapped={false}
-          />
-        </mesh>
+        {/* 7. Multi-layer supersonic Mach exhaust plume (pointing aft -Y) */}
+        <group ref={plumeRef} position={[0, -1.5, 0]} visible={plumeThrottle > 0.02}>
+          <mesh position={[0, -0.45, 0]} rotation={[Math.PI, 0, 0]}>
+            <coneGeometry args={[0.16, 0.9, 16]} />
+            <meshBasicMaterial
+              color="#fef08a"
+              transparent
+              opacity={0.95}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+              toneMapped={false}
+            />
+          </mesh>
+          <mesh position={[0, -0.82, 0]} rotation={[Math.PI, 0, 0]}>
+            <coneGeometry args={[0.28, 1.64, 18]} />
+            <meshBasicMaterial
+              color="#fbbf24"
+              transparent
+              opacity={0.65}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+              toneMapped={false}
+            />
+          </mesh>
+          <mesh position={[0, -1.05, 0]} rotation={[Math.PI, 0, 0]}>
+            <coneGeometry args={[0.38, 2.1, 18]} />
+            <meshBasicMaterial
+              color="#f97316"
+              transparent
+              opacity={0.34}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+              toneMapped={false}
+            />
+          </mesh>
+        </group>
       </group>
     </group>
   );
 }
 
+const spaceMoonFragment = moonFragment
+  .replace(
+    "uniform float uExposure;",
+    "uniform float uExposure;\nuniform float uAmbient;\nuniform float uOpacity;",
+  )
+  .replace(
+    "vec3 col = albedo * (sunCol * refl * shadow + eshine);",
+    "vec3 col = albedo * (sunCol * refl * shadow + eshine + vec3(0.92, 0.95, 1.0) * uAmbient);",
+  )
+  .replace(
+    "gl_FragColor = vec4(col * uExposure, 1.0);",
+    "gl_FragColor = vec4(col * uExposure, uOpacity);",
+  );
+
 interface RealisticBodiesProps {
   movingMoonPos: Vec3;
   moonQuaternion: THREE.Quaternion;
+  arrivalMoonPos: Vec3 | null;
+  arrivalQuaternion: THREE.Quaternion;
+  arrivalFade: number;
+  arrivalSitePos: Vec3 | null;
   sunDirRaw: Vec3;
   earthSpinY: number;
   earthEpochUtc: string;
@@ -1646,12 +1627,16 @@ function applyCachedMoonTextures(mu: Record<string, THREE.IUniform>) {
 }
 
 /**
- * Physically based GLSL Moon (LROC albedo + LOLA slope relief + Earthshine + lunar/solar eclipses)
- * and Earth + Rayleigh/Mie atmosphere renderer inside R3F.
+ * Physically based GLSL Moon (LROC albedo + LOLA slope relief + Earthshine + lunar/solar eclipses),
+ * translucent arrival Moon using the same LROC/LOLA Moon shader, and Earth + Rayleigh/Mie atmosphere.
  */
 function RealisticBodies({
   movingMoonPos,
   moonQuaternion,
+  arrivalMoonPos,
+  arrivalQuaternion,
+  arrivalFade,
+  arrivalSitePos,
   sunDirRaw,
   earthSpinY,
   earthEpochUtc,
@@ -1664,26 +1649,36 @@ function RealisticBodies({
 }: RealisticBodiesProps) {
   const { gl } = useThree();
 
-  const moonUniforms = useMemo(
+  const createMoonUniforms = () => ({
+    uSunObj: { value: new THREE.Vector3(1, 0, 0) },
+    uSunDist: { value: 149_597 },
+    uSunRadius: { value: SUN_RADIUS_KM * k },
+    uEarthObj: { value: new THREE.Vector3(-384, 0, 0) },
+    uEarthShadowRadius: { value: EARTH_SHADOW_RADIUS_KM * k },
+    uCamObj: { value: new THREE.Vector3(0, 0, 10) },
+    uEarthIllum: { value: 0.5 },
+    uEarthshine: { value: 0.07 },
+    uEclipses: { value: 1 },
+    uGrid: { value: showGrid ? 1 : 0 },
+    uExposure: { value: 0.76 },
+    uAmbient: { value: 0.02 },
+    uOpacity: { value: 1.0 },
+    uColorMap: { value: null as THREE.Texture | null },
+    uHasColor: { value: 0 },
+    uSlopeMap: { value: null as THREE.Texture | null },
+    uHasSlope: { value: 0 },
+    uSlopeScale: { value: 0.8 },
+    uRelief: { value: 1.5 },
+    uTexel: { value: (2 * Math.PI) / 8192 },
+  });
+
+  const moonUniforms = useMemo(createMoonUniforms, []);
+  const arrivalMoonUniforms = useMemo(
     () => ({
-      uSunObj: { value: new THREE.Vector3(1, 0, 0) },
-      uSunDist: { value: 149_597 },
-      uSunRadius: { value: SUN_RADIUS_KM * k },
-      uEarthObj: { value: new THREE.Vector3(-384, 0, 0) },
-      uEarthShadowRadius: { value: EARTH_SHADOW_RADIUS_KM * k },
-      uCamObj: { value: new THREE.Vector3(0, 0, 10) },
-      uEarthIllum: { value: 0.5 },
-      uEarthshine: { value: 0.07 },
-      uEclipses: { value: 1 },
-      uGrid: { value: showGrid ? 1 : 0 },
-      uExposure: { value: 0.72 },
-      uColorMap: { value: null as THREE.Texture | null },
-      uHasColor: { value: 0 },
-      uSlopeMap: { value: null as THREE.Texture | null },
-      uHasSlope: { value: 0 },
-      uSlopeScale: { value: 0.8 },
-      uRelief: { value: 1.5 },
-      uTexel: { value: (2 * Math.PI) / 8192 },
+      ...createMoonUniforms(),
+      uExposure: { value: 0.96 },
+      uAmbient: { value: 0.24 },
+      uOpacity: { value: 0.52 },
     }),
     [],
   );
@@ -1718,9 +1713,21 @@ function RealisticBodies({
       new THREE.ShaderMaterial({
         uniforms: moonUniforms,
         vertexShader: moonVertex,
-        fragmentShader: moonFragment,
+        fragmentShader: spaceMoonFragment,
       }),
     [moonUniforms],
+  );
+
+  const arrivalMoonMaterial = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: arrivalMoonUniforms,
+        vertexShader: moonVertex,
+        fragmentShader: spaceMoonFragment,
+        transparent: true,
+        depthWrite: false,
+      }),
+    [arrivalMoonUniforms],
   );
 
   const earthMaterial = useMemo(
@@ -1747,7 +1754,10 @@ function RealisticBodies({
   );
 
   useEffect(() => {
-    const syncTextures = () => applyCachedMoonTextures(moonMaterial.uniforms);
+    const syncTextures = () => {
+      applyCachedMoonTextures(moonMaterial.uniforms);
+      applyCachedMoonTextures(arrivalMoonMaterial.uniforms);
+    };
 
     moonTextureListeners.add(syncTextures);
     syncTextures();
@@ -1756,19 +1766,24 @@ function RealisticBodies({
     return () => {
       moonTextureListeners.delete(syncTextures);
       moonMaterial.dispose();
+      arrivalMoonMaterial.dispose();
       earthMaterial.dispose();
       atmoMaterial.dispose();
     };
-  }, [gl, moonMaterial, earthMaterial, atmoMaterial]);
+  }, [gl, moonMaterial, arrivalMoonMaterial, earthMaterial, atmoMaterial]);
 
   const scratch = useMemo(
     () => ({
       vSun: new THREE.Vector3(),
       vMoon: new THREE.Vector3(),
+      vArrMoon: new THREE.Vector3(),
       vSunFromMoon: new THREE.Vector3(),
+      vSunFromArrMoon: new THREE.Vector3(),
       vSunHat: new THREE.Vector3(),
       vMoonHat: new THREE.Vector3(),
+      vArrMoonHat: new THREE.Vector3(),
       qInvMoon: new THREE.Quaternion(),
+      qInvArrMoon: new THREE.Quaternion(),
       qInvEarth: new THREE.Quaternion(),
       eEarth: new THREE.Euler(),
     }),
@@ -1776,7 +1791,20 @@ function RealisticBodies({
   );
 
   useFrame(({ camera }) => {
-    const { vSun, vMoon, vSunFromMoon, vSunHat, vMoonHat, qInvMoon, qInvEarth, eEarth } = scratch;
+    const {
+      vSun,
+      vMoon,
+      vArrMoon,
+      vSunFromMoon,
+      vSunFromArrMoon,
+      vSunHat,
+      vMoonHat,
+      vArrMoonHat,
+      qInvMoon,
+      qInvArrMoon,
+      qInvEarth,
+      eEarth,
+    } = scratch;
 
     vSun.set(sunDirRaw[0], sunDirRaw[1], sunDirRaw[2]);
     vMoon.set(movingMoonPos[0], movingMoonPos[1], movingMoonPos[2]);
@@ -1790,7 +1818,7 @@ function RealisticBodies({
     if (vMoon.lengthSq() > 1e-8) vMoonHat.copy(vMoon).normalize();
     else vMoonHat.set(1, 0, 0);
 
-    // Sync cached LROC & LOLA textures directly onto the live ShaderMaterial uniforms
+    // Sync cached LROC & LOLA textures directly onto live Moon ShaderMaterial uniforms
     const mu = moonMaterial.uniforms;
     applyCachedMoonTextures(mu);
 
@@ -1802,6 +1830,30 @@ function RealisticBodies({
     mu.uCamObj.value.copy(camera.position).sub(vMoon).applyQuaternion(qInvMoon);
     mu.uEarthIllum.value = 0.5 * (1 + THREE.MathUtils.clamp(vSunHat.dot(vMoonHat), -1, 1));
     mu.uGrid.value = showGrid ? 1 : 0;
+    mu.uExposure.value = 0.85;
+    mu.uAmbient.value = 0.05;
+    mu.uOpacity.value = 1.0;
+
+    // Translucent arrival Moon using the same LROC/LOLA Moon shader
+    if (arrivalMoonPos && arrivalFade > 0.01) {
+      vArrMoon.set(arrivalMoonPos[0], arrivalMoonPos[1], arrivalMoonPos[2]);
+      if (vArrMoon.lengthSq() > 1e-8) vArrMoonHat.copy(vArrMoon).normalize();
+      else vArrMoonHat.set(1, 0, 0);
+
+      qInvArrMoon.copy(arrivalQuaternion).invert();
+      vSunFromArrMoon.copy(vSun).sub(vArrMoon);
+      const amu = arrivalMoonMaterial.uniforms;
+      applyCachedMoonTextures(amu);
+      amu.uSunDist.value = Math.max(1e-3, vSunFromArrMoon.length());
+      amu.uSunObj.value.copy(vSunFromArrMoon).normalize().applyQuaternion(qInvArrMoon);
+      amu.uEarthObj.value.copy(vArrMoon).negate().applyQuaternion(qInvArrMoon);
+      amu.uCamObj.value.copy(camera.position).sub(vArrMoon).applyQuaternion(qInvArrMoon);
+      amu.uEarthIllum.value = 0.5 * (1 + THREE.MathUtils.clamp(vSunHat.dot(vArrMoonHat), -1, 1));
+      amu.uGrid.value = showGrid ? 1 : 0;
+      amu.uExposure.value = 0.95;
+      amu.uAmbient.value = 0.22;
+      amu.uOpacity.value = 0.52 * arrivalFade;
+    }
 
     // Earth + Atmosphere object-space uniforms
     const eu = earthMaterial.uniforms;
@@ -1882,6 +1934,28 @@ function RealisticBodies({
           );
         })}
       </group>
+
+      {/* Translucent Arrival Moon rendered with the same LROC/LOLA Moon shader */}
+      {arrivalMoonPos && arrivalFade > 0.01 && (
+        <group position={arrivalMoonPos} quaternion={arrivalQuaternion}>
+          <mesh renderOrder={3}>
+            <sphereGeometry args={[MOON_R, 128, 64]} />
+            <primitive object={arrivalMoonMaterial} attach="material" />
+          </mesh>
+          {arrivalSitePos && (
+            <group position={arrivalSitePos}>
+              <mesh renderOrder={4}>
+                <sphereGeometry args={[0.075, 14, 14]} />
+                <meshBasicMaterial color="#fbbf24" transparent opacity={arrivalFade} depthWrite={false} toneMapped={false} />
+              </mesh>
+              <mesh renderOrder={4}>
+                <sphereGeometry args={[0.155, 16, 16]} />
+                <meshBasicMaterial color="#fbbf24" transparent opacity={0.34 * arrivalFade} depthWrite={false} toneMapped={false} />
+              </mesh>
+            </group>
+          )}
+        </group>
+      )}
     </>
   );
 }
@@ -1982,11 +2056,8 @@ export function SpaceScene({
 
   const moonMoveAlpha = useMemo(() => {
     const clamped = THREE.MathUtils.clamp(trajectoryProgress, 0, 1);
-    if (focus === "moon" && !isLaunching && clamped <= 0.001 && arrivalMoonPos) {
-      return 1;
-    }
     return computeMoonMoveAlpha(clamped);
-  }, [focus, isLaunching, arrivalMoonPos, trajectoryProgress]);
+  }, [trajectoryProgress]);
 
   // Moving opaque Moon: glides cleanly along orbit to arrival Moon before lunar capture
   const movingMoonPos: Vec3 = useMemo(() => {
@@ -2193,7 +2264,8 @@ export function SpaceScene({
       };
     }
     const maxIdx = displayPoints.length - 1;
-    const f = THREE.MathUtils.clamp(trajectoryProgress, 0, 1) * maxIdx;
+    const p = THREE.MathUtils.clamp(trajectoryProgress, 0, 1);
+    const f = p * maxIdx;
     const i0 = Math.min(maxIdx - 1, Math.floor(f));
     const i1 = i0 + 1;
     const frac = f - i0;
@@ -2204,11 +2276,59 @@ export function SpaceScene({
     }
     if (tan.lengthSq() < 1e-9) tan.set(0, 1, 0);
     else tan.normalize();
+
+    const slerpDir = (a: THREE.Vector3, b: THREE.Vector3, t: number): THREE.Vector3 => {
+      const ua = a.clone().normalize();
+      const ub = b.clone().normalize();
+      const d = ua.dot(ub);
+      const q = new THREE.Quaternion();
+      if (d < -0.999) {
+        const ortho = Math.abs(ua.x) < 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+        const ax = ortho.cross(ua).normalize();
+        q.setFromAxisAngle(ax, Math.PI * THREE.MathUtils.clamp(t, 0, 1));
+      } else {
+        const qFull = new THREE.Quaternion().setFromUnitVectors(ua, ub);
+        q.slerp(qFull, THREE.MathUtils.clamp(t, 0, 1));
+      }
+      return ua.applyQuaternion(q).normalize();
+    };
+
+    const uPad = displayPoints[0].lengthSq() > 1e-6 ? displayPoints[0].clone().normalize() : new THREE.Vector3(0, 1, 0);
+    const moonCenter = new THREE.Vector3(...movingMoonPos);
+    const rawMoonRad = pt.clone().sub(moonCenter);
+    const uMoonRad = rawMoonRad.lengthSq() > 1e-6 ? rawMoonRad.normalize() : new THREE.Vector3(0, 1, 0);
+    const uVertical = moonSiteNormal ? new THREE.Vector3(...moonSiteNormal).normalize() : uMoonRad;
+
+    let att = tan.clone();
+    if (p < 0.022) {
+      att = slerpDir(uPad, tan, smootherstep(p / 0.022));
+    } else if (p < 0.68) {
+      att = tan.clone();
+    } else if (p < 0.72) {
+      let midAxis = uMoonRad.clone();
+      if (Math.abs(midAxis.dot(tan)) > 0.96) {
+        const ref = Math.abs(tan.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+        midAxis = new THREE.Vector3().crossVectors(tan, ref).normalize();
+      }
+      const flipU = smootherstep((p - 0.68) / 0.04);
+      att =
+        flipU < 0.5
+          ? slerpDir(tan, midAxis, flipU * 2)
+          : slerpDir(midAxis, tan.clone().negate(), (flipU - 0.5) * 2);
+    } else if (p < 0.86) {
+      // LOI Braking burn & lunar capture orbit: retrograde thrust against velocity
+      att = tan.clone().negate();
+    } else {
+      // Powered Descent (0.86 -> 1.00): smoothly transition from retrograde braking to vertical upright landing
+      const pitchU = smootherstep((p - 0.86) / 0.11);
+      att = pitchU >= 1 ? uVertical.clone() : slerpDir(tan.clone().negate(), uVertical, pitchU);
+    }
+
     return {
       shipPos: [pt.x, pt.y, pt.z] as Vec3,
-      shipHeading: [tan.x, tan.y, tan.z] as Vec3,
+      shipHeading: [att.x, att.y, att.z] as Vec3,
     };
-  }, [displayPoints, trajectoryProgress]);
+  }, [displayPoints, trajectoryProgress, movingMoonPos, moonSiteNormal]);
 
   const earthEpochUtc = trajectory?.departureUtc ?? sample?.utc ?? "2027-03-01T00:00:00Z";
   const earthSpinY = useMemo(() => gmstRad(Date.parse(earthEpochUtc)), [earthEpochUtc]);
@@ -2220,9 +2340,8 @@ export function SpaceScene({
     return eciToScene(earthSiteEciKm(launchSite.latDeg, launchSite.lonDeg, earthEpochUtc));
   }, [trajectory, launchSite.latDeg, launchSite.lonDeg, earthEpochUtc]);
 
-  // Procedural pointer/corona textures + LOLA 4K slope grid for physical heatmap layers
+  // Procedural corona texture + LOLA 4K slope grid for physical heatmap layers
   const glowTex = useMemo(() => createGlowTexture(), []);
-  const moonPointerTex = useMemo(() => createMoonPointerTexture(), []);
   const [slopeGrid, setSlopeGrid] = useState<Float32Array | null>(null);
   const layerTex = useMemo(
     () => createLunarLayerTexture(activeLayer, sites, { slopeGrid, subSolar, subEarth }),
@@ -2263,9 +2382,8 @@ export function SpaceScene({
   useEffect(() => {
     return () => {
       glowTex?.dispose();
-      moonPointerTex?.dispose();
     };
-  }, [glowTex, moonPointerTex]);
+  }, [glowTex]);
 
   useEffect(() => {
     return () => {
@@ -2274,14 +2392,13 @@ export function SpaceScene({
   }, [layerTex]);
 
   const arrivalFade = useMemo(() => {
-    if (focus === "arrival" && trajectoryProgress > 0.35) {
-      return 1 - THREE.MathUtils.smoothstep(trajectoryProgress, 0.38, 0.65);
-    }
-    if (moonMoveAlpha >= 0.92) return 0;
-    return isDynamicSolver
-      ? 1 - THREE.MathUtils.smoothstep(moonMoveAlpha, 0.80, 0.92)
-      : 1 - THREE.MathUtils.smoothstep(trajectoryProgress, 0.85, 0.95);
-  }, [focus, moonMoveAlpha, isDynamicSolver, trajectoryProgress]);
+    const clamped = THREE.MathUtils.clamp(trajectoryProgress, 0, 1);
+    if (clamped >= 0.95) return 0;
+    if (clamped <= 0.80) return 1;
+    return 1 - THREE.MathUtils.smoothstep(clamped, 0.80, 0.95);
+  }, [trajectoryProgress]);
+
+  const trajectoryKey = `${trajectory?.departureUtc ?? ""}:${Boolean(arrivalMoonPos)}`;
 
   return (
     <Canvas
@@ -2297,8 +2414,10 @@ export function SpaceScene({
         fov: 54,
       }}
     >
-      <color attach="background" args={["#030305"]} />
-      <Stars radius={5e5} depth={1e5} count={5200} factor={2.1e4} saturation={0.15} fade={false} />
+      <color attach="background" args={["#020306"]} />
+      <Suspense fallback={null}>
+        <GalaxySkybox radius={550_000} />
+      </Suspense>
       <ambientLight intensity={0.18} />
       <hemisphereLight args={["#b6c8e0", "#080b12", 0.18]} />
       <directionalLight position={sunDirRaw} intensity={3.4} color="#fff8eb" />
@@ -2326,58 +2445,24 @@ export function SpaceScene({
       )}
       {lunarTraveledLineObj && <primitive object={lunarTraveledLineObj} />}
 
-      {/* Physically based GLSL Earth + Atmosphere + Moon (LROC + LOLA slopes + Eclipses) */}
+      {/* Physically based GLSL Earth + Atmosphere + Real & Translucent Arrival Moon */}
       <RealisticBodies
         movingMoonPos={movingMoonPos}
         moonQuaternion={moonQuaternion}
+        arrivalMoonPos={trajectory ? arrivalMoonPos : null}
+        arrivalQuaternion={arrivalQuaternion}
+        arrivalFade={arrivalFade}
+        arrivalSitePos={arrivalSitePos}
         sunDirRaw={sunDirRaw}
         earthSpinY={earthSpinY}
         earthEpochUtc={earthEpochUtc}
         launchPadPos={launchPadPos}
         showGrid={showGrid}
         layerTex={layerTex}
-        sites={sites}
+        sites={(isLaunching || trajectoryProgress > 0.001) && selectedSiteId ? sites.filter((s) => s.id === selectedSiteId) : sites}
         selectedSiteId={selectedSiteId}
         onSelectSite={onSelectSite}
       />
-
-      {/* Distance-scaled "LUNA ▼" pointer tracking the real Moon in Earth/Arrival views */}
-      <MoonLocationIndicator position={movingMoonPos} texture={moonPointerTex} />
-
-      {/* Translucent Arrival Moon (fades smoothly into the real Moon on landing) */}
-      {trajectory && arrivalMoonPos && arrivalFade > 0.01 && (
-        <group position={arrivalMoonPos} quaternion={arrivalQuaternion}>
-          <mesh>
-            <sphereGeometry args={[MOON_R, 48, 32]} />
-            <meshStandardMaterial
-              color="#dbeafe"
-              emissive="#475569"
-              emissiveIntensity={0.28}
-              transparent
-              opacity={0.26 * arrivalFade}
-              roughness={0.55}
-              depthWrite={false}
-            />
-          </mesh>
-          {/* Subtle wireframe grid for holographic arrival target feel */}
-          <mesh>
-            <sphereGeometry args={[MOON_R * 1.006, 20, 14]} />
-            <meshBasicMaterial color="#cbd5e1" wireframe transparent opacity={0.16 * arrivalFade} depthWrite={false} />
-          </mesh>
-          {arrivalSitePos && (
-            <group position={arrivalSitePos}>
-              <mesh>
-                <sphereGeometry args={[0.085, 14, 14]} />
-                <meshBasicMaterial color="#fbbf24" transparent opacity={arrivalFade} depthWrite={false} />
-              </mesh>
-              <mesh>
-                <sphereGeometry args={[0.18, 16, 16]} />
-                <meshBasicMaterial color="#fbbf24" transparent opacity={0.32 * arrivalFade} depthWrite={false} />
-              </mesh>
-            </group>
-          )}
-        </group>
-      )}
 
       {/* Transfer Trajectory (velocity-proportional dashed path + zero-alloc gold traveled arc) */}
       {velocityDashLineObj && <primitive object={velocityDashLineObj} />}
@@ -2389,6 +2474,7 @@ export function SpaceScene({
           position={shipPos}
           heading={shipHeading}
           isFlying={isLaunching && trajectoryProgress > 0 && trajectoryProgress < 1}
+          progress={trajectoryProgress}
         />
       )}
 
@@ -2402,6 +2488,7 @@ export function SpaceScene({
         trajectoryProgress={trajectoryProgress}
         timeIndex={timeIndex}
         selectedSiteId={selectedSiteId}
+        trajectoryKey={trajectoryKey}
         moonSiteNormal={moonSiteNormal}
         arrivalSiteNormal={arrivalSiteNormal}
         shipPos={shipPos}

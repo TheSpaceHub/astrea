@@ -16,10 +16,11 @@ steps/    one script per step, run in order
 | 3 | `steps/03_slope.py` | DEM | `out/slope.png` |
 | 4 | `steps/04_horizons.py` | DEM | `out/horizons/<site-id>.json` skyline (Moon-fixed raycast, bilinear DEM). `"source": "lola"` or `"demo"`. `--copy-api` → `services/api/data/horizons/` (demo → `.../demo/`). Optional `_grid.json` |
 | 5 | `steps/05_illumination.py` | PGDA average illumination / Earth visibility rasters (or your own from step 4) | `out/illumination.png`, `out/earth_visibility.png` |
-| 6 | `steps/06_risk.py` | steps 3 and 5 | `out/risk.png` = one score from sunlight, Earth visibility and slope |
+| 6 | `steps/06_risk.py` | steps 3 and 5 (or synthetic) | `out/*_placeholder.png` + viability raster; `--publish` → `apps/web/public/layers`. Gates + weights match `packages/contracts/src/risk.ts` |
 | 7 | `steps/07_publish.py` | `out/*` | copies to `apps/web/public/layers` (or uploads to the object store) and writes `manifest.json` |
 | 8 | `steps/08_convert_gaia.py` | `catalog-gaia-dr3-tiny/` | `out/gaia/gaia-dr3-tiny-v1.bin` + metadata JSON, compact 3D star point cloud |
 | 9 | `steps/09_moon_textures.py` | SVS CGI Moon Kit in `data/visualizacion de la luna/` (`lroc_color_poles_16k.tif`, `ldem_64_uint.tif`) | `apps/web/public/moon/` 8k/4k colour JPEG + relief (slope) PNG for the `/moon` globe |
+| 12 | `steps/12_prepare_apollo17_assets.mjs` | LROC global maps + Apollo 17 NAC DTM + NASA SVS orthoimage/panorama | `apps/web/public/textures/apollo17/*` local and distant terrain LODs, albedo, reference panorama |
 
 Already wired into step 1 (real elevation, every pixel is a height):
 
@@ -50,3 +51,12 @@ package stays in ignored `raw/gaia/`. Regenerate the checked-in data with
 `python steps/08_convert_gaia.py --out data/gaia`. See `GAIA_DATA.md` for provenance and the
 binary layout. The frontend does not consume this asset yet: `manifest.json` only describes
 the existing raster layer types, so W2/W1 must wire the point cloud into the scene and deploy it.
+
+## Apollo 17 surface assets
+
+Run `node steps/12_prepare_apollo17_assets.mjs` to convert LROC global color and LOLA global
+relief, crop the 5 m/pixel NAC DTM for Taurus–Littrow, and resample the NASA SVS NAC
+orthomosaic onto that local mesh. It also publishes a 100 m distant LOD for the Taurus–Littrow
+skyline and an Apollo 17 Station 1 panorama as a visual reference. The 442 MB DTM and source
+images stay in ignored `raw/`. The global LDEM is only 4 px/degree (about 7.6 km/pixel) and is
+for background/global use; the local scene uses NAC DTM heights and the orthomosaic color.

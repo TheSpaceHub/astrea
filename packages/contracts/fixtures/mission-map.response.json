@@ -1,0 +1,184 @@
+{
+ "startUtc": "2027-03-05T00:00:00Z",
+ "endUtc": "2027-03-09T00:00:00Z",
+ "layer": "pass",
+ "region": {
+  "latMinDeg": -90.0,
+  "latMaxDeg": -85.0,
+  "lonMinDeg": -180.0,
+  "lonMaxDeg": 180.0
+ },
+ "imageUrl": "/mission/map/c1cf9cf156ea4fe6be213d6c3041285f.png",
+ "imageWidth": 1024,
+ "imageHeight": 160,
+ "legend": {
+  "description": "all constraints met",
+  "min": null,
+  "max": null,
+  "note": null,
+  "colors": {
+   "pass": "#2ecc71",
+   "fail": "#282c34",
+   "tooSteep": "#787878"
+  }
+ },
+ "images": [
+  {
+   "layer": "pass",
+   "url": "/mission/map/c1cf9cf156ea4fe6be213d6c3041285f.png",
+   "description": "all constraints met",
+   "min": null,
+   "max": null,
+   "note": null,
+   "colors": {
+    "pass": "#2ecc71",
+    "fail": "#282c34",
+    "tooSteep": "#787878"
+   }
+  },
+  {
+   "layer": "passSun",
+   "url": "/mission/map/d0ee02e4c108475daf64234cf794b492.png",
+   "description": "Sun visible at least minSunFraction of the window",
+   "min": null,
+   "max": null,
+   "note": null,
+   "colors": {
+    "pass": "#2ecc71",
+    "fail": "#282c34"
+   }
+  },
+  {
+   "layer": "passDark",
+   "url": "/mission/map/f8870122d8224971822915681dc9d96e.png",
+   "description": "longest darkness at most maxDarkHours",
+   "min": null,
+   "max": null,
+   "note": null,
+   "colors": {
+    "pass": "#2ecc71",
+    "fail": "#282c34"
+   }
+  },
+  {
+   "layer": "passEarth",
+   "url": "/mission/map/d52d4053f46047849bf49766df0d35d4.png",
+   "description": "Earth visible at least minEarthFraction of the window",
+   "min": null,
+   "max": null,
+   "note": null,
+   "colors": {
+    "pass": "#2ecc71",
+    "fail": "#282c34"
+   }
+  },
+  {
+   "layer": "passSlope",
+   "url": "/mission/map/753bbc9e97d2490398428079414781b8.png",
+   "description": "at least one 59/60 m pixel at or below maxSlopeDeg in the cell",
+   "min": null,
+   "max": null,
+   "note": null,
+   "colors": {
+    "pass": "#2ecc71",
+    "fail": "#282c34"
+   }
+  },
+  {
+   "layer": "sunLitFraction",
+   "url": "/mission/map/2be39214f17f4acc80c20be9f545321f.png",
+   "description": "fraction of the window with the Sun's centre above the skyline",
+   "min": 0.0,
+   "max": 1.0,
+   "note": null,
+   "colors": null
+  },
+  {
+   "layer": "sunLongestDarkHours",
+   "url": "/mission/map/a5a552d268bb4350b0463ce8d90d5f6e.png",
+   "description": "longest continuous darkness, hours",
+   "min": 0.0,
+   "max": 96.0,
+   "note": null,
+   "colors": null
+  },
+  {
+   "layer": "earthVisibleFraction",
+   "url": "/mission/map/3c3164f0785f4baca7adb3a47b95d570.png",
+   "description": "fraction of the window with Earth's centre above the skyline",
+   "min": 0.0,
+   "max": 1.0,
+   "note": null,
+   "colors": null
+  },
+  {
+   "layer": "earthLongestBlackoutHours",
+   "url": "/mission/map/04d33d399a8a46f983d394750de871ab.png",
+   "description": "longest continuous comms blackout, hours",
+   "min": 0.0,
+   "max": 96.0,
+   "note": null,
+   "colors": null
+  }
+ ],
+ "dataUrl": "/mission/data/8800541dba00428994dbc08edfebe60c.tif",
+ "cells": {
+  "total": 1843200,
+  "passing": 6930,
+  "excludedBySlope": 217654
+ },
+ "backend": "cpu",
+ "seconds": 2.86,
+ "topSites": [
+  {
+   "site": {
+    "latDeg": -85.484375,
+    "lonDeg": -115.234375
+   },
+   "sunLitFraction": 1.0,
+   "sunLongestDarkHours": 0.0,
+   "earthVisibleFraction": 1.0,
+   "earthLongestBlackoutHours": 0.0
+  },
+  {
+   "site": {
+    "latDeg": -88.296875,
+    "lonDeg": -70.453125
+   },
+   "sunLitFraction": 1.0,
+   "sunLongestDarkHours": 0.0,
+   "earthVisibleFraction": 1.0,
+   "earthLongestBlackoutHours": 0.0
+  },
+  {
+   "site": {
+    "latDeg": -87.578125,
+    "lonDeg": -94.390625
+   },
+   "sunLitFraction": 1.0,
+   "sunLongestDarkHours": 0.0,
+   "earthVisibleFraction": 0.9682883024215698,
+   "earthLongestBlackoutHours": 3.044323682785034
+  },
+  {
+   "site": {
+    "latDeg": -88.796875,
+    "lonDeg": 123.390625
+   },
+   "sunLitFraction": 1.0,
+   "sunLongestDarkHours": 0.0,
+   "earthVisibleFraction": 0.9592010378837585,
+   "earthLongestBlackoutHours": 3.916701555252075
+  },
+  {
+   "site": {
+    "latDeg": -89.265625,
+    "lonDeg": -112.328125
+   },
+   "sunLitFraction": 1.0,
+   "sunLongestDarkHours": 0.0,
+   "earthVisibleFraction": 0.9347620606422424,
+   "earthLongestBlackoutHours": 6.262844085693359
+  }
+ ]
+}

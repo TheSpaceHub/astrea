@@ -1,0 +1,24 @@
+{
+  "format": "LPST",
+  "version": 1,
+  "recordBytes": 28,
+  "recordLayout": [
+    "xLy:f32",
+    "yLy:f32",
+    "zLy:f32",
+    "apparentMagnitude:f32",
+    "rgba:u8[4]",
+    "sourceId:u64"
+  ],
+  "count": 646400,
+  "epoch": 2016,
+  "coordinateFrame": "right-handed equatorial; +X RA=0 Dec=0, +Y RA=90 Dec=0, +Z north celestial pole",
+  "distanceUnit": "light-year",
+  "source": "Gaia Sky gaia-dr3-best v1 / Gaia DR3 plus Hipparcos",
+  "sourceUrl": "https://gaiasky.space/resources/datasets/",
+  "inputFiles": [
+    "particles_000000.bin"
+  ],
+  "binaryFile": "gaia-dr3-best-v1.bin",
+  "licenseNote": "Retain Gaia Sky/ESA/Gaia/DPAC attribution and confirm dataset redistribution terms before public hosting."
+}

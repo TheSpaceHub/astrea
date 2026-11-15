@@ -1,0 +1,25 @@
+{
+  "siteId": "im-1",
+  "latDeg": -80.13,
+  "lonDeg": 1.44,
+  "sourceDem": "LDEM_80S_20M.LBL",
+  "nativeResolutionM": 20,
+  "centerElevationM": 2597.5446818660994,
+  "near": {
+    "width": 401,
+    "height": 401,
+    "extentM": 4000
+  },
+  "mid": {
+    "width": 401,
+    "height": 401,
+    "extentM": 40000
+  },
+  "horizon": {
+    "file": "horizon.bin",
+    "size": 128,
+    "extentM": 4000,
+    "sectors": 16
+  },
+  "wacColor": "wac-40km.jpg"
+}
