@@ -1684,6 +1684,22 @@ export default function HomePage() {
       </div>
 
       <div className={`compare-wrap${panelOpen ? " with-panel" : ""}`}>
+        {/* Flight readout (mission clock, velocity, acceleration) in the nav column, same height
+            as the table; an empty spacer holds its place when there is no flight. */}
+        {liveTelemetry && (launched || preparingLaunch || progress > 0) ? (
+          <aside className="launch-visor" aria-label="Flight readout">
+            <dl className="visor-grid">
+              <dt>Time</dt>
+              <dd>{preparingLaunch && progress === 0 ? "T-00:02" : liveTelemetry.clock}</dd>
+              <dt>Velocity</dt>
+              <dd>{liveTelemetry.velocityKmS.toFixed(2)} km/s</dd>
+              <dt>Acceleration</dt>
+              <dd>{liveTelemetry.accelMS2.toFixed(1)} m/s²</dd>
+            </dl>
+          </aside>
+        ) : (
+          <div className="compare-spacer" aria-hidden="true" />
+        )}
         <CompareDock
           sites={compare}
           startUtc={stayMetrics.arrivalUtc}
@@ -1709,19 +1725,6 @@ export default function HomePage() {
         </button>
       </div>
 
-      {/* Bottom-left flight readout while launched: mission clock, velocity, acceleration. */}
-      {liveTelemetry && (launched || preparingLaunch || progress > 0) && (
-        <aside className="launch-visor" aria-label="Flight readout">
-          <dl className="visor-grid">
-            <dt>Time</dt>
-            <dd>{preparingLaunch && progress === 0 ? "T-00:02" : liveTelemetry.clock}</dd>
-            <dt>Velocity</dt>
-            <dd>{liveTelemetry.velocityKmS.toFixed(2)} km/s</dd>
-            <dt>Acceleration</dt>
-            <dd>{liveTelemetry.accelMS2.toFixed(1)} m/s²</dd>
-          </dl>
-        </aside>
-      )}
     </div>
   );
 }

@@ -262,48 +262,6 @@ export const MissionSiteResponse = z.object({
   landable: z.array(z.object({ maxSlopeDeg: z.number(), landablePct: z.number() })).nullish(),
   meetsConstraints: z.boolean().nullish(), // null when no constraints were given
 });
-/* ---------- POST /mission/comms-route : earliest Earth contact (walk, wait, or both) ---------- */
-export const CommsRouteRequest = z.object({
-  site: LatLon,
-  utc: Utc,
-  speedKmh: z.number().gt(0).max(60).default(4),
-  maxSlopeDeg: z.number().gt(0).max(40).default(20),
-  minContactMin: z.number().gt(0).max(240).default(5),
-  maxTravelHours: z.number().gt(0).max(24).default(8),
-  horizonDays: z.number().gt(0).max(30).default(14),
-});
-export const CommsOption = z.object({
-  contactUtc: Utc,
-  earthUpUntilUtc: Utc,
-  earthUpHours: z.number(),
-  contactInHours: z.number(),
-});
-export const CommsWalk = CommsOption.extend({
-  target: LatLon,
-  walkKm: z.number(),
-  walkHours: z.number(),
-  waitAfterArrivalHours: z.number(),
-  headingDeg: z.number(),
-  path: z.array(LatLon),
-});
-export const CommsRouteResponse = z.object({
-  site: LatLon,
-  utc: Utc,
-  speedKmh: z.number(),
-  maxSlopeDeg: z.number(),
-  minContactMin: z.number(),
-  maxTravelHours: z.number(),
-  reachKm: z.number(),
-  earthUpNow: z.boolean(),
-  here: CommsOption.nullish(), // waiting where you stand
-  best: CommsWalk.nullish(), // the earliest contact by walking (null when waiting is as good)
-  cellsSearched: z.number().int(),
-  slopeMap: z.string(),
-  seconds: z.number(),
-});
-export type CommsRouteRequest = z.input<typeof CommsRouteRequest>;
-export type CommsRouteResponse = z.infer<typeof CommsRouteResponse>;
-
 export const MapRegion = z.object({
   latMinDeg: z.number().min(-90).max(90),
   latMaxDeg: z.number().min(-90).max(90),

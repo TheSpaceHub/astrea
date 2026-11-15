@@ -60,8 +60,6 @@ export interface SurfaceWorldProps {
   apollo17Elevations?: Float32Array | null;
   apollo17OuterElevations?: Float32Array | null;
   terrainUrl?: string | null;
-  /** Earth contact route: path (lat/lon) from the site to the target, and the first-leg heading. */
-  commsRoute?: { path: { latDeg: number; lonDeg: number }[]; headingDeg: number } | null;
 }
 
 /** Sky bodies sit inside the Starfield sphere (75 km) and outside all visible terrain (40–50 km). */
@@ -916,7 +914,6 @@ function AstronautShadow({ sunAzDeg }: { sunAzDeg: number }) {
 export function SurfaceWorld({
   sample, samples = null, siteLatDeg = 20.191, siteLonDeg = 30.772, terrain = null,
   surveyMesh = true, skyGuides = true, apollo17Elevations = null, apollo17OuterElevations = null,
-  commsRoute = null,
 }: SurfaceWorldProps) {
   const ground = useMemo(
     () => terrain ?? legacyApollo(apollo17Elevations, apollo17OuterElevations),
@@ -932,7 +929,9 @@ export function SurfaceWorld({
   const sunUp = sample ? sample.sun.elDeg > -0.27 : true;
   const sunFadeT = Math.max(0, Math.min(1, (sunElDeg + 0.27) / 4.27));
   const sunFade = sunFadeT * sunFadeT * (3 - 2 * sunFadeT);
-  const earthUp = sample ? sample.earth.elDeg > 0 : true;
+  // Same truth as the telemetry: Earth counts as up only above the terrain skyline (which includes ridges
+  // up to 150 km away, beyond the drawn terrain), so it is never drawn floating above a ridge that hides it.
+  const earthUp = sample ? sample.earth.visible && sample.earth.elDeg > -5 : true;
   const sunRadius = SKY_M * 0.00465;
   const sunSprite = useMemo(() => createSunSprite(), []);
   useEffect(() => () => sunSprite.material.dispose(), [sunSprite]);
@@ -957,93 +956,9 @@ export function SurfaceWorld({
       {sunUp && <AstronautShadow sunAzDeg={sunAzDeg} />}
       <primitive object={sunSprite} position={sun} scale={(2 * sunRadius) / SUN_CORE_FRACTION} />
       <Suspense fallback={null}>
-        <Earth position={earth} />
+        {earthUp && <Earth position={earth} />}
       </Suspense>
       {skyGuides && sample && samples && samples.length > 0 && <SkyGuides sample={sample} samples={samples} />}
-      {commsRoute && commsRoute.path.length > 1 && (
-        <CommsRouteGuide route={commsRoute} terrain={ground} latDeg={siteLatDeg} lonDeg={siteLonDeg} />
-      )}
-    </>
-  );
-}
-
-/** Selenographic point -> east/north metres on the site's tangent plane. */
-function latLonToEnu(siteLat: number, siteLon: number, lat: number, lon: number): [number, number] {
-  const sl = Math.sin(siteLat * DEG), cl = Math.cos(siteLat * DEG);
-  const so = Math.sin(siteLon * DEG), co = Math.cos(siteLon * DEG);
-  const pl = Math.cos(lat * DEG);
-  const dx = MOON_RADIUS_M * (pl * Math.cos(lon * DEG) - cl * co);
-  const dy = MOON_RADIUS_M * (pl * Math.sin(lon * DEG) - cl * so);
-  const dz = MOON_RADIUS_M * (Math.sin(lat * DEG) - sl);
-  return [-so * dx + co * dy, -sl * co * dx - sl * so * dy + cl * dz];
-}
-
-/** Ground height (m, scene up) under east/north from the terrain tiles, curvature included. */
-function groundHeight(terrain: SiteTerrain | null, east: number, north: number): number {
-  const drop = (east * east + north * north) / (2 * MOON_RADIUS_M);
-  if (!terrain) return -drop;
-  for (const tile of [terrain.near, terrain.mid, terrain.far]) {
-    if (!tile) continue;
-    const half = tile.extentM / 2;
-    if (Math.abs(east) > half || Math.abs(north) > half) continue;
-    const fc = ((east + half) / tile.extentM) * (tile.width - 1);
-    const fr = ((half - north) / tile.extentM) * (tile.height - 1);
-    const c0 = Math.max(0, Math.min(tile.width - 2, Math.floor(fc)));
-    const r0 = Math.max(0, Math.min(tile.height - 2, Math.floor(fr)));
-    const u = fc - c0, v = fr - r0;
-    const h = tile.heights;
-    const w = tile.width;
-    const z =
-      (h[r0 * w + c0] * (1 - u) + h[r0 * w + c0 + 1] * u) * (1 - v) +
-      (h[(r0 + 1) * w + c0] * (1 - u) + h[(r0 + 1) * w + c0 + 1] * u) * v;
-    return z - drop;
-  }
-  return -drop;
-}
-
-/** The walk to Earth contact: a gold path draped on the ground (faint where hills hide it), an arrow at
- *  the observer's feet along the first leg, and a beacon over the target. */
-function CommsRouteGuide({ route, terrain, latDeg, lonDeg }: {
-  route: { path: { latDeg: number; lonDeg: number }[]; headingDeg: number };
-  terrain: SiteTerrain | null; latDeg: number; lonDeg: number;
-}) {
-  const { points, target } = useMemo(() => {
-    const enu = route.path.map((p) => latLonToEnu(latDeg, lonDeg, p.latDeg, p.lonDeg));
-    const pts: Vec3[] = [];
-    for (let i = 0; i < enu.length - 1; i += 1) {
-      const [e0, n0] = enu[i];
-      const [e1, n1] = enu[i + 1];
-      const len = Math.hypot(e1 - e0, n1 - n0);
-      const steps = Math.max(1, Math.ceil(len / 15)); // follow the ground every ~15 m
-      for (let k = 0; k < steps; k += 1) {
-        const t = k / steps;
-        const e = e0 + (e1 - e0) * t;
-        const n = n0 + (n1 - n0) * t;
-        pts.push(enuToScene([e, n, groundHeight(terrain, e, n) + 0.35]));
-      }
-    }
-    const [te, tn] = enu[enu.length - 1];
-    const tz = groundHeight(terrain, te, tn);
-    pts.push(enuToScene([te, tn, tz + 0.35]));
-    return { points: pts, target: { e: te, n: tn, z: tz } };
-  }, [route, terrain, latDeg, lonDeg]);
-  const h = route.headingDeg * DEG;
-  const ae = Math.sin(h) * 7;
-  const an = Math.cos(h) * 7;
-  const arrowPos = enuToScene([ae, an, groundHeight(terrain, ae, an) + 0.25]);
-  const beaconTop = enuToScene([target.e, target.n, target.z + 400]);
-  const beaconBase = enuToScene([target.e, target.n, target.z]);
-  return (
-    <>
-      <Line points={points} color="#fbbf24" lineWidth={3} transparent opacity={0.95} toneMapped={false} />
-      <Line points={points} color="#fbbf24" lineWidth={1.5} transparent opacity={0.28} depthTest={false} toneMapped={false} />
-      <Line points={[beaconBase, beaconTop]} color="#fbbf24" lineWidth={2} transparent opacity={0.8} toneMapped={false} />
-      <group position={arrowPos} rotation={[0, -h, 0]}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]}>
-          <coneGeometry args={[0.55, 1.6, 3]} />
-          <meshBasicMaterial color="#fbbf24" toneMapped={false} />
-        </mesh>
-      </group>
     </>
   );
 }

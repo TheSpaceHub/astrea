@@ -7,14 +7,13 @@ from fastapi.responses import JSONResponse, Response
 
 from dataclasses import asdict
 
-from .core import bodies, comms_route, ephemeris, launch_windows, mission_window, risk, trajectory
+from .core import bodies, ephemeris, launch_windows, mission_window, risk, trajectory
 from .core.kernels import KernelsMissing, OutOfCoverage
 from .models import (BodiesRequest, BodiesResponse, EphemerisRequest, EphemerisResponse,
                      TrajectoryRequest, TrajectoryResponse,
                      LaunchWindowsRequest, LaunchWindowsResponse,
                      MissionSiteRequest, MissionSiteResponse, MissionMapRequest, MissionMapResponse, MissionLongTermRequest,
-                     RiskEvaluateRequest, RiskEvaluateResponse, RiskMapRequest, RiskMapResponse,
-                     CommsRouteRequest, CommsRouteResponse)
+                     RiskEvaluateRequest, RiskEvaluateResponse, RiskMapRequest, RiskMapResponse)
 
 app = FastAPI(title="Lunar planner API", version="0.1.0")
 
@@ -158,15 +157,6 @@ def get_mission_map_data(data_id: str) -> Response:
         raise HTTPException(404, "data file expired or unknown (kept for the last 32 maps)")
     return Response(content=data, media_type="image/tiff",
                     headers={"Content-Disposition": f'attachment; filename="mission-map-{data_id[:8]}.tif"'})
-
-
-@app.post("/mission/comms-route", response_model=CommsRouteResponse)
-def post_mission_comms_route(req: CommsRouteRequest) -> CommsRouteResponse:
-    """Earliest Earth contact (at least minContactMin minutes) from a site at a time: travelling at speedKmh
-    over the slope maps (terrain-aware, steeper than maxSlopeDeg is impassable) for up to maxTravelHours,
-    waiting where you stand, or both. The search stops as soon as nothing further can win.
-    `here` is waiting in place, `best` the earliest trip."""
-    return CommsRouteResponse(**comms_route.route(req))
 
 
 @app.get("/mission/map/{image_id}.png")
