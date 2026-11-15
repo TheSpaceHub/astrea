@@ -55,6 +55,9 @@ DST_DIR = PIPELINE / "out" / "horizons_prepared"
 NORMALS = PIPELINE / "out" / "normals"
 LANDABLE = PIPELINE / "out" / "terrain" / "landable_fraction_32ppd.tif"
 CACHE_DIR = PIPELINE / "out" / "horizons_cache"
+SURFACE = PIPELINE / "out" / "terrain" / "surface_32ppd.tif"
+SLDEM_DIR = PIPELINE / "raw" / "dem" / "sldem2015"
+POLAR_DEM = PIPELINE / "raw" / "dem" / "lola_polar"
 SLOPE_LIMITS = [5, 8, 10, 12, 15, 20, 25]  # degrees
 ROW_CHUNK = 16
 POLAR_LAT = 78.75  # band edge; bands entirely poleward of this keep the pixel-interleaved layout
@@ -166,6 +169,111 @@ def build_cache(src: Path, cache: Path) -> None:
     print(f"cache ready in {cache} ({sum(p.stat().st_size for p in cache.glob('sky_r*.npy')) / 1e9:.1f} GB)")
 
 
+def _block_plane_rms(z: np.ndarray, f: int) -> np.ndarray:
+    """RMS of heights about the least-squares plane in each f x f block (z: rows x cols, metres;
+    NaN anywhere in a block -> NaN). Pixel coordinates suffice: an affine change of axes keeps planes."""
+    hh, ww = z.shape[0] // f, z.shape[1] // f
+    b = z[:hh * f, :ww * f].reshape(hh, f, ww, f).astype(np.float64)
+    o = np.arange(f) - (f - 1) / 2.0
+    n = f * f
+    sxx = n * (o ** 2).mean()  # sum over the block of x^2 (= sum of y^2)
+    s1 = b.sum((1, 3))
+    s2 = (b * b).sum((1, 3))
+    sx = (b * o[None, None, None, :]).sum((1, 3))
+    sy = (b * o[None, :, None, None]).sum((1, 3))
+    var = (s2 - s1 * s1 / n - (sx * sx + sy * sy) / sxx) / (n - 3)
+    return np.sqrt(np.maximum(var, 0.0))
+
+
+def build_surface() -> Path:
+    """1 km (32 px/deg) slope and roughness for the API's maps:
+        band 1 slope_mean_cdeg   mean of the 59/60 m slopes in the cell (0.01 deg)
+        band 2 slope_max_cdeg    steepest 59/60 m slope in the cell (0.01 deg)
+        band 3 roughness_cm      RMS height about the cell's best-fit plane, from the 16 x 16 elevation
+                                 points (59/60 m) inside the cell (cm): bumpiness at the 1 km scale
+    Sources: step 10 slope maps; SLDEM2015 (60S-60N) and LOLA 60 m polar maps."""
+    from rasterio.crs import CRS
+    from rasterio.enums import Resampling
+    from rasterio.transform import from_origin
+    from rasterio.warp import reproject
+    from rasterio.warp import transform as warp_transform
+    t0 = time.monotonic()
+    f = 512 // S13.PPD
+    geo = CRS.from_proj4(S13.GEO_WKT)
+    out = np.full((3, S13.H, S13.W), np.nan, dtype=np.float32)
+    dst_tr = from_origin(-180.0, 90.0, 1.0 / S13.PPD, 1.0 / S13.PPD)
+    # slope, 60S-60N: exact 16 x 16 blocks of the 512 px/deg slope map (starts at lon 0)
+    with rasterio.open(NORMALS / "slope_global_59m.tif") as ds:
+        lon0, lat0 = warp_transform(ds.crs, geo, [ds.transform.c + 0.5 * ds.res[0]], [ds.transform.f - 0.5 * ds.res[1]])
+        col_shift = round((((lon0[0] - 0.5 / 512) + 180) % 360) * S13.PPD)
+        row_off = round((90 - (lat0[0] + 0.5 / 512)) * S13.PPD)
+        strip = 64 * f
+        for r in range(0, ds.height, strip):
+            a = ds.read(1, window=Window(0, r, ds.width, min(strip, ds.height - r))).astype(np.float32)
+            a[a == ds.nodata] = np.nan
+            hh, ww = a.shape[0] // f, a.shape[1] // f
+            b = a[:hh * f, :ww * f].reshape(hh, f, ww, f)
+            rows = slice(row_off + r // f, row_off + r // f + hh)
+            with np.errstate(all="ignore"):
+                out[0, rows] = np.roll(np.nanmean(b, (1, 3)), col_shift, axis=1)
+                out[1, rows] = np.roll(np.nanmax(b, (1, 3)), col_shift, axis=1)
+        print(f"  slope 60S-60N done ({time.monotonic() - t0:.0f} s)", flush=True)
+    # slope, polar caps: averaged / max onto the lat/lon cells
+    for name, rows in (("slope_north_60m.tif", slice(0, 30 * S13.PPD)), ("slope_south_60m.tif", slice(150 * S13.PPD, S13.H))):
+        with rasterio.open(NORMALS / name) as ds:
+            a = ds.read(1).astype(np.float32)
+            a[a == ds.nodata] = np.nan
+            for band, rs in ((0, Resampling.average), (1, Resampling.max)):
+                part = np.full((rows.stop - rows.start, S13.W), np.nan, dtype=np.float32)
+                reproject(a, part, src_transform=ds.transform, src_crs=ds.crs, src_nodata=np.nan,
+                          dst_transform=dst_tr * dst_tr.translation(0, rows.start), dst_crs=geo,
+                          dst_nodata=np.nan, resampling=rs, num_threads=8)
+                out[band, rows] = part
+        print(f"  {name} done ({time.monotonic() - t0:.0f} s)", flush=True)
+    # roughness, 60S-60N: plane-fit RMS in each 16 x 16 block of every SLDEM tile (exact cells)
+    tiles = sorted(SLDEM_DIR.glob("SLDEM2015_512_*_FLOAT.LBL"))
+    for i, t in enumerate(tiles):
+        parts = t.stem.split("_")
+        lat_a = int(parts[2][:-1]) * (1 if parts[2][-1] == "N" else -1)
+        lat_b = int(parts[3][:-1]) * (1 if parts[3][-1] == "N" else -1)
+        lon0 = int(parts[4])
+        with rasterio.open(t) as ds:
+            a = ds.read(1)
+        a = np.where(np.isfinite(a) & (a > -1e30), a * 1000.0, np.nan)
+        rms = _block_plane_rms(a, f)
+        row0 = round((90 - max(lat_a, lat_b)) * S13.PPD)
+        col0 = round(((lon0 + 180) % 360) * S13.PPD)
+        out[2, row0:row0 + rms.shape[0], col0:col0 + rms.shape[1]] = rms
+        print(f"\r  roughness SLDEM {i + 1}/{len(tiles)} ({time.monotonic() - t0:.0f} s)", end="", flush=True)
+    print()
+    # roughness, polar caps: plane-fit RMS in 16 x 16 blocks (960 m) of the 60 m maps, then onto lat/lon
+    for name, rows in (("LDEM_60N_60M.LBL", slice(0, 30 * S13.PPD)), ("LDEM_60S_60M.LBL", slice(150 * S13.PPD, S13.H))):
+        with rasterio.open(POLAR_DEM / name) as ds:
+            a = ds.read(1).astype(np.float64)
+            a = np.where(a == ds.nodata, np.nan, a * ds.scales[0])
+            rms = _block_plane_rms(a, f).astype(np.float32)
+            tr = ds.transform * ds.transform.scale(f, f)
+            part = np.full((rows.stop - rows.start, S13.W), np.nan, dtype=np.float32)
+            reproject(rms, part, src_transform=tr, src_crs=ds.crs, src_nodata=np.nan,
+                      dst_transform=dst_tr * dst_tr.translation(0, rows.start), dst_crs=geo,
+                      dst_nodata=np.nan, resampling=Resampling.bilinear, num_threads=8)
+        out[2, rows] = part
+        print(f"  roughness {name} done ({time.monotonic() - t0:.0f} s)", flush=True)
+    scale = np.array([1.0, 1.0, 100.0], dtype=np.float32)[:, None, None]  # slopes already 0.01 deg; m -> cm
+    q = np.where(np.isfinite(out), np.clip(np.rint(out * scale), -32767, 32767), -32768).astype(np.int16)
+    with rasterio.open(SURFACE, "w", driver="GTiff", width=S13.W, height=S13.H, count=3, dtype="int16", crs=geo,
+                       transform=dst_tr, nodata=-32768, tiled=True, blockxsize=512, blockysize=512, compress="zstd",
+                       zstd_level=9, predictor=2, num_threads="all_cpus") as d:
+        for k, n in enumerate(("slope_mean_cdeg", "slope_max_cdeg", "roughness_cm"), 1):
+            d.set_band_description(k, n)
+        d.write(q)
+    v = q[2][q[2] != -32768] / 100.0
+    s0 = q[0][q[0] != -32768] / 100.0
+    print(f"wrote {SURFACE} ({SURFACE.stat().st_size / 1e6:.0f} MB) in {time.monotonic() - t0:.0f} s; "
+          f"mean slope median {np.median(s0):.1f} deg; roughness median {np.median(v):.1f} m, p99 {np.percentile(v, 99):.1f} m")
+    return SURFACE
+
+
 def build_landable() -> Path:
     """Percentage of 59/60 m slope pixels at or below each limit, per 32 px/deg cell."""
     from rasterio.crs import CRS
@@ -236,10 +344,14 @@ def main():
     ap.add_argument("--dst", default=str(DST_DIR))
     ap.add_argument("--landable", action="store_true", help="build the slope-limit map, then exit")
     ap.add_argument("--cache", action="store_true", help="build the uncompressed skyline cache from --src, then exit")
+    ap.add_argument("--surface", action="store_true", help="build the 1 km slope + roughness map, then exit")
     ap.add_argument("--cache-dir", default=str(CACHE_DIR))
     a = ap.parse_args()
     if a.landable:
         build_landable()
+        return
+    if a.surface:
+        build_surface()
         return
     if a.cache:
         build_cache(Path(a.src), Path(a.cache_dir))

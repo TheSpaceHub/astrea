@@ -271,6 +271,7 @@ export const MapRegion = z.object({
 export const MapLayer = z.enum([
   "pass", "passSun", "passDark", "passEarth", "passBlackout", "passSlope",
   "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours",
+  "slopeMeanDeg", "slopeMaxDeg", "roughnessM",
 ]);
 export const MissionMapRequest = z.object({
   startUtc: Utc,
@@ -282,8 +283,8 @@ export const MissionMapRequest = z.object({
   spacingKm: z.number().gt(0).default(10),
   maxImageWidth: z.number().int().min(64).max(11520).default(2048),
 });
-/** Layers that can appear in MissionMapResponse.images: the request layers plus time-independent terrain maps. */
-export const MapImageLayer = z.enum([...MapLayer.options, "slopeMeanDeg", "slopeMaxDeg", "roughnessM"]);
+/** Layers that can appear in MissionMapResponse.images (MapLayer already includes the terrain maps). */
+export const MapImageLayer = MapLayer;
 export const MapImage = z.object({
   layer: z.string(), // a MapImageLayer; kept open so new server layers don't break parsing
 
@@ -316,7 +317,7 @@ export const MissionMapResponse = z.object({
     note: z.string().nullish(),
     colors: z.record(z.string(), z.string()).nullish(),
   }),
-  images: z.array(MapImage), // always: overall pass, one yes/no map per given condition, the four metrics
+  images: z.array(MapImage), // always: overall pass, one yes/no map per given condition, the four metrics, slope, roughness
   dataUrl: z.string(), // GeoTIFF of the numbers per pixel (float32 bands, named)
   cells: z.object({
     total: z.number().int(),
