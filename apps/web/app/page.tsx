@@ -15,6 +15,7 @@ import {
   MISSION_WINDOW_MAX_DAYS,
   placeholderMeasurements,
   RISK_WEIGHTS,
+  combineScores,
   type BodiesResponse,
   type LandingRiskLimits,
   type LandingRiskResult,
@@ -33,6 +34,7 @@ import { SpaceScene } from "@/components/scenes";
 import { MissionCheck } from "@/components/MissionCheck";
 import { landingLimitsFromMission, MISSION_DEFAULT } from "@/lib/mission";
 import { getCachedScore, saveScore, scoreKey, type ScoreMission } from "@/lib/live-score-cache";
+import { skyAt } from "@/lib/mission-store";
 import { architectureById } from "@/data/lunarArchitectures";
 import { liftoffTWR } from "@/data/rocketsData";
 import { fmtEn } from "@/data/rocketsDataEn";
@@ -451,6 +453,7 @@ export default function HomePage() {
         const next = prev + dt * 0.058 * speed;
         if (next >= 1) {
           setPlaying(false);
+          onFlightPlayedOut.current();
           return 1;
         }
         return next;
@@ -461,6 +464,103 @@ export default function HomePage() {
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
   }, [playing, speed]);
+
+  // The trajectory is drawn only after a launch; the rocket square hides it again.
+  const shownTraj = trajectoryShown ? traj : null;
+
+  // ---- Mission-wide slider ----
+  // Without a trajectory it scrubs the view time from launch to the end of the stay. With one, the
+  // same span is used: launch -> landing drives the flight, landing -> end of stay the view time.
+  // The slider runs from launch to the end of the stay. While dragging or playing, only a local
+  // scrub instant moves (globe lighting from skyAt, no API); releasing or pausing commits it as
+  // the view time, which is when /bodies is asked again.
+  const viewStartMs = Date.parse(timeline.launchUtc);
+  const viewEndMs = Math.max(viewStartMs + 3_600_000, Date.parse(stayMetrics.surfaceEndUtc));
+  const [scrubUtc, setScrubUtc] = useState<string | null>(null);
+  const [viewPlaying, setViewPlaying] = useState(false);
+  const scrubMsRef = useRef<number | null>(null);
+  const shownViewUtc = scrubUtc ?? viewUtc;
+  const viewFrac = Math.min(1, Math.max(0, (Date.parse(shownViewUtc) - viewStartMs) / (viewEndMs - viewStartMs)));
+  const scrubSky = useMemo(() => (scrubUtc ? skyAt(scrubUtc) : null), [scrubUtc]);
+  const globeSky = scrubSky ?? viewSky;
+  const isoAt = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+  function moveScrub(ms: number) {
+    scrubMsRef.current = ms;
+    setScrubUtc(isoAt(ms));
+  }
+  function commitScrub() {
+    if (scrubMsRef.current !== null) setViewUtc(isoAt(scrubMsRef.current));
+    scrubMsRef.current = null;
+    setScrubUtc(null);
+  }
+  const landingMs = Math.min(viewEndMs, Math.max(viewStartMs, Date.parse(timeline.landingUtc)));
+  const landingFrac = (landingMs - viewStartMs) / (viewEndMs - viewStartMs);
+  const afterLanding = progress >= 1 && Date.parse(shownViewUtc) > landingMs;
+  const missionFrac = !shownTraj ? viewFrac : afterLanding ? viewFrac : progress * landingFrac;
+
+  // The flight played to the end by Play: carry on through the stay.
+  const onFlightPlayedOut = useRef<() => void>(() => {});
+  onFlightPlayedOut.current = () => {
+    if (!shownTraj) return;
+    scrubMsRef.current = landingMs;
+    setScrubUtc(isoAt(landingMs));
+    setViewPlaying(true);
+  };
+
+  function scrubMission(frac: number) {
+    clearLaunchTimer();
+    setPlaying(false);
+    setViewPlaying(false);
+    if (!launched && frac > 0) setLaunched(true);
+    if (frac <= landingFrac) {
+      setProgress(landingFrac > 0 ? frac / landingFrac : 1);
+      scrubMsRef.current = null;
+      setScrubUtc(null);
+    } else {
+      setProgress(1);
+      moveScrub(viewStartMs + frac * (viewEndMs - viewStartMs));
+    }
+  }
+
+  function setViewTimeNow(utc: string) {
+    setViewPlaying(false);
+    scrubMsRef.current = null;
+    setScrubUtc(null);
+    setViewUtc(utc);
+  }
+
+  // Play: the whole launch-to-end-of-stay window in 30 s at 1x.
+  useEffect(() => {
+    if (!viewPlaying) return;
+    let rafId = 0;
+    let last = performance.now();
+    if (scrubMsRef.current === null) {
+      const cur = Date.parse(viewUtc);
+      scrubMsRef.current = cur >= viewEndMs || cur < viewStartMs ? viewStartMs : cur;
+    }
+    const tick = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 0.1);
+      last = now;
+      const next = (scrubMsRef.current ?? viewStartMs) + (dt * (viewEndMs - viewStartMs) * speed) / 30;
+      if (next >= viewEndMs) {
+        moveScrub(viewEndMs);
+        setViewPlaying(false);
+        return;
+      }
+      moveScrub(next);
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewPlaying, speed, viewStartMs, viewEndMs]);
+
+  // Pausing (or reaching the end) commits the instant reached.
+  useEffect(() => {
+    if (!viewPlaying && scrubMsRef.current !== null && scrubUtc !== null) commitScrub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewPlaying]);
 
   const missionParams = launchVehicle?.mission ?? MISSION_DEFAULT;
   const landingLimits = useMemo(() => landingLimitsFromMission(missionParams), [missionParams]);
@@ -748,8 +848,7 @@ export default function HomePage() {
     return computeLiveFlightTelemetry(traj, progress, totalPropellantKg, vehicleTwr, moonVelAt);
   }, [traj, progress, totalPropellantKg, vehicleTwr, moonTrackIndex]);
 
-  // The trajectory is drawn only after a launch; the New Launch square hides it again.
-  const shownTraj = trajectoryShown ? traj : null;
+  // Hiding the trajectory resets the flight.
   useEffect(() => {
     if (!trajectoryShown) resetFlight();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -865,8 +964,8 @@ export default function HomePage() {
           activeLayer={globeLayer}
           layerImageUrl={globeLayerImageUrl}
           layerHighlights={globeHighlights}
-          subSolar={launched ? stayMetrics.subSolar : viewSky.subSolar}
-          subEarth={launched ? stayMetrics.subEarth : viewSky.subEarth}
+          subSolar={launched && !afterLanding ? stayMetrics.subSolar : globeSky.subSolar}
+          subEarth={launched && !afterLanding ? stayMetrics.subEarth : globeSky.subEarth}
         />
       </div>
 
@@ -1283,9 +1382,8 @@ export default function HomePage() {
                   </p>
                 )}
                 <p className="layer-desc" style={{ marginTop: 0 }}>
-                  Gates then weighted margins (slope {Math.round(RISK_WEIGHTS.slope * 100)}% · roughness{" "}
-                  {Math.round(RISK_WEIGHTS.roughness * 100)}% · power {Math.round(RISK_WEIGHTS.power * 100)}% ·
-                  comms {Math.round(RISK_WEIGHTS.comms * 100)}%). Disk {displayedRisk.diskRadiusM} m · stay{" "}
+                  Gates, then the four margins multiplied, each to the power ¼ (slope · roughness · power ·
+                  comms). Disk {displayedRisk.diskRadiusM} m · stay{" "}
                   {surfaceStayHours} h
                   {stayExceedsMissionWindow
                     ? ` (scored first ${MISSION_WINDOW_MAX_DAYS} d)`
@@ -1326,7 +1424,7 @@ export default function HomePage() {
         </aside>
       )}
 
-      {/* Time control, top centre: the instant on the globe and, once there is a trajectory, flight playback. */}
+      {/* Time control, top centre: the view instant; the scrubber plays the flight when a trajectory is shown, the view time otherwise. */}
       <div className={`time-bar-wrap ${panelOpen ? "with-panel" : ""}`}>
         <div className="time-bar" role="group" aria-label="Time control">
           <div className="time-bar-group" title="The instant shown on the globe and on the surface; it does not change any result">
@@ -1335,13 +1433,13 @@ export default function HomePage() {
               id="view-time"
               type="datetime-local"
               className="dock-date-input"
-              value={toLocalInput(viewUtc)}
-              onChange={(e) => e.target.value && setViewUtc(fromLocalInput(e.target.value))}
+              value={toLocalInput(shownViewUtc)}
+              onChange={(e) => e.target.value && setViewTimeNow(fromLocalInput(e.target.value))}
             />
-            <button type="button" className="dock-home-btn" onClick={() => setViewUtc(timeline.launchUtc)} title={`Launch ${timeline.launchUtc}`}>
+            <button type="button" className="dock-home-btn" onClick={() => setViewTimeNow(timeline.launchUtc)} title={`Launch ${timeline.launchUtc}`}>
               Launch
             </button>
-            <button type="button" className="dock-home-btn" onClick={() => setViewUtc(timeline.landingUtc)} title={`Landing ${timeline.landingUtc}`}>
+            <button type="button" className="dock-home-btn" onClick={() => setViewTimeNow(timeline.landingUtc)} title={`Landing ${timeline.landingUtc}`}>
               Landing
             </button>
           </div>
@@ -1354,19 +1452,44 @@ export default function HomePage() {
                 onClick={() => {
                   clearLaunchTimer();
                   if (!launched) setLaunched(true);
-                  if (progress >= 0.995) {
-                    setProgress(0);
-                    setPlaying(true);
+                  if (playing || viewPlaying) {
+                    setPlaying(false);
+                    setViewPlaying(false);
                     return;
                   }
-                  setPlaying((p) => !p);
+                  if (missionFrac >= 0.999) {
+                    // At the end of the stay: start the mission again from launch.
+                    scrubMsRef.current = null;
+                    setScrubUtc(null);
+                    setProgress(0);
+                    setPlaying(true);
+                  } else if (progress < 1) {
+                    setPlaying(true);
+                  } else {
+                    if (scrubMsRef.current === null) {
+                      const cur = Date.parse(shownViewUtc);
+                      moveScrub(cur > landingMs ? cur : landingMs);
+                    }
+                    setViewPlaying(true);
+                  }
                 }}
-                aria-label={playing ? "Pause" : "Play"}
-                title={playing ? "Pause" : "Play"}
+                aria-label={playing || viewPlaying ? "Pause" : "Play"}
+                title={playing || viewPlaying ? "Pause" : "Play the mission (flight, then the stay)"}
               >
-                {playing ? "⏸" : "▶"}
+                {playing || viewPlaying ? "⏸" : "▶"}
               </button>
-              <button type="button" className="icon-btn" onClick={resetFlight} aria-label="Reset trajectory" title="Reset trajectory">
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => {
+                  setViewPlaying(false);
+                  scrubMsRef.current = null;
+                  setScrubUtc(null);
+                  resetFlight();
+                }}
+                aria-label="Reset trajectory"
+                title="Reset trajectory"
+              >
                 ↺
               </button>
               <button type="button" className="icon-btn" onClick={cycleSpeed} aria-label="Playback speed" title="Change speed">
@@ -1376,27 +1499,66 @@ export default function HomePage() {
                 type="range"
                 min={0}
                 max={1}
-                step={0.002}
-                value={progress}
-                aria-label="Flight progress"
+                step={0.001}
+                value={missionFrac}
+                aria-label="Mission time: flight to landing, then the stay"
                 className="dock-scrubber"
                 onPointerDown={() => {
                   clearLaunchTimer();
                   setPlaying(false);
+                  setViewPlaying(false);
                 }}
-                onChange={(e) => {
-                  clearLaunchTimer();
-                  const val = Number(e.target.value);
-                  if (!launched && val > 0) setLaunched(true);
-                  setProgress(val);
+                onChange={(e) => scrubMission(Number(e.target.value))}
+                onPointerUp={commitScrub}
+                onKeyUp={commitScrub}
+                onBlur={commitScrub}
+              />
+            </div>
+          )}
+
+          {!shownTraj && (
+            <div className="time-bar-group time-bar-playback">
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => {
+                  if (!viewPlaying && viewFrac >= 0.999) {
+                    scrubMsRef.current = viewStartMs;
+                    setScrubUtc(isoAt(viewStartMs));
+                  }
+                  setViewPlaying((p) => !p);
                 }}
+                aria-label={viewPlaying ? "Pause" : "Play"}
+                title={viewPlaying ? "Pause" : "Play the mission window (launch to end of stay)"}
+              >
+                {viewPlaying ? "⏸" : "▶"}
+              </button>
+              <button type="button" className="icon-btn" onClick={() => setViewTimeNow(timeline.launchUtc)} aria-label="Back to launch" title="Back to launch">
+                ↺
+              </button>
+              <button type="button" className="icon-btn" onClick={cycleSpeed} aria-label="Playback speed" title="Change speed">
+                {speed}×
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.001}
+                value={viewFrac}
+                aria-label="View time, launch to end of stay"
+                className="dock-scrubber"
+                onPointerDown={() => setViewPlaying(false)}
+                onChange={(e) => moveScrub(viewStartMs + Number(e.target.value) * (viewEndMs - viewStartMs))}
+                onPointerUp={commitScrub}
+                onKeyUp={commitScrub}
+                onBlur={commitScrub}
               />
             </div>
           )}
         </div>
       </div>
 
-      {/* Bottom-left flight readout while launched: mission clock, velocity, acceleration, propellant left. */}
+      {/* Bottom-left flight readout while launched: mission clock, velocity, acceleration. */}
       {liveTelemetry && (launched || preparingLaunch || progress > 0) && (
         <aside className="launch-visor" aria-label="Flight readout">
           <dl className="visor-grid">
@@ -1406,10 +1568,6 @@ export default function HomePage() {
             <dd>{liveTelemetry.velocityKmS.toFixed(2)} km/s</dd>
             <dt>Acceleration</dt>
             <dd>{liveTelemetry.accelMS2.toFixed(1)} m/s²</dd>
-            <dt>Propellant</dt>
-            <dd className={liveTelemetry.fuelPct < 15 ? "low" : undefined}>
-              {Math.max(0, liveTelemetry.fuelPct).toFixed(0)}%
-            </dd>
           </dl>
         </aside>
       )}
@@ -1456,8 +1614,12 @@ function LandingRiskPieChart({ risk }: { risk: LandingRiskResult }) {
   ] as const;
 
   const weightSum = items.reduce((acc, item) => acc + item.weight, 0);
+  // Same combination as the score: weighted product of the margins (0 if any margin is 0).
   const weightedMarginScore = Math.round(
-    items.reduce((acc, item) => acc + item.value * item.weight, 0),
+    combineScores(
+      items.map((item) => item.value),
+      items.map((item) => item.weight),
+    ),
   );
   const slicesWithContrib = items.map((item) => ({
     ...item,

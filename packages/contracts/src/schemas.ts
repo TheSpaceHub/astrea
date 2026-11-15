@@ -283,6 +283,10 @@ export const MissionMapRequest = z.object({
   spacingKm: z.number().gt(0).default(10),
   maxImageWidth: z.number().int().min(64).max(11520).default(2048),
 });
+/** POST /mission/longterm: the same map over one lunar nodal cycle (18.6 y from 2026-01-01), precomputed.
+ *  Fractions are over the whole cycle; maxDarkHours / maxBlackoutHours apply to the longest period in it.
+ *  Answers with a MissionMapResponse (startUtc/endUtc = the cycle). */
+export const MissionLongTermRequest = MissionMapRequest.omit({ startUtc: true, days: true });
 /** Layers that can appear in MissionMapResponse.images (MapLayer already includes the terrain maps). */
 export const MapImageLayer = MapLayer;
 export const MapImage = z.object({
@@ -372,6 +376,7 @@ export type MissionSiteRequest = z.input<typeof MissionSiteRequest>;
 export type MissionSiteResponse = z.infer<typeof MissionSiteResponse>;
 export type MissionMapRequest = z.input<typeof MissionMapRequest>;
 export type MissionMapResponse = z.infer<typeof MissionMapResponse>;
+export type MissionLongTermRequest = z.input<typeof MissionLongTermRequest>;
 export type MapLayer = z.infer<typeof MapLayer>;
 export type MapImageLayer = z.infer<typeof MapImageLayer>;
 export type TopSite = z.infer<typeof TopSite>;

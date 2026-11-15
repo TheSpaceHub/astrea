@@ -44,6 +44,30 @@ describe("risk scoring", () => {
     expect(r.weights).toEqual(RISK_WEIGHTS);
   });
 
+  it("multiplies the margins with equal 1/4 weights (weighted sum of logs)", () => {
+    // Margins 100, 50, 100, 50 -> (1 * 0.5 * 1 * 0.5)^(1/4) * 100 = 70.7 (the sum would give 75).
+    const r = evaluateLandingRisk(limits, {
+      slopeWorstDeg: 0,
+      roughnessWorstM: limits.maxRoughnessM / 2,
+      maxDarkGapHours: 0,
+      maxNoEarthGapHours: limits.maxCommsOutageHours / 2,
+    });
+    expect(r.suitable).toBe(true);
+    expect(r.viability).toBeCloseTo(100 * Math.SQRT1_2);
+    expect(Object.values(RISK_WEIGHTS)).toEqual([0.25, 0.25, 0.25, 0.25]);
+  });
+
+  it("a factor exactly at its limit makes viability 0", () => {
+    const r = evaluateLandingRisk(limits, {
+      slopeWorstDeg: limits.maxLandingSlopeDeg,
+      roughnessWorstM: 0,
+      maxDarkGapHours: 0,
+      maxNoEarthGapHours: 0,
+    });
+    expect(r.suitable).toBe(true);
+    expect(r.viability).toBe(0);
+  });
+
   it("marginScore clamps to 0..100", () => {
     expect(marginScore(0, 15)).toBe(100);
     expect(marginScore(15, 15)).toBe(0);

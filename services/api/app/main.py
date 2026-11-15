@@ -12,7 +12,7 @@ from .core.kernels import KernelsMissing, OutOfCoverage
 from .models import (BodiesRequest, BodiesResponse, EphemerisRequest, EphemerisResponse,
                      TrajectoryRequest, TrajectoryResponse,
                      LaunchWindowsRequest, LaunchWindowsResponse,
-                     MissionSiteRequest, MissionSiteResponse, MissionMapRequest, MissionMapResponse,
+                     MissionSiteRequest, MissionSiteResponse, MissionMapRequest, MissionMapResponse, MissionLongTermRequest,
                      RiskEvaluateRequest, RiskEvaluateResponse, RiskMapRequest, RiskMapResponse)
 
 app = FastAPI(title="Lunar planner API", version="0.1.0")
@@ -136,6 +136,18 @@ def post_mission_map(req: MissionMapRequest) -> MissionMapResponse:
     if r and (r.latMinDeg >= r.latMaxDeg or r.lonMinDeg >= r.lonMaxDeg):
         raise HTTPException(422, "region: min must be below max")
     return MissionMapResponse(**mission_window.map_query(req))
+
+
+@app.post("/mission/longterm", response_model=MissionMapResponse)
+def post_mission_long_term(req: MissionLongTermRequest) -> MissionMapResponse:
+    """Long-term site selection: the same map as /mission/map, but over one lunar nodal cycle (18.6 years,
+    from 2026-01-01; startUtc/endUtc in the response), precomputed once on the 5 km map grid. Sun and
+    Earth fractions are averages over the whole cycle; longest darkness / blackout are the longest
+    anywhere in it."""
+    r = req.region
+    if r and (r.latMinDeg >= r.latMaxDeg or r.lonMinDeg >= r.lonMaxDeg):
+        raise HTTPException(422, "region: min must be below max")
+    return MissionMapResponse(**mission_window.long_term(req))
 
 
 @app.get("/mission/data/{data_id}.tif")

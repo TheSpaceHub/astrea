@@ -24,7 +24,21 @@ EXTENT_M = (-304_000.0, -304_000.0, 304_000.0, 304_000.0)
 R_MOON_M = 1_737_400.0
 DEFAULT_MAP_RES_M = 2375.0
 
-WEIGHTS = RiskWeights(slope=0.30, roughness=0.25, power=0.25, comms=0.20)
+# Exponents of the four margins in the product (they sum to 1).
+WEIGHTS = RiskWeights(slope=0.25, roughness=0.25, power=0.25, comms=0.25)
+
+
+def _combine(scores: list[float], weights: list[float]) -> float:
+    """Weighted geometric mean of 0-100 scores (weighted sum of logs). Any 0 gives 0."""
+    log_sum = 0.0
+    w_sum = 0.0
+    for s, w in zip(scores, weights):
+        s = min(100.0, max(0.0, s)) / 100.0
+        if s <= 0.0:
+            return 0.0
+        log_sum += w * math.log(s)
+        w_sum += w
+    return 100.0 * math.exp(log_sum / w_sum) if w_sum > 0 else 0.0
 
 DEFAULT_LIMITS = {
     "batteryAutonomyHours": 72.0,
@@ -120,11 +134,9 @@ def evaluate_from_measurements(limits: dict[str, float], m: dict[str, float]) ->
 
     suitable = len(failed) == 0
     if suitable:
-        viability = (
-            WEIGHTS.slope * factors["slope"].score
-            + WEIGHTS.roughness * factors["roughness"].score
-            + WEIGHTS.power * factors["power"].score
-            + WEIGHTS.comms * factors["comms"].score
+        viability = _combine(
+            [factors["slope"].score, factors["roughness"].score, factors["power"].score, factors["comms"].score],
+            [WEIGHTS.slope, WEIGHTS.roughness, WEIGHTS.power, WEIGHTS.comms],
         )
     else:
         viability = 0.0
