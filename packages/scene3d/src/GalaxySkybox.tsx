@@ -1,24 +1,25 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
 import {
   AdditiveBlending,
   BackSide,
   BufferGeometry,
-  CanvasTexture,
   Color,
   Float32BufferAttribute,
   Group,
   Matrix4,
-  PointsMaterial,
   Quaternion,
   SphereGeometry,
+  LinearMipmapLinearFilter,
   SRGBColorSpace,
+  type Texture,
   Vector3,
 } from "three";
 import catalog from "./data/gaia-visible-v1.json";
+import { magnitudeToBrightness, magnitudeToSize, makeStarMaterial } from "./starPoints";
 
 /**
  * Milky Way panorama: equirectangular, J2000 equatorial (RA 0→360° left to right, Dec +90°
@@ -26,6 +27,8 @@ import catalog from "./data/gaia-visible-v1.json";
  * stars below. Extracted from the high-fidelity Surface view environment.
  */
 const MILKY_WAY_PANORAMA = "/textures/sky-galaxy/milky-way-equirect.jpg";
+/** 8192×4096 version of the same panorama, used when the GPU supports 8K textures. */
+const MILKY_WAY_PANORAMA_8K = "/textures/sky-galaxy/milky-way-equirect-8k.jpg";
 const MILKY_WAY_EXPOSURE = 0.62;
 const MAX_GAIA_MAGNITUDE = 9;
 
@@ -49,7 +52,7 @@ const GALAXY_MARKERS = [
  * geometry is rotated: x_gaia = −x, y_gaia = z, z_gaia = y.
  */
 function makeCelestialSphere(radius: number) {
-  const geometry = new SphereGeometry(radius, 96, 64);
+  const geometry = new SphereGeometry(radius, 160, 96);
   geometry.applyMatrix4(
     new Matrix4().set(
       -1, 0, 0, 0,
@@ -73,11 +76,13 @@ function srgbByteToLinear(channel: number) {
 function makeStarGeometry(skyRadius: number, stars = catalog.stars) {
   const positions = new Float32Array(stars.length * 3);
   const colors = new Float32Array(stars.length * 3);
+  const sizes = new Float32Array(stars.length);
 
   stars.forEach(([x, y, z, magnitude, rgb], index) => {
     positions.set([x * skyRadius, y * skyRadius, z * skyRadius], index * 3);
 
-    const brightness = Math.max(0.12, Math.min(1, (6.2 - magnitude) / 7.4));
+    const brightness = magnitudeToBrightness(magnitude);
+    sizes[index] = magnitudeToSize(magnitude);
     const red = (rgb >> 16) & 0xff;
     const green = (rgb >> 8) & 0xff;
     const blue = rgb & 0xff;
@@ -94,6 +99,7 @@ function makeStarGeometry(skyRadius: number, stars = catalog.stars) {
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
   geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
+  geometry.setAttribute("size", new Float32BufferAttribute(sizes, 1));
   return geometry;
 }
 
@@ -115,6 +121,7 @@ function makeGaiaBestGeometry(buffer: ArrayBuffer, skyRadius: number) {
   }
   const positions = new Float32Array(visibleCount * 3);
   const colors = new Float32Array(visibleCount * 3);
+  const sizes = new Float32Array(visibleCount);
   let outputIndex = 0;
   for (let i = 0; i < recordCount; i += 1) {
     const offset = 12 + i * recordBytes;
@@ -129,7 +136,8 @@ function makeGaiaBestGeometry(buffer: ArrayBuffer, skyRadius: number) {
       outputIndex * 3,
     );
 
-    const brightness = Math.min(1, 10 ** (-0.4 * (magnitude - 1)));
+    const brightness = magnitudeToBrightness(magnitude);
+    sizes[outputIndex] = magnitudeToSize(magnitude);
     colors.set(
       [
         srgbByteToLinear(view.getUint8(offset + 16)) * brightness,
@@ -143,24 +151,19 @@ function makeGaiaBestGeometry(buffer: ArrayBuffer, skyRadius: number) {
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
   geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
+  geometry.setAttribute("size", new Float32BufferAttribute(sizes, 1));
   return geometry;
 }
 
-function makeGlowTexture() {
-  if (typeof document === "undefined") return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = 64;
-  canvas.height = 64;
-  const context = canvas.getContext("2d");
-  if (!context) return null;
-  const glow = context.createRadialGradient(32, 32, 0, 32, 32, 32);
-  glow.addColorStop(0, "rgba(255,255,255,1)");
-  glow.addColorStop(0.12, "rgba(255,255,255,.9)");
-  glow.addColorStop(0.42, "rgba(255,255,255,.25)");
-  glow.addColorStop(1, "rgba(255,255,255,0)");
-  context.fillStyle = glow;
-  context.fillRect(0, 0, 64, 64);
-  return new CanvasTexture(canvas);
+/** Sharp, mip-mapped, maximally anisotropic sampling of the panorama. */
+function prepareSkyTexture(texture: Texture, maxAnisotropy: number) {
+  if (texture.userData.skyPrepared) return;
+  texture.userData.skyPrepared = true;
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = Math.max(1, maxAnisotropy);
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
 }
 
 export interface GalaxySkyboxProps {
@@ -188,16 +191,16 @@ export function GalaxySkybox({
 }: GalaxySkyboxProps) {
   const sky = useRef<Group>(null);
   const [geometry, setGeometry] = useState(() => makeStarGeometry(radius));
-  const glow = useMemo(makeGlowTexture, []);
 
   const galaxyTextures = useTexture(GALAXY_SPRITES);
   galaxyTextures.forEach((texture) => {
     texture.colorSpace = SRGBColorSpace;
   });
 
-  const milkyWay = useTexture(MILKY_WAY_PANORAMA);
-  milkyWay.colorSpace = SRGBColorSpace;
-  milkyWay.anisotropy = 8;
+  const gl = useThree((state) => state.gl);
+  const dpr = useThree((state) => state.viewport.dpr);
+  const milkyWay = useTexture(gl.capabilities.maxTextureSize >= 8192 ? MILKY_WAY_PANORAMA_8K : MILKY_WAY_PANORAMA);
+  prepareSkyTexture(milkyWay, gl.capabilities.getMaxAnisotropy());
 
   const celestialSphere = useMemo(() => makeCelestialSphere(radius * 0.985), [radius]);
   useEffect(() => () => celestialSphere.dispose(), [celestialSphere]);
@@ -235,21 +238,9 @@ export function GalaxySkybox({
     }
   });
 
-  const starMaterial = useMemo(
-    () =>
-      new PointsMaterial({
-        size: 2.4,
-        map: glow ?? undefined,
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.94,
-        depthWrite: false,
-        sizeAttenuation: false,
-        blending: AdditiveBlending,
-        toneMapped: false,
-      }),
-    [glow],
-  );
+  const starMaterial = useMemo(() => makeStarMaterial(0.94), []);
+  starMaterial.uniforms.uPixelRatio.value = dpr;
+  useEffect(() => () => starMaterial.dispose(), [starMaterial]);
 
   const markerScale = radius / 15000;
 
