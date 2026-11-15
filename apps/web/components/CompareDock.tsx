@@ -83,7 +83,8 @@ export function CompareDock({ sites, startUtc, days, slopeDeg, risk, onRemove }:
     }
   }, [sites, win, startUtc, days]);
 
-  if (sites.length === 0) return null;
+  // The dock always keeps room for COMPARE_MAX sites; unused columns are one frosted slot.
+  const freeCols = Math.max(0, COMPARE_MAX - sites.length);
 
   /** Colour of each value by its rank in the row (best = gold); none when fewer than 2 values. */
   const rankColor = (vals: (number | null)[], better: "high" | "low") => {
@@ -101,7 +102,7 @@ export function CompareDock({ sites, startUtc, days, slopeDeg, risk, onRemove }:
   return (
     <section className="compare-dock" aria-label="Site comparison">
       <table className="cmp-table">
-        <thead>
+        <tbody>
           <tr>
             <th />
             {sites.map((s) => (
@@ -116,9 +117,12 @@ export function CompareDock({ sites, startUtc, days, slopeDeg, risk, onRemove }:
                 {!s.name.includes("°") && <span className="cmp-coords">{fmtLatLon(s.latDeg, s.lonDeg)}</span>}
               </th>
             ))}
+            {freeCols > 0 && (
+              <th className="cmp-slot-cell" colSpan={freeCols} rowSpan={ROWS.length + 2}>
+                <div className="cmp-slot">Select a site, then Compare</div>
+              </th>
+            )}
           </tr>
-        </thead>
-        <tbody>
           {ROWS.map((row) => {
             const vals = sites.map((s) => value(row, s));
             const color = rankColor(vals, row.better);

@@ -1677,7 +1677,7 @@ export default function HomePage() {
         </div>
       </div>
 
-      <div className={`compare-wrap${panelOpen ? " with-panel" : ""}${compare.length >= COMPARE_MAX ? " full" : ""}`}>
+      <div className={`compare-wrap${panelOpen ? " with-panel" : ""}`}>
         <CompareDock
           sites={compare}
           startUtc={stayMetrics.arrivalUtc}
