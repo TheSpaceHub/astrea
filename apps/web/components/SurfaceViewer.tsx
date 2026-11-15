@@ -94,6 +94,7 @@ function SurfaceViewer() {
   const gyroAttemptIdRef = useRef(0);
   const [landing, setLanding] = useState<Landing>("none");
   const [skyGuides, setSkyGuides] = useState(true);
+  const [showTimeSlider, setShowTimeSlider] = useState(false);
   const arrivalApplied = useRef(false);
   const step = clampStepMinutes(startUtc, endUtc, BASE_STEP_MIN);
 
@@ -330,9 +331,11 @@ function SurfaceViewer() {
           skyGuides={skyGuides} onSkyGuides={setSkyGuides}
         />
       )}
-      <div className={styles.timebar}>
-        <TimeSlider index={i} count={n} utc={sample?.utc} compact={isMobile} onChange={setTimeIndex} />
-      </div>
+      {(!isMobile || showTimeSlider) && (
+        <div className={styles.timebar}>
+          <TimeSlider index={i} count={n} utc={sample?.utc} compact={isMobile} onChange={setTimeIndex} />
+        </div>
+      )}
       <div className={`${styles.fullActions} ${isMobile ? styles.fullActionsMobile : ""}`}>
         <button type="button" className={styles.exit} onClick={backToGlobe} aria-label="Exit" title="Exit">
           ←
@@ -380,6 +383,15 @@ function SurfaceViewer() {
               >
                 <span>Sky guides</span>
                 <span className={skyGuides ? styles.settingsOn : styles.settingsOff}>{skyGuides ? "ON" : "OFF"}</span>
+              </button>
+              <button
+                type="button"
+                className={styles.settingsRow}
+                onClick={() => setShowTimeSlider((v) => !v)}
+                aria-pressed={showTimeSlider}
+              >
+                <span>Time slider</span>
+                <span className={showTimeSlider ? styles.settingsOn : styles.settingsOff}>{showTimeSlider ? "ON" : "OFF"}</span>
               </button>
             </div>
           )}
