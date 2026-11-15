@@ -879,6 +879,9 @@ function closeLoopBothEnds(points: Vec3[], pinFrom = 0.5, pinTo = 0.5): Vec3[] {
   });
 }
 
+/** The orbit ring is exact (not bent to close the loop) between these index fractions: 0.1 .. 0.9. */
+const RING_EXACT_FROM = 0.1;
+
 /** Segments of the Moon's trail over the flight; the orbit ring samples the same instants. */
 const MOON_TRAIL_SEGS = 96;
 
@@ -2565,13 +2568,14 @@ export function SpaceScene({
       if (splice && t <= arrMs) pinTo = ring.length;
       ring.push(eciToScene(m.moonPosKm));
     }
+    // The Moon is drawn at moonAt(view time) and is never shifted, so the ring must stay exact
+    // wherever the Moon can be: the middle 80 % (about ±11 days around the mission, covering launch
+    // to the end of the stay) and the flight. Only the outer ~3 days at each end bend to close the loop.
     const last = Math.max(1, ring.length - 1);
-    const pts =
-      ring.length > 1
-        ? pinFrom > 0 && pinTo > pinFrom && pinTo < last
-          ? closeLoopBothEnds(ring, pinFrom / last, pinTo / last)
-          : closeLoopBothEnds(ring)
-        : ring;
+    const flightPinned = pinFrom > 0 && pinTo > pinFrom && pinTo < last;
+    const from = Math.min(RING_EXACT_FROM, flightPinned ? pinFrom / last : 1);
+    const to = Math.max(1 - RING_EXACT_FROM, flightPinned ? pinTo / last : 0);
+    const pts = ring.length > 1 ? closeLoopBothEnds(ring, from, to) : ring;
     const a = new THREE.Vector3(...(pts[0] ?? [384.4, 0, 0]));
     const b = new THREE.Vector3(...(pts[Math.floor(pts.length / 4)] ?? [0, 0, 384.4]));
     const n = new THREE.Vector3().crossVectors(a, b);
