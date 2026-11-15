@@ -30,7 +30,7 @@ Before every push: `npm run check` (types, contract tests, build) and, if you to
 
 | # | Workstream | Folder you own | You deliver |
 |---|---|---|---|
-| W1 | App shell and UI | `apps/web` (except `app/explore`, `app/learn`) | Pages, panels, Advanced Mode, vehicle picker, timeline, site comparison |
+| W1 | App shell and UI | `apps/web` (except `app/explore`, `app/learn`) | Pages, panels, vehicle picker, timeline, site comparison |
 | W2 | 3D scenes | `packages/scene3d` | Space scene (Earth, Moon, Sun, trajectory animation) and surface world (terrain, sky) |
 | W3 | Physics API | `services/api` | Real `/ephemeris`, `/bodies`, `/trajectory` behind the existing signatures |
 | W4 | Data pipeline and maps | `pipeline/`, `apps/web/public/layers` | Terrain tiles, skylines, illumination, Earth-visibility and risk rasters plus `manifest.json` |

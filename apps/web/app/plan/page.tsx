@@ -2,7 +2,7 @@
 /**
  * Plan a launch: minimal full-screen orbital trajectory view with compact floating controls.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { sites, spacecraftById } from "@lunar/catalog";
 import type { SpaceCameraFocus } from "@lunar/scene3d";
 import { useRouter } from "next/navigation";
@@ -30,7 +30,6 @@ export default function PlanPage() {
     trajectory: traj,
     trajectoryLoading: trajLoading,
     setViewUtc,
-    advanced,
     setLandingPending,
   } = useAppState();
   const router = useRouter();
@@ -330,12 +329,6 @@ export default function PlanPage() {
                     <dt>Departure</dt><dd>{traj.departureUtc.slice(0, 16).replace("T", " ")}</dd>
                     <dt>Arrival</dt><dd>{traj.arrivalUtc.slice(0, 16).replace("T", " ")}</dd>
                     <dt>Feasible</dt><dd>{traj.feasible ? "Yes" : "No"}</dd>
-                    {advanced && (
-                      <>
-                        <dt>Solver</dt><dd>{traj.solver}</dd>
-                        <dt>Points</dt><dd>{traj.points.length}</dd>
-                      </>
-                    )}
                   </dl>
                 </div>
               </details>

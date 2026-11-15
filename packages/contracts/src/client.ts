@@ -20,7 +20,6 @@ import ephemerisFixture from "../fixtures/ephemeris.response.json";
 import launchWindowsFixture from "../fixtures/launch-windows.response.json";
 import layersFixture from "../fixtures/layers.manifest.json";
 import missionMapFixture from "../fixtures/mission-map.response.json";
-import missionSiteFixture from "../fixtures/mission-site.response.json";
 import trajectoryFixture from "../fixtures/trajectory.response.json";
 
 export interface ApiClient {
