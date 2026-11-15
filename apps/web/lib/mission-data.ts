@@ -87,18 +87,30 @@ function formatShortDate(ms: number): string {
   });
 }
 
-export function computeStayWindowMetrics(startDate: string, endDate: string): StayWindowMetrics {
+/**
+ * `timing` (optional): exact launch and landing instants from the mission setup. Without it the
+ * stay starts at 00:00Z on `startDate` and launch is 3 days earlier (the original model).
+ */
+export function computeStayWindowMetrics(
+  startDate: string,
+  endDate: string,
+  timing?: { launchUtc: string; arrivalUtc: string },
+): StayWindowMetrics {
   const start = parseUtcDateMs(startDate, DEFAULT_STAY_START_DATE);
   const endRaw = parseUtcDateMs(endDate, DEFAULT_STAY_END_DATE);
   const endMs = Math.max(start.ms, endRaw.ms);
   const endIso = new Date(endMs).toISOString().slice(0, 10);
 
   const stayDays = Math.max(1, Math.round((endMs - start.ms) / MS_PER_DAY) + 1);
-  const departureMs = start.ms - 3 * MS_PER_DAY;
-  const surfaceEndMs = Math.max(start.ms + MS_PER_DAY, endMs + MS_PER_DAY);
+  const exactLaunch = timing ? Date.parse(timing.launchUtc) : NaN;
+  const exactArrival = timing ? Date.parse(timing.arrivalUtc) : NaN;
+  const exact = Number.isFinite(exactLaunch) && Number.isFinite(exactArrival);
+  const departureMs = exact ? exactLaunch : start.ms - 3 * MS_PER_DAY;
+  const arrivalMs = exact ? exactArrival : start.ms;
+  const surfaceEndMs = exact ? arrivalMs + stayDays * MS_PER_DAY : Math.max(start.ms + MS_PER_DAY, endMs + MS_PER_DAY);
 
   const departureUtc = new Date(departureMs).toISOString().replace(".000Z", "Z");
-  const arrivalUtc = new Date(start.ms).toISOString().replace(".000Z", "Z");
+  const arrivalUtc = new Date(arrivalMs).toISOString().replace(".000Z", "Z");
   const surfaceEndUtc = new Date(surfaceEndMs).toISOString().replace(".000Z", "Z");
 
   // Evaluate astronomical lunar ephemeris at arrival and sample across the stay window
