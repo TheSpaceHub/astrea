@@ -216,7 +216,6 @@ function buildTrajectoryCurveData(
   isDynamicSolver: boolean,
   windowRotQuat: THREE.Quaternion,
   exactLandingWorldPos: THREE.Vector3 | null,
-  departureMoonPos: Vec3,
   moonAt: (tMs: number) => MoonState | null,
 ): TrajectoryCurveData {
   const pts = trajectory.points;
@@ -237,7 +236,6 @@ function buildTrajectoryCurveData(
   const depMs = Date.parse(trajectory.departureUtc);
   const arrMoonKm = trajectory.moonPosAtArrivalKm;
   const arrMoonVec = new THREE.Vector3(...eciToScene(arrMoonKm));
-  const arrMoonTuple: Vec3 = [arrMoonVec.x, arrMoonVec.y, arrMoonVec.z];
 
   const idxTli = Math.max(1, pts.findIndex((p) => p.tS >= tTli));
   const idxLoi = Math.max(idxTli + 2, pts.findIndex((p) => p.tS >= tLoi));
@@ -294,11 +292,12 @@ function buildTrajectoryCurveData(
   earthPts[0].copy(pPad);
   earthPts[earthPts.length - 1].copy(pTliVis);
 
-  // Leg 3: Cislunar Transfer (idxTli..idxLoi -> 224 pts, indices 36..259, ending at M(U_LOI))
-  const U_LOI = 0.72;
-  const U_PDI = 0.86;
-  const loiMoonPos = slerpOrbitPosition(departureMoonPos, arrMoonTuple, computeMoonMoveAlpha(U_LOI));
-  const loiMoonVec = new THREE.Vector3(loiMoonPos[0], loiMoonPos[1], loiMoonPos[2]);
+  // Leg 3: Cislunar Transfer (idxTli..idxLoi -> 224 pts, indices 36..259, ending at the real Moon at LOI)
+  // The real Moon (ephemeris) at a mission time; the API's arrival Moon if the ephemeris is missing.
+  const moonSceneAt = (tS: number): THREE.Vector3 => {
+    const m = moonAt(depMs + tS * 1000);
+    return m ? new THREE.Vector3(...eciToScene(m.moonPosKm)) : arrMoonVec.clone();
+  };
 
   const moonAtLoiState: MoonState = moonAt(depMs + tLoi * 1000) ?? {
     moonPosKm: [...arrMoonKm] as Vec3,
@@ -306,8 +305,7 @@ function buildTrajectoryCurveData(
     moonQuat: [0, 0, 0, 1],
   };
   const moonAtLoiKm = moonAtLoiState.moonPosKm;
-  const moonAtLoiScene = new THREE.Vector3(...eciToScene(moonAtLoiKm));
-  const dLoiScene = loiMoonVec.clone().sub(moonAtLoiScene);
+  const loiMoonVec = new THREE.Vector3(...eciToScene(moonAtLoiKm));
 
   const rTliKm = pts[idxTli].posKm;
   const rLoiKm = pts[idxLoi].posKm;
@@ -337,7 +335,7 @@ function buildTrajectoryCurveData(
       p.posKm[2] - rTliKm[2],
     );
     const u = smootherstep(distFromTliKm / spanTliLoiKm);
-    const pt = new THREE.Vector3(...eciToScene(p.posKm)).addScaledVector(dLoiScene, u);
+    const pt = new THREE.Vector3(...eciToScene(p.posKm));
     if (u < 0.06) {
       pt.addScaledVector(pTliVis.clone().sub(pTliRaw), 1 - smootherstep(u / 0.06));
     }
@@ -396,9 +394,7 @@ function buildTrajectoryCurveData(
   const lunarCount = 51;
   for (let i = 0; i < lunarCount; i++) {
     const f = i / (lunarCount - 1);
-    const uGlobal = THREE.MathUtils.lerp(U_LOI, U_PDI, f);
-    const mPos = slerpOrbitPosition(departureMoonPos, arrMoonTuple, computeMoonMoveAlpha(uGlobal));
-    const mVec = new THREE.Vector3(mPos[0], mPos[1], mPos[2]);
+    const mVec = moonSceneAt(THREE.MathUtils.lerp(tLoi, tPdi, f));
     const ang = f * thetaPdi;
     const dir = uLoiLunar.clone().multiplyScalar(Math.cos(ang)).addScaledVector(wLunar, Math.sin(ang));
     lunarPts.push(mVec.addScaledVector(dir, rLunarVis));
@@ -414,9 +410,7 @@ function buildTrajectoryCurveData(
   const hoverR = MOON_R * 1.022;
   for (let i = 0; i < descCount; i++) {
     const f = i / (descCount - 1);
-    const uGlobal = THREE.MathUtils.lerp(U_PDI, 1.0, f);
-    const mPos = slerpOrbitPosition(departureMoonPos, arrMoonTuple, computeMoonMoveAlpha(uGlobal));
-    const mVec = new THREE.Vector3(mPos[0], mPos[1], mPos[2]);
+    const mVec = moonSceneAt(THREE.MathUtils.lerp(tPdi, tLand, f));
     const fHoriz = f < 0.78 ? 1 - Math.pow(1 - f / 0.78, 2.2) : 1.0;
     const ang = THREE.MathUtils.lerp(thetaPdi, thetaToSite, fHoriz);
     const rDesc =
@@ -885,23 +879,6 @@ function drawLayerDecorations(ctx: CanvasRenderingContext2D, w: number, h: numbe
     ctx.arc(sx, sy, 5, 0, Math.PI * 2);
     ctx.stroke();
   }
-}
-
-/**
- * After one sidereal month the real Moon does not return exactly to its start (the orbit precesses
- * and its distance changes), which leaves the ring open. Pull the points toward `target` with a
- * weight that is ~0 for the first half and reaches 1 at the last point, so the ring closes while
- * the part right after the start (where the Moon is during a stay) is left on the true path.
- */
-function closeLoop(points: Vec3[], target: Vec3): Vec3[] {
-  const n = points.length;
-  if (n < 2) return points;
-  const last = points[n - 1];
-  const gap: Vec3 = [target[0] - last[0], target[1] - last[1], target[2] - last[2]];
-  return points.map((p, i) => {
-    const w = Math.pow(i / (n - 1), 3);
-    return [p[0] + gap[0] * w, p[1] + gap[1] * w, p[2] + gap[2] * w];
-  });
 }
 
 /**
@@ -2509,24 +2486,14 @@ export function SpaceScene({
 
   const arrivalMoonPos: Vec3 | null = useMemo(() => {
     if (!trajectory) return null;
+    // Same ephemeris as the moving Moon, so the descent ends exactly on the Moon drawn at touchdown.
+    if (isDynamicSolver && arrMoonState) return eciToScene(arrMoonState.moonPosKm);
     const v = new THREE.Vector3(...eciToScene(trajectory.moonPosAtArrivalKm));
     if (!isDynamicSolver) v.applyQuaternion(windowRotQuat);
     return [v.x, v.y, v.z];
-  }, [trajectory, isDynamicSolver, windowRotQuat]);
+  }, [trajectory, isDynamicSolver, windowRotQuat, arrMoonState]);
 
-  const moonMoveAlpha = useMemo(() => {
-    const clamped = THREE.MathUtils.clamp(trajectoryProgress, 0, 1);
-    return computeMoonMoveAlpha(clamped);
-  }, [trajectoryProgress]);
 
-  // Moving opaque Moon: glides cleanly along orbit to arrival Moon before lunar capture
-  const movingMoonPos: Vec3 = useMemo(() => {
-    if (currentTimeUtc && currentMoonState && (!trajectory || trajectoryProgress <= 0 || trajectoryProgress >= 1)) {
-      return eciToScene(currentMoonState.moonPosKm);
-    }
-    if (!trajectory || !arrivalMoonPos || moonMoveAlpha <= 0) return departureMoonPos;
-    return slerpOrbitPosition(departureMoonPos, arrivalMoonPos, moonMoveAlpha);
-  }, [trajectory, arrivalMoonPos, moonMoveAlpha, departureMoonPos, currentTimeUtc, trajectoryProgress, currentMoonState]);
 
   const arrivalQuaternion = useMemo(() => {
     if (isDynamicSolver && arrMoonState) {
@@ -2548,91 +2515,33 @@ export function SpaceScene({
     return sample ? moonQuatToScene(sample.moonQuat) : new THREE.Quaternion();
   }, [isDynamicSolver, arrMoonState, sample, trajectory, safeIndex, samples, windowRotQuat]);
 
-  const moonQuaternion = useMemo(() => {
-    if (currentTimeUtc && currentMoonState && (!trajectory || trajectoryProgress <= 0 || trajectoryProgress >= 1)) {
-      return moonQuatToScene(currentMoonState.moonQuat);
-    }
-    if (!trajectory || moonMoveAlpha <= 0) return departureQuaternion;
-    return departureQuaternion.clone().slerp(arrivalQuaternion, moonMoveAlpha);
-  }, [trajectory, moonMoveAlpha, departureQuaternion, arrivalQuaternion, currentTimeUtc, trajectoryProgress, currentMoonState]);
 
-  // Compute exact orbital ring passing through departureMoonPos & arrivalMoonPos
+  // The blue ring is the Moon's real path (ephemeris): one sidereal month centred on orbitCenterUtc
+  // (the middle of the mission window), else on the departure. The Moon is always drawn from the same
+  // ephemeris (before launch, in flight, during the stay), so it sits on the line throughout.
   const { orbitPoints, orbitNormal } = useMemo(() => {
-    const pA = new THREE.Vector3(...departureMoonPos);
+    const SIDEREAL_MS = 27.321661 * 86_400_000;
     const depMs = trajectory
       ? Date.parse(trajectory.departureUtc)
       : sample
         ? Date.parse(sample.utc)
         : Date.parse("2027-03-01T00:00:00Z");
-    const fallbackNext: Vec3 =
-      moonAt(depMs + 3.5 * 86_400_000)?.moonPosKm ?? (trajectory ? [...trajectory.moonPosAtArrivalKm] as Vec3 : [384_400, 0, 0]);
-    let pB = arrivalMoonPos ? new THREE.Vector3(...arrivalMoonPos) : new THREE.Vector3(...eciToScene(fallbackNext));
-
-    const ra = Math.max(1e-3, pA.length());
-    let rb = Math.max(1e-3, pB.length());
-    const u = pA.clone().divideScalar(ra);
-    let w = pB.clone().divideScalar(rb);
-    if (Math.acos(THREE.MathUtils.clamp(u.dot(w), -1, 1)) < 1e-3) {
-      pB = new THREE.Vector3(...eciToScene(fallbackNext));
-      rb = Math.max(1e-3, pB.length());
-      w = pB.clone().divideScalar(rb);
+    const centerMs = orbitCenterUtc ? Date.parse(orbitCenterUtc) : depMs;
+    const startMs = (Number.isFinite(centerMs) ? centerMs : depMs) - SIDEREAL_MS / 2;
+    const segs = 280;
+    const ring: Vec3[] = [];
+    for (let k = 0; k <= segs; k++) {
+      const m = moonAt(startMs + (k / segs) * SIDEREAL_MS);
+      if (m) ring.push(eciToScene(m.moonPosKm));
     }
-
-    const n = new THREE.Vector3().crossVectors(u, w);
-    if (n.lengthSq() < 1e-6) {
-      n.set(0, 1, 0);
-    } else {
-      n.normalize();
-    }
-    const v = new THREE.Vector3().crossVectors(n, u).normalize();
-    const omega = Math.acos(THREE.MathUtils.clamp(u.dot(w), -1, 1));
-
-    // The ring is the Moon's real path (ephemeris, one sidereal month), so wherever the Moon is
-    // drawn from the ephemeris (before launch, after landing, during the stay) it sits on the line.
-    // During the flight the Moon glides on slerpOrbitPosition(departure -> arrival); that stretch
-    // of the ring uses the same curve, so the flying Moon stays on it too.
-    const SIDEREAL_MS = 27.321661 * 86_400_000;
-    const pts: Vec3[] = [];
-    const arrMs = trajectory ? Date.parse(trajectory.arrivalUtc) : NaN;
-    if (trajectory && arrivalMoonPos && Number.isFinite(arrMs) && arrMs > depMs) {
-      const transitSegs = 60;
-      for (let i = 0; i <= transitSegs; i++) {
-        pts.push(slerpOrbitPosition(departureMoonPos, arrivalMoonPos, i / transitSegs));
-      }
-      const restSegs = 220;
-      const endMs = depMs + SIDEREAL_MS;
-      const rest: Vec3[] = [];
-      for (let k = 1; k <= restSegs; k++) {
-        const m = moonAt(arrMs + (k / restSegs) * (endMs - arrMs));
-        if (m) rest.push(eciToScene(m.moonPosKm));
-      }
-      pts.push(...closeLoop(rest, departureMoonPos));
-    } else {
-      // One month centred on orbitCenterUtc (fixed for the mission), so moving the view time never
-      // rebuilds the ring, and its closing point sits half a month away from the Moon.
-      const centerMs = orbitCenterUtc ? Date.parse(orbitCenterUtc) : depMs;
-      const startMs = (Number.isFinite(centerMs) ? centerMs : depMs) - SIDEREAL_MS / 2;
-      const segs = 280;
-      const ring: Vec3[] = [];
-      for (let k = 0; k <= segs; k++) {
-        const m = moonAt(startMs + (k / segs) * SIDEREAL_MS);
-        if (m) ring.push(eciToScene(m.moonPosKm));
-      }
-      pts.push(...(ring.length > 1 ? closeLoopBothEnds(ring) : ring));
-    }
-    if (pts.length < 2) {
-      // No ephemeris at all: fall back to the blended ring through the two known points.
-      const segments = 240;
-      for (let i = 0; i <= segments; i++) {
-        const theta = (i / segments) * Math.PI * 2;
-        const r = orbitRadiusAtAngle(theta, ra, rb, omega);
-        const c = Math.cos(theta);
-        const s = Math.sin(theta);
-        pts.push([r * (c * u.x + s * v.x), r * (c * u.y + s * v.y), r * (c * u.z + s * v.z)]);
-      }
-    }
+    const pts = ring.length > 1 ? closeLoopBothEnds(ring) : ring;
+    const a = new THREE.Vector3(...(pts[0] ?? [384.4, 0, 0]));
+    const b = new THREE.Vector3(...(pts[Math.floor(pts.length / 4)] ?? [0, 0, 384.4]));
+    const n = new THREE.Vector3().crossVectors(a, b);
+    if (n.lengthSq() < 1e-6) n.set(0, 1, 0);
+    n.normalize();
     return { orbitPoints: pts, orbitNormal: [n.x, n.y, n.z] as Vec3 };
-  }, [departureMoonPos, arrivalMoonPos, trajectory, sample, moonAt, orbitCenterUtc]);
+  }, [trajectory, sample, moonAt, orbitCenterUtc]);
 
   const arrivalSitePos = useMemo(() => {
     const s = selectedPoint ?? (selectedSiteId ? sites.find((site) => site.id === selectedSiteId) : undefined);
@@ -2640,11 +2549,6 @@ export function SpaceScene({
     return moonFixedToGroup(latLonToMoonFixed(s.latDeg, s.lonDeg, 0));
   }, [sites, selectedSiteId, selectedPoint?.latDeg, selectedPoint?.lonDeg]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const moonSiteNormal: Vec3 | null = useMemo(() => {
-    if (!arrivalSitePos) return null;
-    const n = new THREE.Vector3(...arrivalSitePos).applyQuaternion(moonQuaternion).normalize();
-    return [n.x, n.y, n.z];
-  }, [arrivalSitePos, moonQuaternion]);
 
   const arrivalSiteNormal: Vec3 | null = useMemo(() => {
     if (!arrivalSitePos) return null;
@@ -2663,8 +2567,11 @@ export function SpaceScene({
     if (!trajectory || !arrivalMoonPos) return null;
     const pts: THREE.Vector3[] = [];
     const segs = 96;
+    const depMs = Date.parse(trajectory.departureUtc);
+    const arrMs = Date.parse(trajectory.arrivalUtc);
     for (let i = 0; i <= segs; i++) {
-      const p = slerpOrbitPosition(departureMoonPos, arrivalMoonPos, i / segs);
+      const m = isDynamicSolver ? moonAt(depMs + (i / segs) * (arrMs - depMs)) : null;
+      const p = m ? eciToScene(m.moonPosKm) : slerpOrbitPosition(departureMoonPos, arrivalMoonPos, i / segs);
       pts.push(new THREE.Vector3(p[0], p[1], p[2]));
     }
     const geom = new THREE.BufferGeometry().setFromPoints(pts);
@@ -2679,12 +2586,13 @@ export function SpaceScene({
     line.frustumCulled = false;
     line.renderOrder = 2;
     return line;
-  }, [trajectory, arrivalMoonPos, departureMoonPos]);
+  }, [trajectory, arrivalMoonPos, departureMoonPos, isDynamicSolver, moonAt]);
 
-  const { displayPoints, velocityDashLineObj, traveledLineObj } = useMemo(() => {
+  const { displayPoints, flightTimesS, velocityDashLineObj, traveledLineObj } = useMemo(() => {
     if (!trajectory || trajectory.points.length < 2) {
       return {
         displayPoints: [] as THREE.Vector3[],
+        flightTimesS: [] as number[],
         velocityDashLineObj: null as THREE.LineSegments | null,
         traveledLineObj: null as THREE.Line | null,
       };
@@ -2694,7 +2602,6 @@ export function SpaceScene({
       isDynamicSolver,
       windowRotQuat,
       exactLandingWorldPos,
-      departureMoonPos,
       moonAt,
     );
     const dense = curveData.points;
@@ -2713,10 +2620,58 @@ export function SpaceScene({
     line.renderOrder = 2;
     return {
       displayPoints: dense,
+      flightTimesS: curveData.timesS,
       velocityDashLineObj: dashLine,
       traveledLineObj: line,
     };
-  }, [trajectory, isDynamicSolver, windowRotQuat, exactLandingWorldPos, departureMoonPos, moonAt]);
+  }, [trajectory, isDynamicSolver, windowRotQuat, exactLandingWorldPos, moonAt]);
+
+  // In flight, the Moon is at its real position at the mission time of the curve point the flight has
+  // reached (the curve's progress is not linear in time). Null outside the flight or without a real
+  // (dynamic) trajectory; the placeholder solver keeps the old interpolated glide.
+  const flightMoonState = useMemo(() => {
+    const p = THREE.MathUtils.clamp(trajectoryProgress, 0, 1);
+    if (!trajectory || !isDynamicSolver || p <= 0 || p >= 1 || flightTimesS.length < 2) return null;
+    const f = p * (flightTimesS.length - 1);
+    const i = Math.min(Math.floor(f), flightTimesS.length - 2);
+    const tS = THREE.MathUtils.lerp(flightTimesS[i], flightTimesS[i + 1], f - i);
+    return { state: moonAt(Date.parse(trajectory.departureUtc) + tS * 1000), tS };
+  }, [trajectory, isDynamicSolver, trajectoryProgress, flightTimesS, moonAt]);
+
+  // Share of the flight's time elapsed (drives the yellow "Moon so far" arc).
+  const moonMoveAlpha = useMemo(() => {
+    const clamped = THREE.MathUtils.clamp(trajectoryProgress, 0, 1);
+    if (flightMoonState && trajectory) {
+      const total = (Date.parse(trajectory.arrivalUtc) - Date.parse(trajectory.departureUtc)) / 1000;
+      return THREE.MathUtils.clamp(flightMoonState.tS / Math.max(1, total), 0, 1);
+    }
+    return computeMoonMoveAlpha(clamped);
+  }, [trajectoryProgress, flightMoonState, trajectory]);
+
+  const movingMoonPos: Vec3 = useMemo(() => {
+    if (currentTimeUtc && currentMoonState && (!trajectory || trajectoryProgress <= 0 || trajectoryProgress >= 1)) {
+      return eciToScene(currentMoonState.moonPosKm);
+    }
+    if (flightMoonState?.state) return eciToScene(flightMoonState.state.moonPosKm);
+    if (!trajectory || !arrivalMoonPos || moonMoveAlpha <= 0) return departureMoonPos;
+    return slerpOrbitPosition(departureMoonPos, arrivalMoonPos, moonMoveAlpha);
+  }, [trajectory, arrivalMoonPos, moonMoveAlpha, departureMoonPos, currentTimeUtc, trajectoryProgress, currentMoonState, flightMoonState]);
+
+  const moonQuaternion = useMemo(() => {
+    if (currentTimeUtc && currentMoonState && (!trajectory || trajectoryProgress <= 0 || trajectoryProgress >= 1)) {
+      return moonQuatToScene(currentMoonState.moonQuat);
+    }
+    if (flightMoonState?.state) return moonQuatToScene(flightMoonState.state.moonQuat);
+    if (!trajectory || moonMoveAlpha <= 0) return departureQuaternion;
+    return departureQuaternion.clone().slerp(arrivalQuaternion, moonMoveAlpha);
+  }, [trajectory, moonMoveAlpha, departureQuaternion, arrivalQuaternion, currentTimeUtc, trajectoryProgress, currentMoonState, flightMoonState]);
+
+  const moonSiteNormal: Vec3 | null = useMemo(() => {
+    if (!arrivalSitePos) return null;
+    const n = new THREE.Vector3(...arrivalSitePos).applyQuaternion(moonQuaternion).normalize();
+    return [n.x, n.y, n.z];
+  }, [arrivalSitePos, moonQuaternion]);
+
 
   useEffect(() => {
     const clamped = THREE.MathUtils.clamp(trajectoryProgress, 0, 1);

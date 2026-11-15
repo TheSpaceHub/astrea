@@ -1068,8 +1068,11 @@ export default function HomePage() {
       const currentMs = depMs + Math.max(0, Math.min(1, progress)) * (arrMs - depMs);
       return new Date(currentMs).toISOString().replace(/\.\d{3}Z$/, "Z");
     }
+    // Flight finished but the stay not entered yet: hold the scene at touchdown (no jump to the
+    // view time, which may be days away).
+    if (shownTraj && launched && progress >= 1 && !afterLanding) return shownTraj.arrivalUtc;
     return shownViewUtc;
-  }, [shownTraj, progress, launched, shownViewUtc]);
+  }, [shownTraj, progress, launched, shownViewUtc, afterLanding]);
 
   const currentSceneSky = useMemo(() => skyAt(activeSceneUtc), [activeSceneUtc]);
   // Middle of the mission window (launch to end of stay): the blue orbit ring is built around it once.
