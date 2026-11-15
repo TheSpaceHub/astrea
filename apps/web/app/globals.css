@@ -648,6 +648,69 @@ main:has(> .stage) {
   font-variant-numeric: tabular-nums;
 }
 
+.score-pie-wrap {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.score-pie-wrap svg {
+  flex-shrink: 0;
+}
+
+.pie-center-score {
+  fill: #f8fafc;
+  font-family: var(--font-num);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pie-legend {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pie-legend-row {
+  display: grid;
+  grid-template-columns: 6px minmax(0, 1fr) 30px 32px;
+  align-items: center;
+  gap: 8px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pie-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+}
+
+.pie-label {
+  color: rgba(226, 232, 240, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pie-weight {
+  font-family: var(--font-num);
+  font-size: 9.5px;
+  text-align: right;
+  color: #5d6676;
+}
+
+.pie-val {
+  font-family: var(--font-num);
+  font-size: 10.5px;
+  text-align: right;
+  color: #f8fafc;
+  font-weight: 500;
+}
+
 .mission-kv-list {
   gap: 7px;
 }
@@ -844,6 +907,11 @@ main:has(> .stage) {
   height: 12px;
 }
 
+
+
+
+
+
 .hud-reopen-btn {
   width: 28px;
   height: 28px;
@@ -903,6 +971,7 @@ main:has(> .stage) {
 .hud-count {
   color: var(--hud-text);
 }
+
 
 /* Data status: plain coloured text (live / loading / estimate / error) */
 .hud-status {
@@ -972,9 +1041,89 @@ main:has(> .stage) {
   text-overflow: ellipsis;
 }
 
+
+
 /* Key / value rows */
+.hud-kv {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.hud-kv > div {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.hud-kv dt {
+  font-size: 11px;
+  color: var(--hud-muted);
+}
+
+.hud-kv dd {
+  grid-column: 2 / -1;
+  margin: 0;
+  font-size: 11.5px;
+  text-align: right;
+  color: var(--hud-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-kv dd:not(:last-child) {
+  grid-column: 2;
+}
 
 /* Readout grid: hairline-separated cells */
+.hud-cells {
+  display: grid;
+  gap: 1px;
+  background: var(--hud-line);
+  border: 1px solid var(--hud-line);
+}
+
+.hud-cells.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hud-cells.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hud-cells.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.hud-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--hud-cell);
+}
+
+.hud-cell[title] {
+  cursor: help;
+}
+
+.hud-cell-label {
+  font-size: 10.5px;
+  color: var(--hud-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-cell-val {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--hud-text);
+  white-space: nowrap;
+}
+
+.hud-cell-val small {
+  margin-left: 3px;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--hud-dim);
+}
 
 /* Site list */
 .hud-list-section {
@@ -1073,6 +1222,15 @@ main:has(> .stage) {
 
 /* Layers: 3D switch, icon segment, map placeholder, legend keys */
 /* Labelled on/off switch */
+
+
+
+
+
+
+
+
+
 
 /* Layer tabs: equal widths with a visible gap; the panel is wide enough for "Roughness". */
 .hud-seg {
@@ -2900,7 +3058,46 @@ input[type="range"].dock-scrubber {
   letter-spacing: -0.005em;
 }
 
+.hud-kv {
+  gap: 2px;
+}
+.hud-kv dt {
+  font-size: 11.5px;
+}
+.hud-kv dd {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
 /* Readout cells: separate rounded glass tiles with big bold numbers */
+.hud-cells {
+  gap: 8px;
+  background: none;
+  border: 0;
+}
+.hud-cell {
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--hud-cell);
+  border: 1px solid var(--hud-line);
+}
+.hud-cell-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.hud-cell-val {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+.hud-cell-val small {
+  font-size: 11px;
+  font-weight: 500;
+}
 
 .hud-select {
   height: 26px;
@@ -2975,6 +3172,17 @@ input[type="range"].dock-scrubber {
 }
 
 /* 3D landing-viability donut */
+.score-pie-3d {
+  overflow: visible;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.35));
+}
+.score-pie-3d .pie-center-score {
+  font-size: 15px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: rgba(6, 8, 12, 0.7);
+  stroke-width: 3px;
+}
 
 /* Landing viability: four minimal bars, number only */
 .hud-bars {
@@ -3503,4 +3711,10 @@ input[type="range"].dock-scrubber {
 .intro-splash-logo {
   width: min(560px, 80vw);
   height: auto;
+}
+
+/* Landing factors without the pie: the legend rows on their own. */
+.factor-list {
+  flex: none;
+  width: 100%;
 }

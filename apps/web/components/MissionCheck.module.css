@@ -1,0 +1,152 @@
+/* Landing check — section of the home side panel.
+   Same type and grid as the rest of the panel; one accent per verdict level. */
+
+.card {
+  --go: #94d2bd;
+  --marginal: #d6c7a1;
+  --nogo: #d98a82;
+  --rule: rgba(255, 255, 255, 0.1);
+  --muted: #8a94a6;
+  --dim: #6b7586;
+  --text: #e8edf3;
+
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+/* Verdict stripe along the left edge */
+.card::before {
+  content: "";
+  position: absolute;
+  inset: 14px auto 14px 0;
+  width: 2px;
+  border-radius: 999px;
+  background: var(--verdict, transparent);
+  transition: background 0.3s ease;
+}
+.go { --verdict: var(--go); }
+.marginal { --verdict: var(--marginal); }
+.nogo { --verdict: var(--nogo); }
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #06080c;
+  background: var(--verdict);
+}
+.pending {
+  color: var(--muted);
+  font-weight: 500;
+  background: transparent;
+  border: 1px solid var(--rule);
+}
+
+/* Metric gauges: 2 × 2 grid */
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.metric {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.metricTop {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.metricLabel {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.metricVal {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+.metricVal small {
+  margin-left: 4px;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--dim);
+}
+.track {
+  position: relative;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: visible;
+}
+.fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--lvl, var(--muted));
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease;
+}
+/* 80 % "marginal" threshold and 100 % limit ticks */
+.tick {
+  position: absolute;
+  top: -3px;
+  width: 1px;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.3);
+}
+.tickLimit { background: rgba(255, 255, 255, 0.65); }
+.lvlGo { --lvl: var(--go); }
+.lvlMarginal { --lvl: var(--marginal); }
+.lvlNogo { --lvl: var(--nogo); }
+.lvlInfo { --lvl: #7ea3c4; }
+
+/* Warnings only */
+.findings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.finding {
+  display: grid;
+  grid-template-columns: 5px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+  color: #c9d1db;
+}
+.finding > span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.findingDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--lvl);
+}
+
+.foot {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 10px;
+  color: var(--dim);
+  cursor: help;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fill, .card::before { transition: none; }
+}

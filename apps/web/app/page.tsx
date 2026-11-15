@@ -21,6 +21,7 @@ import {
   type LatLon,
   type Layer,
   type MissionMapResponse,
+  type MissionSiteResponse,
   type RiskEvaluateResponse,
   type Site,
   type TrajectoryResponse,
@@ -28,6 +29,7 @@ import {
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import { SpaceScene } from "@/components/scenes";
+import { MissionCheck } from "@/components/MissionCheck";
 import { InfoHotspot, StatusDot } from "@/components/InfoHotspot";
 import { COMPARE_COLORS, COMPARE_MAX, CompareDock, type CompareSite } from "@/components/CompareDock";
 import { landingLimitsFromMission, MISSION_DEFAULT } from "@/lib/mission";
@@ -41,6 +43,7 @@ import {
   LIVE_METRIC_GRADIENT_CSS,
   RISK_LAYER_OPTIONS,
   type RiskLayerMeta,
+  computeSiteScore,
 } from "@/lib/mission-data";
 
 type PanelTab = "sites" | "risk";
@@ -67,6 +70,8 @@ const LAYER_ICONS: Record<Layer["id"], HudIconName> = {
   roughness: "rough",
   elevation: "elevation",
 };
+
+const signed = (v: number) => `${v >= 0 ? "+" : ""}${v}`;
 
 function formatLatLon(latDeg: number, lonDeg: number): string {
   const latStr = `${Math.abs(latDeg).toFixed(1)}°${latDeg >= 0 ? "N" : "S"}`;
@@ -312,6 +317,7 @@ export default function HomePage() {
       ? (launchVehicle.lunar?.liftoffTWR ?? liftoffTWR(activeArch.thrustKN, launchVehicle.massT))
       : null;
   const twrInvalid = vehicleTwr !== null && vehicleTwr <= 1;
+  const vehicleMaxSlope = launchVehicle?.lunar?.maxSlopeDeg ?? null;
 
   const [bodies, setBodies] = useState<BodiesResponse | null>(null);
 
@@ -596,9 +602,19 @@ export default function HomePage() {
     [site, landingLimits],
   );
 
+  /** Skyline / illumination helper for the Sites panel (not the landing-risk score). */
+  const selectedSiteSky = useMemo(
+    () =>
+      computeSiteScore(site, undefined, 0, vehicleMaxSlope, {
+        startDate: stayMetrics.startDate,
+        endDate: stayMetrics.endDate,
+      }),
+    [site, vehicleMaxSlope, stayMetrics.startDate, stayMetrics.endDate],
+  );
 
   const [apiRisk, setApiRisk] = useState<RiskEvaluateResponse | null>(null);
   const [apiRiskError, setApiRiskError] = useState<string | null>(null);
+  const [missionSite, setMissionSite] = useState<MissionSiteResponse | null>(null);
   const [missionMap, setMissionMap] = useState<MissionMapResponse | null>(null);
   const [missionMapError, setMissionMapError] = useState<string | null>(null);
 
@@ -628,6 +644,7 @@ export default function HomePage() {
     let cancelled = false;
     setApiRiskError(null);
     setApiRisk(null);
+    setMissionSite(null);
     setLiveRiskPending(true);
     if (!timelineReady) return;
 
@@ -636,6 +653,7 @@ export default function HomePage() {
     const cached = api.mock ? undefined : getCachedScore(key);
     if (cached) {
       setApiRisk(cached.risk);
+      setMissionSite(cached.missionSite);
       setLiveRiskPending(false);
       return;
     }
@@ -690,6 +708,7 @@ export default function HomePage() {
           };
           saveScore(key, risk, centre);
           setSavedScores((n) => n + 1);
+          setMissionSite(centre);
           setApiRisk(risk);
         })
         .catch((e) => {
@@ -1085,7 +1104,89 @@ export default function HomePage() {
                     <StatusDot kind="est" title="Local estimate" />
                   )}
                 </div>
+
+                <LandingFactorList risk={displayedRisk} />
               </section>
+
+              <section className="hud-section" aria-label="Mission summary">
+                <h3 className="hud-title">
+                  Mission
+                </h3>
+                <dl className="hud-kv">
+                  <div>
+                    <dt>Lunar stay</dt>
+                    <dd>{stayMetrics.shortLabel}</dd>
+                  </div>
+                  <div>
+                    <dt>Moon</dt>
+                    <dd>
+                      {stayMetrics.phaseLabel.split(" · ")[1] ?? stayMetrics.phaseLabel} · {stayMetrics.moonIllumPct}%
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Launch</dt>
+                    <dd>{stayMetrics.departureUtc.slice(0, 16).replace("T", " ")}Z</dd>
+                  </div>
+                </dl>
+              </section>
+
+              <section className="hud-section" aria-label="Surface sky">
+                <h3 className="hud-title">
+                  Sky at the site
+                </h3>
+                <div className="hud-cells cols-2">
+                  {missionSite ? (
+                    <>
+                      <HudCell
+                        label="Sunlight"
+                        value={(missionSite.sun.visibleFraction * 100).toFixed(0)}
+                        unit="%"
+                      />
+                      <HudCell
+                        label="Longest dark"
+                        value={`≤${missionSite.sun.longestHiddenHours.toFixed(1)}`}
+                        unit="h"
+                      />
+                      <HudCell
+                        label="Earth in view"
+                        value={(missionSite.earth.visibleFraction * 100).toFixed(0)}
+                        unit="%"
+                      />
+                      <HudCell
+                        label="Longest no-Earth"
+                        value={`≤${missionSite.earth.longestHiddenHours.toFixed(1)}`}
+                        unit="h"
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <HudCell label="Sunlight" value={String(selectedSiteSky.sunlitPct)} unit="%" />
+                      <HudCell
+                        label="Sun elevation"
+                        value={signed(selectedSiteSky.meanSunElDeg)}
+                        unit="° avg"
+                      />
+                      <HudCell
+                        label="Earth in view"
+                        value={String(selectedSiteSky.earthVisPct)}
+                        unit="%"
+                      />
+                      <HudCell
+                        label="Earth elevation"
+                        value={signed(selectedSiteSky.meanEarthElDeg)}
+                        unit="° avg"
+                      />
+                    </>
+                  )}
+                </div>
+              </section>
+
+              <MissionCheck
+                site={{ latDeg: site.latDeg, lonDeg: site.lonDeg }}
+                siteName={site.name}
+                startUtc={stayMetrics.arrivalUtc}
+                endUtc={stayMetrics.surfaceEndUtc}
+              />
 
               <section className="hud-section hud-list-section" aria-label="Candidate landing sites">
                 <div className="hud-title-row">
@@ -1573,6 +1674,28 @@ export default function HomePage() {
 
 /* ---------- UI Subcomponents ---------- */
 
+/** The four landing factors (weight and score) for the selected site; no pie graphic. */
+function LandingFactorList({ risk }: { risk: LandingRiskResult }) {
+  const items = [
+    { key: "slope", label: "Slope", factor: risk.factors.slope, weight: RISK_WEIGHTS.slope, color: "#82b09a" },
+    { key: "roughness", label: "Roughness", factor: risk.factors.roughness, weight: RISK_WEIGHTS.roughness, color: "#d6c7a1" },
+    { key: "power", label: "Power", factor: risk.factors.power, weight: RISK_WEIGHTS.power, color: "#d6a56a" },
+    { key: "comms", label: "Comms", factor: risk.factors.comms, weight: RISK_WEIGHTS.comms, color: "#7ea3c4" },
+  ] as const;
+  return (
+    <div className="pie-legend factor-list">
+      {items.map((it) => (
+        <div key={it.key} className="pie-legend-row">
+          <span className="pie-dot" style={{ backgroundColor: it.factor.gateFailed ? "#d98a82" : it.color }} />
+          <span className="pie-label">{it.label}</span>
+          <span className="pie-weight">{Math.round(it.weight * 100)}%</span>
+          <strong className="pie-val">{it.factor.gateFailed ? "FAIL" : Math.round(it.factor.score)}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 type HudIconName =
   | "globe"
   | "close"
@@ -1662,6 +1785,18 @@ function HudStatus({
     <span className={`hud-status ${kind}`} title={title}>
       {label}
     </span>
+  );
+}
+
+function HudCell({ label, value, unit }: { label: string; value: string; unit?: string }) {
+  return (
+    <div className="hud-cell">
+      <span className="hud-cell-label">{label}</span>
+      <span className="hud-cell-val">
+        {value}
+        {unit && <small>{unit}</small>}
+      </span>
+    </div>
   );
 }
 
