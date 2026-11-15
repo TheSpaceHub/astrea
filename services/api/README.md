@@ -46,26 +46,6 @@ window or no converged transfer gives 422. The web launch site is Kennedy (`28.5
 the models and the live endpoints against the shared fixtures. After an agreed contract change,
 regenerate response fixtures with `python tools_write_fixtures.py`.
 
-Standalone deploys: the API only reads files inside this folder. `data/spacecraft.json` is a copy of
-`packages/catalog/src/spacecraft.json` (a test fails if they differ; copy it over after catalog edits),
-and `LUNAR_SPACECRAFT_CATALOG` can point elsewhere. Repo-only inputs (pipeline skylines and DEMs) are
-used when the API runs inside the monorepo, or via `LUNAR_HORIZONS_DIR` / `LUNAR_DEM_DIR`.
-
-Deploying (Google Cloud Run, recommended): `Dockerfile` here builds an image with the NAIF kernels
-baked in (the API needs no network at runtime). With the Google Cloud CLI logged in and a project
-selected (`gcloud auth login`, `gcloud config set project <PROJECT_ID>`), from the repo root:
-
-```bash
-gcloud run deploy lunar-planner-api --source services/api --region europe-west1 \
-  --cpu 2 --memory 2Gi --min-instances 1 --timeout 300 \
-  --allow-unauthenticated --set-env-vars "CORS_ORIGINS=*"
-```
-
-`--min-instances 1` keeps one instance warm (no cold starts) and is billed while idle; drop it to
-scale to zero. The command prints the service URL; put it in the web project's
-`NEXT_PUBLIC_API_URL` and redeploy the web app. Rerun the same command after API changes.
-Local check: `docker build -t lunar-planner-api . && docker run -p 8080:8080 lunar-planner-api`.
-
 Deploying (Render): `render.yaml` at the repo root is a Render Blueprint for this API. Its build
 step runs `python tools_download_kernels.py`, so every deploy ships with the ~45 MB of NAIF kernels
 already on disk; requests never download anything. Set `CORS_ORIGINS` to the web app's URL, then
