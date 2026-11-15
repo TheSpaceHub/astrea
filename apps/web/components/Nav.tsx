@@ -5,9 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppState } from "@/lib/app-state";
 import { api } from "@/lib/api";
-
-/** Astrea wordmark, apps/web/public/brand. */
-const LOGO_SRC = "/brand/astrea-logo.svg";
+import { BrandLogo } from "./BrandLogo";
 
 /** Line icons for the nav squares, 24px grid, drawn with currentColor. */
 const ICONS = {
@@ -108,8 +106,7 @@ export function Nav() {
   return (
     <nav className={isFullBleed ? "side-nav floating" : "side-nav"}>
       <Link href="/" className="brand" onClick={() => resetView()} aria-label="Astrea, home">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={LOGO_SRC} alt="Astrea" className="brand-logo" width={154} height={36} />
+        <BrandLogo />
       </Link>
 
       <div className="nav-main" aria-label="Main navigation">

@@ -22,7 +22,6 @@ const CARD: Record<Level, string> = { go: s.go, marginal: s.marginal, "no-go": s
 const LVL: Record<Level, string> = { go: s.lvlGo, marginal: s.lvlMarginal, "no-go": s.lvlNogo };
 
 const fmtH = (h: number | null) => (h === null ? "none" : h >= 48 ? `${(h / 24).toFixed(1)} d` : `${h.toFixed(1)} h`);
-const fmtPrecision = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(m % 1000 ? 2 : 0)} km` : `${m} m`);
 const fmtDate = (utc: string) => utc.slice(5, 10).replace("-", "/");
 
 /** Level of a value measured against a limit, with the same margin rule as evaluate(). */
@@ -74,7 +73,6 @@ export function MissionCheck({ site, siteName, startUtc, endUtc }: MissionCheckP
   const mission = launchVehicle?.mission ?? MISSION_DEFAULT;
   const [light, setLight] = useState<LightStats | null>(null);
   const [slope, setSlope] = useState<number | null>(null);
-  const [points, setPoints] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -115,7 +113,6 @@ export function MissionCheck({ site, siteName, startUtc, endUtc }: MissionCheckP
         setError(siteRes.reason instanceof Error ? siteRes.reason.message : String(siteRes.reason));
       }
       setSlope(slopeRes.status === "fulfilled" && slopeRes.value >= 0 ? slopeRes.value : null);
-      setPoints(pts.length);
       setLoading(false);
     })();
     return () => {
@@ -128,10 +125,6 @@ export function MissionCheck({ site, siteName, startUtc, endUtc }: MissionCheckP
 
   // Passing findings repeat the gauges; only warnings get a line.
   const alerts = verdict ? verdict.findings.filter((f) => f.level !== "go") : [];
-  const footHint =
-    `Footprint ±${fmtPrecision(mission.precisionM)} · light: worst of ${points} point${points > 1 ? "s" : ""}` +
-    " · slope: global 4k map (~2.7 km/px), a coarse screen." +
-    (api.mock ? " Mock data: fixtures hold one Apollo-11 month, whatever the site." : "");
 
   return (
     <section className={`hud-section ${s.card} ${verdict ? CARD[verdict.level] : ""}`} aria-label="Landing check" aria-busy={loading}>
@@ -205,11 +198,11 @@ export function MissionCheck({ site, siteName, startUtc, endUtc }: MissionCheckP
         </ul>
       )}
 
-      <p className={s.foot} title={footHint}>
-        <span>Footprint ±{fmtPrecision(mission.precisionM)}</span>
-        <span>{points} {points > 1 ? "points" : "point"}</span>
-        {api.mock && <span>mock data</span>}
-      </p>
+      {api.mock && (
+        <p className={s.foot}>
+          <span>mock data</span>
+        </p>
+      )}
     </section>
   );
 }

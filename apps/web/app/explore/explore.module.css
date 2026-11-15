@@ -128,9 +128,19 @@
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
 }
 .exit {
-  padding: 7px 12px; border-radius: 0;
-  background: rgba(20, 21, 25, 0.74); color: #eef0f4; border: 1px solid rgba(255, 255, 255, 0.2);
-  font-size: 10px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; cursor: pointer;
+  min-height: 34px;
+  min-width: 34px;
+  padding: 6px 10px;
+  border-radius: 0;
+  background: rgba(20, 21, 25, 0.74);
+  color: #eef0f4;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 16px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 .exit:hover { border-color: rgba(255, 255, 255, 0.5); }
 .actionActive { background: rgba(251, 191, 36, 0.16); border-color: rgba(251, 191, 36, 0.6); color: #fde68a; }
