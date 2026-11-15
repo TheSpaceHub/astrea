@@ -15,6 +15,5 @@
  },
  "layer": "pass",
  "top": 5,
- "maxImageWidth": 1024,
- "exact": true
+ "maxImageWidth": 1024
 }
