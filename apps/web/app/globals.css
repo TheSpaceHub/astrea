@@ -292,6 +292,9 @@ main:has(> .stage) {
 .panel-toggle-btn:hover {
   border-color: var(--border-active);
 }
+.panel-toggle-label {
+  display: none;
+}
 
 .minimal-panel {
   position: fixed;
@@ -2107,20 +2110,58 @@ nav.side-nav.floating + main .panel { padding-top: calc(var(--nav-h) + 14px); }
   .fullbleed-shell {
     position: relative;
     height: auto;
-    min-height: 100vh;
+    min-height: calc(100dvh - 59px);
     overflow: visible;
     display: flex;
     flex-direction: column;
   }
   .fullbleed-stage {
+    order: 1;
     position: relative;
-    height: 58vh;
+    height: 52dvh;
+    min-height: 280px;
+  }
+  .fullbleed-shell:not(:has(.minimal-panel)) .fullbleed-stage {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 62dvh;
+  }
+  .time-bar-wrap,
+  .time-bar-wrap.with-panel {
+    order: 2;
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
+    margin: 8px 10px;
+  }
+  .time-bar {
+    width: 100%;
+    padding: 8px 10px;
+    gap: 6px 10px;
   }
   .panel-toggle-btn {
-    display: none;
+    order: 3;
+    position: relative;
+    top: auto;
+    right: auto;
+    width: calc(100% - 20px);
+    height: 38px;
+    margin: 0 10px 10px;
+    border-radius: 10px;
+    display: inline-flex;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: #eef0f4;
+  }
+  .panel-toggle-label {
+    display: inline;
   }
   .minimal-panel,
   .minimal-panel.plan-panel {
+    order: 4;
     position: relative;
     top: auto;
     right: auto;
@@ -2128,20 +2169,18 @@ nav.side-nav.floating + main .panel { padding-top: calc(var(--nav-h) + 14px); }
     width: auto;
     height: auto;
     max-height: none;
+    overflow: visible;
     padding-top: 0;
     border-radius: 12px;
     border: 1px solid rgba(255, 255, 255, 0.09);
-    margin: 10px;
+    margin: 0 10px 16px;
   }
-  .time-bar-wrap,
-  .time-bar-wrap.with-panel {
-    position: relative;
-    top: auto;
-    left: auto;
-    right: auto;
-    margin: 10px 10px 0;
+  .minimal-panel .panel-body {
+    overflow: visible;
+    max-height: none;
   }
   .launch-visor {
+    order: 5;
     position: relative;
     left: auto;
     bottom: auto;
