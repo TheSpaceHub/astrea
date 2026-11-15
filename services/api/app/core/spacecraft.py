@@ -1,10 +1,6 @@
 """Load spacecraft mass / Isp from the shared catalog (packages/catalog, also used by the web app).
 
-Catalog lookup, first match wins:
-  LUNAR_SPACECRAFT_CATALOG             explicit path
-  <repo>/packages/catalog/src/...      when the API runs inside the monorepo
-  services/api/data/spacecraft.json    bundled copy for standalone deploys; a test keeps it
-                                       identical to the shared catalog
+Catalog: LUNAR_SPACECRAFT_CATALOG if set, else <repo>/packages/catalog/src/spacecraft.json.
 """
 from __future__ import annotations
 
@@ -15,9 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..models import MassOverrides
-from .paths import API_ROOT, repo_root
-
-BUNDLED_CATALOG = API_ROOT / "data" / "spacecraft.json"
+from .paths import repo_root
 
 
 def catalog_path() -> Path:
@@ -25,11 +19,9 @@ def catalog_path() -> Path:
     if env:
         return Path(env)
     repo = repo_root()
-    if repo is not None:
-        shared = repo / "packages" / "catalog" / "src" / "spacecraft.json"
-        if shared.is_file():
-            return shared
-    return BUNDLED_CATALOG
+    if repo is None:
+        raise FileNotFoundError("spacecraft catalog not found: run the API inside the repo or set LUNAR_SPACECRAFT_CATALOG")
+    return repo / "packages" / "catalog" / "src" / "spacecraft.json"
 
 # Standard gravity for rocket equation (km/s²) so Δv in km/s matches propellant in kg.
 G0_KM_S2 = 9.80665e-3
