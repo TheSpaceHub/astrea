@@ -10,7 +10,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } fr
 import { useFrame } from "@react-three/fiber";
 import { Html, Line, useTexture } from "@react-three/drei";
 import {
-  BackSide, BufferGeometry, ClampToEdgeWrapping, Color, DataTexture, Float32BufferAttribute, Group,
+  BufferGeometry, ClampToEdgeWrapping, Color, DataTexture, Float32BufferAttribute, Group,
   InstancedMesh, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, MeshStandardMaterial,
   NoColorSpace, NormalBlending, Object3D, PlaneGeometry, RGBAFormat, RepeatWrapping, SRGBColorSpace,
   ShaderMaterial, SphereGeometry, UnsignedByteType, Vector2, type Texture,
@@ -193,12 +193,19 @@ function tileNoise(u: number, v: number, period: number, seed: number): number {
   return (a * (1 - ux) + b * ux) * (1 - uy) + (c * (1 - ux) + d * ux) * uy;
 }
 
+function isMobileDevice(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia?.("(pointer: coarse)").matches || window.innerWidth <= 820;
+}
+
 function getRegolithPbr(): RegolithPbr {
   if (cachedPbr) return cachedPbr;
-  const N = 512;
+  const mobile = isMobileDevice();
+  const N = mobile ? 256 : 512;
+  const octaves = mobile ? 6 : 7;
   const height = new Float32Array(N * N);
 
-  // 6-octave periodic fBm + fine mineral grit
+  // Periodic fBm + fine mineral grit
   for (let y = 0; y < N; y += 1) {
     const v = y / N;
     for (let x = 0; x < N; x += 1) {
@@ -206,13 +213,13 @@ function getRegolithPbr(): RegolithPbr {
       let sum = 0;
       let amp = 0.45;
       let period = 8;
-      for (let oct = 0; oct < 7; oct += 1) {
+      for (let oct = 0; oct < octaves; oct += 1) {
         sum += amp * tileNoise(u, v, period, 101 + oct * 37);
         period *= 2;
         amp *= 0.56;
       }
       // Subtle clod/pebble micro-texture without single-pixel white-noise spikes
-      const grit = tileNoise(u, v, 192, 991) * 0.06 + tileHash(x, y, N, 991) * 0.02;
+      const grit = tileNoise(u, v, mobile ? 128 : 192, 991) * 0.06 + tileHash(x, y, N, 991) * 0.02;
       height[y * N + x] = sum + grit;
     }
   }
@@ -459,7 +466,7 @@ function regolithMaterial(map: Texture | null, survey: { value: number }, horizo
 function prepareGlobal(texture: Texture) {
   texture.colorSpace = SRGBColorSpace;
   texture.wrapS = RepeatWrapping;
-  texture.anisotropy = 8;
+  texture.anisotropy = isMobileDevice() ? 2 : 8;
   texture.needsUpdate = true;
 }
 
@@ -638,14 +645,22 @@ function Earth({ position }: { position: Vec3 }) {
   });
   return (
     <group ref={group} position={position}>
-      <mesh>
-        <sphereGeometry args={[SKY_M * 0.0166, 96, 64]} />
-        <meshStandardMaterial map={earth} roughness={1} />
+      <mesh renderOrder={1}>
+        <sphereGeometry args={[SKY_M * 0.0166, 48, 32]} />
+        <meshStandardMaterial
+          map={earth}
+          emissive="#1a2a44"
+          emissiveMap={earth}
+          emissiveIntensity={0.22}
+          roughness={1}
+          depthWrite={false}
+        />
       </mesh>
-      <mesh scale={1.035}>
-        <sphereGeometry args={[SKY_M * 0.0166, 64, 48]} />
+      <mesh scale={1.035} renderOrder={2}>
+        <sphereGeometry args={[SKY_M * 0.0166, 48, 32]} />
         <shaderMaterial
-          side={BackSide} transparent depthWrite={false}
+          transparent
+          depthWrite={false}
           vertexShader="varying vec3 n; varying vec3 v; void main(){ vec4 p=modelViewMatrix*vec4(position,1.0); n=normalize(normalMatrix*normal); v=normalize(-p.xyz); gl_Position=projectionMatrix*p; }"
           fragmentShader="varying vec3 n; varying vec3 v; void main(){ float r=pow(1.0-max(dot(normalize(n),normalize(v)),0.0),3.0); gl_FragColor=vec4(0.18,0.5,1.0,r*0.52); }"
         />
@@ -917,6 +932,7 @@ export function SurfaceWorld({
   const earthUp = sample ? sample.earth.elDeg > 0 : true;
   const sunRadius = SKY_M * 0.00465;
   const sunSprite = useMemo(() => createSunSprite(), []);
+  const isMobile = useMemo(() => isMobileDevice(), []);
   useEffect(() => () => sunSprite.material.dispose(), [sunSprite]);
   return (
     <>
@@ -925,10 +941,10 @@ export function SurfaceWorld({
       <ambientLight intensity={0.003} />
       <hemisphereLight args={["#9fb6dc", "#141517", sunUp ? 0.012 + 0.015 * (1 - sunFade) : earthUp ? 0.07 : 0.008]} />
       <directionalLight position={sunLight} intensity={sunUp ? 4.4 * sunFade : 0} color="#fafafa" castShadow={sunUp}
-        shadow-mapSize-width={2048} shadow-mapSize-height={2048}
-        shadow-camera-left={-85} shadow-camera-right={85}
-        shadow-camera-top={85} shadow-camera-bottom={-85}
-        shadow-camera-near={10} shadow-camera-far={14000}
+        shadow-mapSize-width={isMobile ? 512 : 1024} shadow-mapSize-height={isMobile ? 512 : 1024}
+        shadow-camera-left={-30} shadow-camera-right={30}
+        shadow-camera-top={30} shadow-camera-bottom={-30}
+        shadow-camera-near={5500} shadow-camera-far={6500}
         shadow-bias={-0.00015} shadow-normalBias={0.01} />
       <directionalLight position={earthLight} intensity={earthUp ? (sunUp ? 0.07 : 0.22) : 0} color="#a9c4ff" />
       {ground && (
