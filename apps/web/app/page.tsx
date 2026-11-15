@@ -3,7 +3,7 @@
  * Home: full-screen 3D Moon with Sites/Layers panel. Landing viability uses
  * contracts/risk.ts gates + margins (also POST /risk); globe keeps existing overlays.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { sites, spacecraftById } from "@lunar/catalog";
 import type { SpaceCameraFocus } from "@lunar/scene3d";
 import {
@@ -35,7 +35,6 @@ import { landingLimitsFromMission, MISSION_DEFAULT } from "@/lib/mission";
 import { getCachedScore, saveScore, scoreKey, type ScoreMission } from "@/lib/live-score-cache";
 import { architectureById } from "@/data/lunarArchitectures";
 import { liftoffTWR } from "@/data/rocketsData";
-import { fmtEn } from "@/data/rocketsDataEn";
 import {
   stayBodiesUtcs,
   FIXED_LAUNCH_SITE,
@@ -57,11 +56,22 @@ type CategoryFilter = "all" | Site["category"];
 const SHORT_LAYER_LABELS: Record<Layer["id"], string> = {
   risk: "Risk",
   illumination: "Solar",
-  earth_visibility: "Earth DTE",
+  earth_visibility: "Earth",
   slope: "Slope",
   roughness: "Rough",
   elevation: "Elevation",
 };
+
+const LAYER_ICONS: Record<Layer["id"], HudIconName> = {
+  risk: "target",
+  illumination: "sun",
+  earth_visibility: "antenna",
+  slope: "slope",
+  roughness: "rough",
+  elevation: "elevation",
+};
+
+const signed = (v: number) => `${v >= 0 ? "+" : ""}${v}`;
 
 function formatLatLon(latDeg: number, lonDeg: number): string {
   const latStr = `${Math.abs(latDeg).toFixed(1)}°${latDeg >= 0 ? "N" : "S"}`;
@@ -70,9 +80,9 @@ function formatLatLon(latDeg: number, lonDeg: number): string {
 }
 
 const PASS_LEGEND_LABELS: Record<string, string> = {
-  pass: "meets all limits",
-  fail: "fails a limit",
-  tooSteep: "too steep",
+  pass: "Pass",
+  fail: "Fail",
+  tooSteep: "Too steep",
 };
 
 function formatLegendValue(v: number | null | undefined): string {
@@ -259,7 +269,6 @@ export default function HomePage() {
     setHasSelectedVehicle,
     isCustomVehicle,
     customVehicle,
-    setVehicleModalOpen,
     launchVehicle,
     activeLayerId,
     setActiveLayerId,
@@ -689,9 +698,9 @@ export default function HomePage() {
   const riskScoring = !api.mock && liveRiskPending && !apiRisk;
   const riskUnavailable = !api.mock && !liveRiskPending && !apiRisk;
   const riskHeadline = riskScoring
-    ? "Scoring live…"
+    ? "Scoring…"
     : riskUnavailable
-      ? "Live score unavailable"
+      ? "No live score"
       : displayedRisk.suitable
         ? `${Math.round(displayedRisk.viability)} / 100`
         : `NO-GO · ${displayedRisk.failedGates.join(", ") || "gates"}`;
@@ -873,20 +882,19 @@ export default function HomePage() {
       {!panelOpen && (
         <button
           type="button"
-          className="panel-toggle-btn"
+          className="panel-toggle-btn hud-reopen-btn"
           onClick={() => setPanelOpen(true)}
           aria-label="Show telemetry panel"
           title="Show panel"
         >
-          ☰
+          <HudIcon name="panel" />
         </button>
       )}
 
       {panelOpen && (
-        <aside className="minimal-panel" aria-label="Mission telemetry and risk">
-          {/* Clean Top-Bar Controls */}
-          <div className="panel-header-bar">
-            <div className="panel-tabs" role="tablist">
+        <aside className="minimal-panel hud-panel" aria-label="Mission telemetry and risk">
+          <div className="hud-header">
+            <div className="hud-tabs" role="tablist">
               <button
                 type="button"
                 role="tab"
@@ -909,7 +917,7 @@ export default function HomePage() {
 
             <button
               type="button"
-              className={`globe-overlay-pill ${is3DHeatmapActive ? "active" : ""}`}
+              className={`hud-text-btn ${is3DHeatmapActive ? "active" : ""}`}
               onClick={() => {
                 if (panelTab === "risk") {
                   setPanelTab("sites");
@@ -918,131 +926,140 @@ export default function HomePage() {
                   setShowRiskOverlay3D(!showRiskOverlay3D);
                 }
               }}
-              title="Toggle risk heatmap projection directly on the 3D Moon"
+              aria-pressed={is3DHeatmapActive}
+              title="Show or hide the risk heatmap on the 3D Moon"
             >
-              3D Map
+              <HudIcon name="globe" />
+              Moon heatmap
             </button>
 
             <button
               type="button"
-              className="panel-close-btn"
+              className="hud-icon-btn"
               onClick={() => setPanelOpen(false)}
               aria-label="Close panel"
               title="Close panel"
             >
-              ✕
+              <HudIcon name="close" />
             </button>
           </div>
 
           {panelTab === "sites" && (
-            <div className="panel-body">
-              {/* Selected Site & Pie Chart Breakdown */}
-              <section className="sidebar-section" aria-label="Selected site summary">
-                <div className="site-header-minimal">
-                  <div>
-                    <h2>{site.name}</h2>
-                    <p className="site-sub-minimal">
-                      {SITE_CATEGORY_LABELS[site.category]} · {formatLatLon(site.latDeg, site.lonDeg)}
-                    </p>
-                  </div>
+            <div className="panel-body hud-body">
+              <section className="hud-section" aria-label="Selected site summary">
+                <div className="hud-site-head">
+                  <h2 title={site.name}>{site.name}</h2>
+                  {apiRisk && !apiRisk.placeholder ? null : riskScoring ? (
+                    <HudStatus
+                      kind="busy"
+                      label="Scoring…"
+                      title="Querying /mission/site (~30–60 s). Values shown are a local placeholder until it returns."
+                    />
+                  ) : (
+                    <HudStatus
+                      kind="est"
+                      label="Estimate"
+                      title={apiRisk?.notes ?? "Landing viability from craft gates + margins (slope / roughness / power / comms)."}
+                    />
+                  )}
+                </div>
+                <div className="hud-site-meta">
+                  <span>{SITE_CATEGORY_LABELS[site.category]}</span>
+                  <span className="hud-mono">{formatLatLon(site.latDeg, site.lonDeg)}</span>
                 </div>
 
                 <LandingRiskPieChart risk={displayedRisk} />
-                <p className="layer-desc" style={{ marginTop: 6 }}>
-                  {apiRisk && !apiRisk.placeholder ? (
-                    <span className="tag">live</span>
-                  ) : riskScoring ? (
-                    <span className="tag">scoring…</span>
-                  ) : (
-                    <span className="tag">placeholder</span>
-                  )}{" "}
-                  {riskScoring
-                    ? "Querying /mission/site (~30–60 s). Values shown are a local placeholder until it returns."
-                    : (apiRisk?.notes ??
-                      "Landing viability from craft gates + margins (slope / roughness / power / comms).")}
-                </p>
                 {apiRiskError && (
-                  <p className="layer-desc" style={{ color: "#d98a82" }}>
-                    Risk API: {apiRiskError}
+                  <p className="hud-error" title={apiRiskError}>
+                    Risk API · {apiRiskError}
                   </p>
                 )}
               </section>
 
-              {/* Minimal Mission Summary */}
-              <section className="sidebar-section mission-kv-list" aria-label="Mission summary">
-                <div className="mission-kv-row">
-                  <span className="kv-label">Spacecraft</span>
-                  <span className="kv-val">
-                    {activeArch && launchVehicle
-                      ? `${activeArch.code} · ${fmtEn(launchVehicle.massT, 0)} t · TWR ${fmtEn(vehicleTwr ?? 0, 2)}`
-                      : "Not configured"}
-                  </span>
-                  <button
-                    type="button"
-                    className="text-action-btn"
-                    onClick={() => setVehicleModalOpen(true)}
-                  >
-                    {activeArch ? "Edit" : "Configure →"}
-                  </button>
-                </div>
-
-                <div className="mission-kv-row">
-                  <span className="kv-label">Lunar Stay</span>
-                  <span className="kv-val">
-                    {stayMetrics.shortLabel} · {stayMetrics.phaseLabel.split(" · ")[1] ?? stayMetrics.phaseLabel} (
-                    {stayMetrics.moonIllumPct}% lit)
-                    {stayMetrics.eclipseLabel ? ` · ${stayMetrics.eclipseLabel}` : ""}
-                  </span>
-                </div>
-
-                <div className="mission-kv-row">
-                  <span className="kv-label">Surface Sky</span>
-                  <span className="kv-val">
-                    {missionSite ? (
-                      <>
-                        Sun {(missionSite.sun.visibleFraction * 100).toFixed(0)}% · dark ≤{" "}
-                        {missionSite.sun.longestHiddenHours.toFixed(1)} h · DTE{" "}
-                        {(missionSite.earth.visibleFraction * 100).toFixed(0)}% · blackout ≤{" "}
-                        {missionSite.earth.longestHiddenHours.toFixed(1)} h
-                        {missionSite.skyline ? ` · skyline ${missionSite.skyline.source}` : ""}
-                      </>
-                    ) : (
-                      <>
-                        Sun {selectedSiteSky.sunlitPct}% ({selectedSiteSky.meanSunElDeg >= 0 ? "+" : ""}
-                        {selectedSiteSky.meanSunElDeg}°) · DTE {selectedSiteSky.earthVisPct}% (
-                        {selectedSiteSky.meanEarthElDeg >= 0 ? "+" : ""}
-                        {selectedSiteSky.meanEarthElDeg}°)
-                      </>
-                    )}
-                  </span>
-                </div>
-
-                <div className="mission-kv-row">
-                  <span className="kv-label">Launch</span>
-                  <span className="kv-val">
-                    {effectiveDepartureUtc.slice(0, 16).replace("T", " ")}Z
-                    {selectedWindow ? ` · Az ${selectedWindow.azimuthDeg.toFixed(0)}°` : ""} · KSC
-                  </span>
-                </div>
-
-                {traj && (
-                  <div className="mission-kv-row">
-                    <span className="kv-label">Trajectory</span>
-                    <span className="kv-val">
-                      KSC → {site.name} · Δv {traj.totalDeltaVKmS.toFixed(2)} km/s
-                    </span>
+              <section className="hud-section" aria-label="Mission summary">
+                <h3 className="hud-title">Mission</h3>
+                <dl className="hud-kv">
+                  <div>
+                    <dt>Lunar stay</dt>
+                    <dd>{stayMetrics.shortLabel}</dd>
                   </div>
-                )}
-
-                {liveTelemetry && (launched || progress > 0) && (
-                  <div className="mission-kv-row kv-advanced">
-                    <span className="kv-label">In Flight</span>
-                    <span className="kv-val">
-                      {liveTelemetry.velocityKmS.toFixed(2)} km/s · {liveTelemetry.accelMS2.toFixed(1)} m/s² · Fuel{" "}
-                      {liveTelemetry.fuelPct.toFixed(0)}%
-                    </span>
+                  <div>
+                    <dt>Moon phase</dt>
+                    <dd title={stayMetrics.eclipseLabel ?? undefined}>
+                      {stayMetrics.phaseLabel.split(" · ")[1] ?? stayMetrics.phaseLabel} · {stayMetrics.moonIllumPct}% lit
+                      {stayMetrics.eclipseLabel ? ` · ${stayMetrics.eclipseLabel}` : ""}
+                    </dd>
                   </div>
-                )}
+                  <div>
+                    <dt>Launch</dt>
+                    <dd title={activeLaunchSite.name}>
+                      {effectiveDepartureUtc.slice(0, 16).replace("T", " ")}Z
+                      {selectedWindow ? ` · Az ${selectedWindow.azimuthDeg.toFixed(0)}°` : ""}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+
+              <section className="hud-section" aria-label="Surface sky">
+                <h3 className="hud-title">
+                  Sky at the site
+                  {missionSite?.skyline && (
+                    <span className="hud-title-meta" title="Skyline source">
+                      {missionSite.skyline.source}
+                    </span>
+                  )}
+                </h3>
+                <div className="hud-cells cols-2">
+                  {missionSite ? (
+                    <>
+                      <HudCell
+                        label="Sunlight"
+                        value={(missionSite.sun.visibleFraction * 100).toFixed(0)}
+                        unit="% of the stay"
+                      />
+                      <HudCell
+                        label="Longest dark"
+                        value={`≤${missionSite.sun.longestHiddenHours.toFixed(1)}`}
+                        unit="h"
+                        hint="Longest stretch without Sun"
+                      />
+                      <HudCell
+                        label="Earth in view"
+                        value={(missionSite.earth.visibleFraction * 100).toFixed(0)}
+                        unit="% of the stay"
+                        hint="Direct-to-Earth visibility"
+                      />
+                      <HudCell
+                        label="Longest no-Earth"
+                        value={`≤${missionSite.earth.longestHiddenHours.toFixed(1)}`}
+                        unit="h"
+                        hint="Longest stretch without Earth link"
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <HudCell label="Sunlight" value={String(selectedSiteSky.sunlitPct)} unit="% of the stay" />
+                      <HudCell
+                        label="Sun elevation"
+                        value={signed(selectedSiteSky.meanSunElDeg)}
+                        unit="° avg"
+                        hint="Mean Sun elevation above the horizon"
+                      />
+                      <HudCell
+                        label="Earth in view"
+                        value={String(selectedSiteSky.earthVisPct)}
+                        unit="% of the stay"
+                        hint="Direct-to-Earth visibility"
+                      />
+                      <HudCell
+                        label="Earth elevation"
+                        value={signed(selectedSiteSky.meanEarthElDeg)}
+                        unit="° avg"
+                        hint="Mean Earth elevation above the horizon"
+                      />
+                    </>
+                  )}
+                </div>
               </section>
 
               <MissionCheck
@@ -1052,13 +1069,14 @@ export default function HomePage() {
                 endUtc={stayMetrics.surfaceEndUtc}
               />
 
-              {/* Full-Height Candidate Sites List */}
-              <section className="sidebar-list-section" aria-label="Candidate landing sites">
-                <div className="section-head-row">
-                  <span className="micro-label">SITES ({rankedSites.length})</span>
+              <section className="hud-section hud-list-section" aria-label="Candidate landing sites">
+                <div className="hud-title-row">
+                  <h3 className="hud-title">
+                    Landing sites <span className="hud-count">{rankedSites.length}</span>
+                  </h3>
                   <select
                     aria-label="Filter category"
-                    className="compact-select"
+                    className="hud-select"
                     value={categoryFilter}
                     onChange={(e) => setCategoryFilter(e.target.value as CategoryFilter)}
                   >
@@ -1071,18 +1089,19 @@ export default function HomePage() {
                   </select>
                 </div>
 
-                <div className="site-list-pro">
+                <div className="hud-site-list">
                   {rankedSites.map(({ site: s, risk, live }, idx) => (
                     <button
                       key={s.id}
                       type="button"
-                      className={`site-pro-row ${s.id === site.id ? "selected" : ""}`}
+                      className={`hud-site-row ${s.id === site.id ? "selected" : ""}`}
                       onClick={() => setSiteId(s.id)}
+                      title={s.name}
                     >
-                      <span className="pro-rank">{String(idx + 1).padStart(2, "0")}</span>
-                      <span className="pro-site-name">{s.name}</span>
+                      <span className="hud-rank">{String(idx + 1).padStart(2, "0")}</span>
+                      <span className="hud-site-name">{s.name}</span>
                       <span
-                        className={`pro-score-val ${live ? "" : "estimate"}`}
+                        className={`hud-score ${live ? "" : "estimate"}`}
                         style={{ color: getScoreStroke(risk.viability, risk.suitable) }}
                         title={live ? "Live score from /mission/site" : "Local estimate; select the site for its live score"}
                       >
@@ -1096,225 +1115,249 @@ export default function HomePage() {
           )}
 
           {panelTab === "risk" && (
-            <div className="panel-body panel-body-risk">
-              <div className="section-head-row">
-                <span className="micro-label">GLOBAL RISK LAYER</span>
-                <button
-                  type="button"
-                  className={`mini-switch ${is3DHeatmapActive ? "on" : ""}`}
-                  onClick={() => setShowRiskOverlay3D(!showRiskOverlay3D)}
-                  title="Project this layer onto the 3D Moon sphere"
-                >
-                  3D Globe: {is3DHeatmapActive ? "ON" : "AUTO"}
-                </button>
-              </div>
-
-              <div className="layer-row">
-                {layerOptions.map((layer) => (
-                  <button
-                    key={layer.id}
-                    type="button"
-                    className={activeLayerMeta.id === layer.id ? "chip active" : "chip"}
-                    onClick={() => setActiveLayerId(layer.id)}
-                  >
-                    {SHORT_LAYER_LABELS[layer.id]}
-                    {layer.isPlaceholder && !layerIsLive(layer) ? "*" : ""}
-                  </button>
-                ))}
-              </div>
-
-              <p className="layer-desc">
-                {liveLayerImage ? (
-                  <span className="tag">live</span>
-                ) : activeLayerIsLive && missionMapBusy ? (
-                  <span className="tag">loading</span>
-                ) : !activeLayerIsLive && activeLayerMeta.isPlaceholder ? (
-                  <span className="tag">placeholder</span>
-                ) : null}{" "}
-                {activeLayerIsLive ? activeLayerMeta.liveDescription : activeLayerMeta.description}
-              </p>
-              {activeLayerIsLive && missionMapError && !liveLayerImage && (
-                <p className="layer-desc" style={{ color: "#d98a82" }}>
-                  {missionMapError}
-                </p>
-              )}
-
-              {liveLayerImage && missionMap ? (
-                <LiveLayerMap
-                  src={liveLayerImage.src}
-                  alt={liveLayerImage.description}
-                  region={missionMap.region}
-                  aspectRatio={`${missionMap.imageWidth} / ${missionMap.imageHeight}`}
-                  sites={sites}
-                  selectedSiteId={site.id}
-                  onSelectSite={setSiteId}
-                  highlights={globeHighlights ?? []}
-                  footerLeft={
-                    liveLayerImage.layer === "pass"
-                      ? `${missionMap.cells.passing.toLocaleString()} / ${missionMap.cells.total.toLocaleString()} cells pass`
-                      : site.name
-                  }
-                  footerRight={riskHeadline}
-                  footerColor={
-                    riskScoring || riskUnavailable
-                      ? undefined
-                      : getScoreStroke(displayedRisk.viability, displayedRisk.suitable)
-                  }
-                />
-              ) : activeLayerIsLive ? (
-                <div className="risk-map-box">
-                  <div
-                    className="risk-map-canvas-wrap"
-                    style={{
-                      aspectRatio: "2 / 1",
-                      display: "grid",
-                      placeItems: "center",
-                      padding: "1rem",
-                      textAlign: "center",
-                      opacity: 0.85,
-                    }}
-                  >
-                    <p className="layer-desc" style={{ margin: 0 }}>
-                      {mapWaitingForScore
-                        ? "Scoring the selected site first; the whole-Moon map starts right after (the server runs one job at a time)."
-                        : missionMapBusy
-                        ? "Computing the whole-Moon map for this stay (~40 s). Every live layer comes from this one job."
-                        : missionMapError
-                          ? "Live map unavailable. Landing Viability below is still scored live."
-                          : "Waiting for the live map…"}
-                    </p>
-                  </div>
-                  <div className="risk-map-footer">
-                    <span className="risk-map-footer-site">{site.name}</span>
-                    <span
-                      className="risk-map-footer-score"
-                      style={{
-                        color:
-                          riskScoring || riskUnavailable
-                            ? undefined
-                            : getScoreStroke(displayedRisk.viability, displayedRisk.suitable),
-                      }}
-                    >
-                      {riskHeadline}
-                    </span>
-                  </div>
+            <div className="panel-body hud-body">
+              <section className="hud-section" aria-label="Global risk layer">
+                <div className="hud-title-row">
+                  <h3 className="hud-title">
+                    Map layer
+                    {liveLayerImage ? null : activeLayerIsLive && missionMapBusy ? (
+                      <HudStatus kind="busy" label="Loading…" title={activeLayerMeta.liveDescription} />
+                    ) : !activeLayerIsLive && activeLayerMeta.isPlaceholder ? (
+                      <HudStatus kind="est" label="Estimate" title={activeLayerMeta.description} />
+                    ) : null}
+                  </h3>
                 </div>
-              ) : (
-                <SelenographicRiskMap
-                  layerId={activeLayerMeta.id}
-                  rankedSites={allRankedSites}
-                  selectedSiteId={site.id}
-                  onSelectSite={setSiteId}
-                  subSolar={stayMetrics.subSolar}
-                  subEarth={stayMetrics.subEarth}
-                />
-              )}
 
-              {liveLayerImage ? (
-                liveLayerImage.colors ? (
-                  <div className="legend-bar-wrap">
-                    <div className="legend-labels" style={{ justifyContent: "flex-start", gap: 12, flexWrap: "wrap" }}>
+                <div className="hud-seg" role="group" aria-label="Layer">
+                  {layerOptions.map((layer) => (
+                    <button
+                      key={layer.id}
+                      type="button"
+                      className={activeLayerMeta.id === layer.id ? "active" : ""}
+                      onClick={() => setActiveLayerId(layer.id)}
+                      aria-pressed={activeLayerMeta.id === layer.id}
+                      title={`${layer.title}: ${layerIsLive(layer) ? layer.liveDescription : layer.description}`}
+                    >
+                      <HudIcon name={LAYER_ICONS[layer.id]} />
+                      <span>{SHORT_LAYER_LABELS[layer.id]}</span>
+                      {layer.isPlaceholder && !layerIsLive(layer) ? <sup>*</sup> : null}
+                    </button>
+                  ))}
+                </div>
+
+                {activeLayerIsLive && missionMapError && !liveLayerImage && (
+                  <p className="hud-error" title={missionMapError}>
+                    {missionMapError}
+                  </p>
+                )}
+
+                <label className="hud-toggle" title="Paint this layer on the 3D Moon behind the panel">
+                  <span className="hud-toggle-text">
+                    Show heatmap on the 3D Moon
+                    <small>{showRiskOverlay3D ? "Stays on after you leave Layers" : "Only while Layers is open"}</small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={showRiskOverlay3D}
+                    onChange={() => setShowRiskOverlay3D(!showRiskOverlay3D)}
+                  />
+                  <span className="hud-toggle-track" aria-hidden="true" />
+                </label>
+
+                {liveLayerImage && missionMap ? (
+                  <LiveLayerMap
+                    src={liveLayerImage.src}
+                    alt={liveLayerImage.description}
+                    region={missionMap.region}
+                    aspectRatio={`${missionMap.imageWidth} / ${missionMap.imageHeight}`}
+                    sites={sites}
+                    selectedSiteId={site.id}
+                    onSelectSite={setSiteId}
+                    highlights={globeHighlights ?? []}
+                    footerLeft={
+                      liveLayerImage.layer === "pass"
+                        ? `${missionMap.cells.passing.toLocaleString()} / ${missionMap.cells.total.toLocaleString()} pass`
+                        : site.name
+                    }
+                    footerRight={riskHeadline}
+                    footerColor={
+                      riskScoring || riskUnavailable
+                        ? undefined
+                        : getScoreStroke(displayedRisk.viability, displayedRisk.suitable)
+                    }
+                  />
+                ) : activeLayerIsLive ? (
+                  <div className="risk-map-box">
+                    <div
+                      className="risk-map-canvas-wrap hud-map-wait"
+                      title={
+                        mapWaitingForScore
+                          ? "Scoring the selected site first; the whole-Moon map starts right after (the server runs one job at a time)."
+                          : missionMapBusy
+                            ? "Computing the whole-Moon map for this stay (~40 s). Every live layer comes from this one job."
+                            : missionMapError
+                              ? "Live map unavailable. Landing Viability below is still scored live."
+                              : undefined
+                      }
+                    >
+                      <HudStatus
+                        kind={missionMapError && !missionMapBusy && !mapWaitingForScore ? "error" : "busy"}
+                        label={
+                          mapWaitingForScore
+                            ? "Queued"
+                            : missionMapBusy
+                              ? "Computing · ~40 s"
+                              : missionMapError
+                                ? "Map unavailable"
+                                : "Waiting"
+                        }
+                      />
+                    </div>
+                    <div className="risk-map-footer">
+                      <span className="risk-map-footer-site">{site.name}</span>
+                      <span
+                        className="risk-map-footer-score"
+                        style={{
+                          color:
+                            riskScoring || riskUnavailable
+                              ? undefined
+                              : getScoreStroke(displayedRisk.viability, displayedRisk.suitable),
+                        }}
+                      >
+                        {riskHeadline}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <SelenographicRiskMap
+                    layerId={activeLayerMeta.id}
+                    rankedSites={allRankedSites}
+                    selectedSiteId={site.id}
+                    onSelectSite={setSiteId}
+                    subSolar={stayMetrics.subSolar}
+                    subEarth={stayMetrics.subEarth}
+                  />
+                )}
+
+                {liveLayerImage ? (
+                  liveLayerImage.colors ? (
+                    <div className="hud-legend-keys">
                       {Object.entries(liveLayerImage.colors).map(([key, color]) => (
-                        <span key={key} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                          <span
-                            style={{
-                              display: "inline-block",
-                              width: 10,
-                              height: 10,
-                              borderRadius: 2,
-                              background: color,
-                              border: "1px solid rgba(255,255,255,0.25)",
-                            }}
-                          />
+                        <span key={key}>
+                          <i style={{ background: color }} />
                           {PASS_LEGEND_LABELS[key] ?? key}
                         </span>
                       ))}
                     </div>
-                  </div>
-                ) : (
+                  ) : (
+                    <div className="legend-bar-wrap">
+                      <div className="legend-bar" style={{ background: LIVE_METRIC_GRADIENT_CSS }} />
+                      <div className="legend-labels">
+                        <span>{formatLegendValue(liveLayerImage.min)}</span>
+                        <span className="legend-units">{activeLayerMeta.liveUnits ?? liveLayerImage.description}</span>
+                        <span>{formatLegendValue(liveLayerImage.max)}</span>
+                      </div>
+                    </div>
+                  )
+                ) : !activeLayerIsLive ? (
                   <div className="legend-bar-wrap">
-                    <div className="legend-bar" style={{ background: LIVE_METRIC_GRADIENT_CSS }} />
+                    <div className="legend-bar" style={{ background: activeLayerMeta.gradientCss }} />
                     <div className="legend-labels">
-                      <span>{formatLegendValue(liveLayerImage.min)}</span>
-                      <span className="legend-units">{activeLayerMeta.liveUnits ?? liveLayerImage.description}</span>
-                      <span>{formatLegendValue(liveLayerImage.max)}</span>
+                      <span>{activeLayerMeta.legendLow}</span>
+                      <span className="legend-units">{activeLayerMeta.units}</span>
+                      <span>{activeLayerMeta.legendHigh}</span>
                     </div>
                   </div>
-                )
-              ) : !activeLayerIsLive ? (
-                <div className="legend-bar-wrap">
-                  <div className="legend-bar" style={{ background: activeLayerMeta.gradientCss }} />
-                  <div className="legend-labels">
-                    <span>{activeLayerMeta.legendLow}</span>
-                    <span className="legend-units">{activeLayerMeta.units}</span>
-                    <span>{activeLayerMeta.legendHigh}</span>
-                  </div>
-                </div>
-              ) : null}
+                ) : null}
+              </section>
 
-              <section className="weights-card" aria-label="Landing risk factors">
-                <div className="section-head-row">
-                  <span className="micro-label">LANDING VIABILITY</span>
+              <section className="hud-section" aria-label="Landing risk factors">
+                <div className="hud-title-row">
+                  <h3 className="hud-title">
+                    Landing viability
+                    {apiRisk?.placeholder ? (
+                      <HudStatus kind="est" label="Estimate" title="Placeholder DEM/ephemeris" />
+                    ) : null}
+                  </h3>
                   <span
-                    className="micro-label"
+                    className="hud-headline"
                     style={{
                       color:
                         riskScoring || riskUnavailable
-                          ? "#e2e8f0"
+                          ? undefined
                           : getScoreStroke(displayedRisk.viability, displayedRisk.suitable),
                     }}
+                    title={
+                      riskScoring
+                        ? `Querying /mission/site for ${site.name} · ${stayMetrics.startDate} → ${stayMetrics.endDate} (~30–60 s per change).`
+                        : undefined
+                    }
                   >
                     {riskHeadline}
                   </span>
                 </div>
-                {riskScoring && (
-                  <p className="layer-desc" style={{ marginTop: 0 }}>
-                    Querying /mission/site for {site.name} · {stayMetrics.startDate} → {stayMetrics.endDate}. The live
-                    backend takes ~30–60 s per change.
-                  </p>
-                )}
                 {riskUnavailable && apiRiskError && (
-                  <p className="layer-desc" style={{ marginTop: 0, color: "#fca5a5" }}>
-                    {apiRiskError}{" "}
-                    <button type="button" className="chip" onClick={() => setRiskRetryNonce((n) => n + 1)}>
-                      Retry
+                  <div className="hud-error-row">
+                    <p className="hud-error" title={apiRiskError}>
+                      {apiRiskError}
+                    </p>
+                    <button
+                      type="button"
+                      className="hud-icon-btn sm"
+                      onClick={() => setRiskRetryNonce((n) => n + 1)}
+                      aria-label="Retry"
+                      title="Retry"
+                    >
+                      <HudIcon name="retry" />
                     </button>
-                  </p>
+                  </div>
                 )}
-                <p className="layer-desc" style={{ marginTop: 0 }}>
-                  Gates then weighted margins (slope {Math.round(RISK_WEIGHTS.slope * 100)}% · roughness{" "}
-                  {Math.round(RISK_WEIGHTS.roughness * 100)}% · power {Math.round(RISK_WEIGHTS.power * 100)}% ·
-                  comms {Math.round(RISK_WEIGHTS.comms * 100)}%). Disk {displayedRisk.diskRadiusM} m · stay{" "}
-                  {surfaceStayHours} h
-                  {stayExceedsMissionWindow
-                    ? ` (scored first ${MISSION_WINDOW_MAX_DAYS} d)`
-                    : ""}
-                  .
-                  {apiRisk?.placeholder ? " · placeholder DEM/ephemeris" : ""}
-                </p>
+
+                <div className="hud-cells cols-2">
+                  <HudCell label="Landing radius" value={String(displayedRisk.diskRadiusM)} unit="m" hint="Landing footprint radius" />
+                  <HudCell
+                    label="Surface stay"
+                    value={String(surfaceStayHours)}
+                    unit={stayExceedsMissionWindow ? "h*" : "h"}
+                    hint={stayExceedsMissionWindow ? `Scored over the first ${MISSION_WINDOW_MAX_DAYS} d` : undefined}
+                  />
+                </div>
+
                 <div
-                  className="mission-kv-list"
+                  className="hud-factors"
                   style={riskScoring || riskUnavailable ? { opacity: 0.78 } : undefined}
                   aria-busy={riskScoring}
                 >
+                  <div className="hud-factors-head" aria-hidden="true">
+                    <span>Factor</span>
+                    <span>Worst / limit</span>
+                    <span>Score</span>
+                  </div>
                   {(
                     [
-                      ["Slope", displayedRisk.factors.slope, "°"],
-                      ["Roughness", displayedRisk.factors.roughness, " m"],
-                      ["Dark gap", displayedRisk.factors.power, " h"],
-                      ["No-Earth", displayedRisk.factors.comms, " h"],
+                      ["Slope", displayedRisk.factors.slope, "°", RISK_WEIGHTS.slope],
+                      ["Roughness", displayedRisk.factors.roughness, " m", RISK_WEIGHTS.roughness],
+                      ["Darkness", displayedRisk.factors.power, " h", RISK_WEIGHTS.power],
+                      ["No Earth link", displayedRisk.factors.comms, " h", RISK_WEIGHTS.comms],
                     ] as const
-                  ).map(([label, factor, unit]) => (
-                    <div key={label} className="mission-kv-row">
-                      <span className="kv-label">{label}</span>
-                      <span
-                        className="kv-val"
-                        style={{ color: factor.gateFailed ? "#fca5a5" : "#e2e8f0" }}
-                      >
+                  ).map(([label, factor, unit, weight]) => (
+                    <div
+                      key={label}
+                      className={`hud-factor ${factor.gateFailed ? "fail" : ""}`}
+                      title={`Weight ${Math.round(weight * 100)}%`}
+                    >
+                      <span className="hud-factor-label">{label}</span>
+                      <span className="hud-factor-val">
                         {factor.worst.toFixed(unit === " m" ? 2 : 1)}
-                        {unit} / {factor.limit}
                         {unit}
-                        {factor.gateFailed ? " · FAIL" : ` · ${Math.round(factor.score)}`}
+                        <small>
+                          /{factor.limit}
+                          {unit}
+                        </small>
+                      </span>
+                      <span className="hud-factor-score">{factor.gateFailed ? "FAIL" : Math.round(factor.score)}</span>
+                      <span className="hud-factor-bar">
+                        <i style={{ width: `${factor.gateFailed ? 100 : Math.max(0, Math.min(100, factor.score))}%` }} />
                       </span>
                     </div>
                   ))}
@@ -1504,12 +1547,12 @@ function LandingRiskPieChart({ risk }: { risk: LandingRiskResult }) {
             key={wedge.key}
             d={wedge.d}
             fill={wedge.failed ? "#d98a82" : wedge.color}
-            stroke="#080a0f"
+            stroke="#06080c"
             strokeWidth="1.5"
             opacity={risk.suitable || wedge.failed ? 1 : 0.55}
           />
         ))}
-        <circle cx={cx} cy={cy} r={15} fill="#080a0f" />
+        <circle cx={cx} cy={cy} r={17} fill="#06080c" />
         <text
           x={cx}
           y={cy}
@@ -1534,16 +1577,114 @@ function LandingRiskPieChart({ risk }: { risk: LandingRiskResult }) {
             <strong className="pie-val">{slice.failed ? "FAIL" : Math.round(slice.value)}</strong>
           </div>
         ))}
-        <p className="layer-desc">
-          {risk.suitable ? (
-            <>Landing viability from craft gates + margins (slope / roughness / power / comms).</>
-          ) : (
-            <>
-              <span className="tag">no-go</span> Failed: {risk.failedGates.join(", ") || "—"}.
-            </>
-          )}
-        </p>
+        {!risk.suitable && (
+          <div className="hud-nogo">No-go: failed {risk.failedGates.join(", ") || "gates"}</div>
+        )}
       </div>
+    </div>
+  );
+}
+
+type HudIconName =
+  | "globe"
+  | "close"
+  | "panel"
+  | "edit"
+  | "plus"
+  | "retry"
+  | "target"
+  | "sun"
+  | "antenna"
+  | "slope"
+  | "rough"
+  | "elevation";
+
+const HUD_ICON_PATHS: Record<HudIconName, ReactNode> = {
+  globe: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <ellipse cx="8" cy="8" rx="2.6" ry="6" />
+      <path d="M2 8h12" />
+    </>
+  ),
+  close: <path d="M4 4l8 8M12 4l-8 8" />,
+  panel: (
+    <>
+      <rect x="2.5" y="3" width="11" height="10" rx="1" />
+      <path d="M10 3v10" />
+    </>
+  ),
+  edit: <path d="M10.5 2.8l2.7 2.7-7.4 7.4H3.1v-2.7z" />,
+  plus: <path d="M8 3.5v9M3.5 8h9" />,
+  retry: <path d="M13 8a5 5 0 1 1-1.46-3.54M13 2.8v2.9h-2.9" />,
+  target: (
+    <>
+      <circle cx="8" cy="8" r="5.8" />
+      <circle cx="8" cy="8" r="2.4" />
+      <path d="M8 0.8v2.4M8 12.8v2.4M0.8 8h2.4M12.8 8h2.4" />
+    </>
+  ),
+  sun: (
+    <>
+      <circle cx="8" cy="8" r="2.8" />
+      <path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M3.4 12.6l1.3-1.3M11.3 4.7l1.3-1.3" />
+    </>
+  ),
+  antenna: (
+    <>
+      <path d="M5.2 6.2a4 4 0 0 1 5.6 0M3.2 4.2a6.8 6.8 0 0 1 9.6 0" />
+      <circle cx="8" cy="8.6" r="1" />
+      <path d="M8 9.6v4.9" />
+    </>
+  ),
+  slope: <path d="M1.8 13.2h12.4V4.2z" />,
+  rough: <path d="M1.5 10.5l2.2-4 2.2 5 2.2-6 2.2 5 2.1-3 1.6 2.2" />,
+  elevation: <path d="M1.5 13l4.3-8 3 4.8 1.9-2.6 3.8 5.8z" />,
+};
+
+function HudIcon({ name }: { name: HudIconName }) {
+  return (
+    <svg
+      className="hud-icon"
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {HUD_ICON_PATHS[name]}
+    </svg>
+  );
+}
+
+function HudStatus({
+  kind,
+  label,
+  title,
+}: {
+  kind: "live" | "busy" | "est" | "error";
+  label: string;
+  title?: string;
+}) {
+  return (
+    <span className={`hud-status ${kind}`} title={title}>
+      {label}
+    </span>
+  );
+}
+
+function HudCell({ label, value, unit, hint }: { label: string; value: string; unit?: string; hint?: string }) {
+  return (
+    <div className="hud-cell" title={hint}>
+      <span className="hud-cell-label">{label}</span>
+      <span className="hud-cell-val">
+        {value}
+        {unit && <small>{unit}</small>}
+      </span>
     </div>
   );
 }
@@ -1959,7 +2100,7 @@ function SelenographicRiskMap({
         <canvas ref={canvasRef} width={360} height={180} className="risk-map-canvas" />
 
         <span className="map-hemisphere-tag left">FAR</span>
-        <span className="map-hemisphere-tag center">NEAR SIDE · 0°</span>
+        <span className="map-hemisphere-tag center">NEAR · 0°</span>
         <span className="map-hemisphere-tag right">FAR</span>
 
         {rankedSites.map(({ site: s, risk }) => {
@@ -1993,7 +2134,7 @@ function SelenographicRiskMap({
             style={{ color: getScoreStroke(activeEntry.risk.viability, activeEntry.risk.suitable) }}
           >
             {activeEntry.risk.suitable
-              ? `${Math.round(activeEntry.risk.viability)}/100 · suitable`
+              ? `${Math.round(activeEntry.risk.viability)} / 100`
               : `NO-GO · ${activeEntry.risk.failedGates.join(", ") || "gates"}`}
           </span>
         </div>

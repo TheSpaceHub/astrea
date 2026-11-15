@@ -34,15 +34,15 @@ function levelOf(value: number, limit: number): Level {
 }
 
 function Gauge({
-  label, value, sub, ratio, level, ticks = false,
+  label, value, sub, ratio, level, ticks = false, hint,
 }: {
-  label: string; value: string; sub?: string; ratio: number; level: Level | "info"; ticks?: boolean;
+  label: string; value: string; sub?: string; ratio: number; level: Level | "info"; ticks?: boolean; hint?: string;
 }) {
   // Limit gauges span 0–125 % of the limit so overshoot stays visible.
   const span = ticks ? 1.25 : 1;
   const pct = Math.max(0, Math.min(1, ratio / span)) * 100;
   return (
-    <div className={s.metric}>
+    <div className={s.metric} title={hint}>
       <div className={s.metricTop}>
         <span className={s.metricLabel}>{label}</span>
         <span className={s.metricVal}>
@@ -126,78 +126,92 @@ export function MissionCheck({ site, siteName, startUtc, endUtc }: MissionCheckP
   const verdict = loading ? null : evaluate(mission, light, slope, stayH);
   const earthLevel: Level = !light ? "marginal" : light.earthVisibleFraction === 0 ? "no-go" : light.earthVisibleFraction < 0.5 ? "marginal" : "go";
 
+  // Passing findings repeat the gauges; only warnings get a line.
+  const alerts = verdict ? verdict.findings.filter((f) => f.level !== "go") : [];
+  const stepLabel = step ? (step >= 60 ? `${Math.round(step / 6) / 10} h` : `${step} min`) : null;
+  const footHint =
+    `Footprint ±${fmtPrecision(mission.precisionM)} · light: worst of ${points} point${points > 1 ? "s" : ""}` +
+    (stepLabel ? `, every ${stepLabel}` : "") +
+    " · slope: global 4k map (~2.7 km/px), a coarse screen." +
+    (api.mock ? " Mock data: fixtures hold one Apollo-11 month, whatever the site." : "");
+
   return (
-    <section className={`sidebar-section ${s.card} ${verdict ? CARD[verdict.level] : ""}`} aria-label="Landing check" aria-busy={loading}>
-      <div className={s.head}>
-        <span className={s.title}>Landing check</span>
-        <span className={s.sub}>
-          {siteName ? `${siteName} · ` : ""}
-          {fmtDate(startUtc)} → {fmtDate(endUtc)}
-        </span>
+    <section className={`hud-section ${s.card} ${verdict ? CARD[verdict.level] : ""}`} aria-label="Landing check" aria-busy={loading}>
+      <div className="hud-title-row">
+        <h3 className="hud-title">
+          Landing check
+          <span className="hud-title-meta" title={siteName}>
+            {fmtDate(startUtc)}→{fmtDate(endUtc)}
+          </span>
+        </h3>
         <span className={`${s.badge} ${verdict ? "" : s.pending}`} aria-live="polite">
-          <span className={s.badgeDot} />
-          {verdict ? LABEL[verdict.level] : "CHECKING"}
+          {verdict ? LABEL[verdict.level] : "Checking…"}
         </span>
       </div>
 
-      {error && <p className={s.error}>{error}</p>}
+      {error && <p className="hud-error" title={error}>{error}</p>}
 
       {verdict && (
-        <>
-          <div className={s.metrics}>
-            {light && (
-              <Gauge
-                label="Longest shadow"
-                value={fmtH(light.longestDarkH)}
-                sub={`/ ${mission.batteryH} h battery`}
-                ratio={light.longestDarkH / mission.batteryH}
-                level={levelOf(light.longestDarkH, mission.batteryH)}
-                ticks
-              />
-            )}
+        <div className={s.metrics}>
+          {light && (
             <Gauge
-              label="Worst slope"
-              value={slope === null ? "—" : `${slope.toFixed(1)}°`}
-              sub={`/ ${mission.maxSlopeDeg}° limit`}
-              ratio={slope === null ? 0 : slope / Math.max(0.1, mission.maxSlopeDeg)}
-              level={slope === null ? "marginal" : levelOf(slope, mission.maxSlopeDeg)}
+              label="Longest shadow"
+              value={fmtH(light.longestDarkH)}
+              sub={`of ${mission.batteryH} h`}
+              ratio={light.longestDarkH / mission.batteryH}
+              level={levelOf(light.longestDarkH, mission.batteryH)}
+              hint="Longest shadow / battery autonomy"
               ticks
             />
-            {light && (
-              <>
-                <Gauge
-                  label="Sunlit"
-                  value={`${Math.round(light.sunlitFraction * 100)}%`}
-                  sub={`sunset in ${fmtH(light.hoursToSunset)}`}
-                  ratio={light.sunlitFraction}
-                  level="info"
-                />
-                <Gauge
-                  label="Earth in view"
-                  value={`${Math.round(light.earthVisibleFraction * 100)}%`}
-                  sub={`Earthset in ${fmtH(light.hoursToEarthset)}`}
-                  ratio={light.earthVisibleFraction}
-                  level={earthLevel}
-                />
-              </>
-            )}
-          </div>
-
-          <ul className={s.findings}>
-            {verdict.findings.map((f, k) => (
-              <li key={k} className={`${s.finding} ${LVL[f.level]}`}>
-                <span className={s.findingDot} />
-                <span>{f.text}</span>
-              </li>
-            ))}
-          </ul>
-        </>
+          )}
+          <Gauge
+            label="Worst slope"
+            value={slope === null ? "—" : `${slope.toFixed(1)}°`}
+            sub={`of ${mission.maxSlopeDeg}°`}
+            ratio={slope === null ? 0 : slope / Math.max(0.1, mission.maxSlopeDeg)}
+            level={slope === null ? "marginal" : levelOf(slope, mission.maxSlopeDeg)}
+            hint="Worst slope in footprint / limit"
+            ticks
+          />
+          {light && (
+            <>
+              <Gauge
+                label="Sunlit"
+                value={`${Math.round(light.sunlitFraction * 100)}%`}
+                sub={`sunset ${fmtH(light.hoursToSunset)}`}
+                ratio={light.sunlitFraction}
+                level="info"
+                hint={`Sunlit fraction · sunset in ${fmtH(light.hoursToSunset)}`}
+              />
+              <Gauge
+                label="Earth in view"
+                value={`${Math.round(light.earthVisibleFraction * 100)}%`}
+                sub={`earthset ${fmtH(light.hoursToEarthset)}`}
+                ratio={light.earthVisibleFraction}
+                level={earthLevel}
+                hint={`Earth in view · Earthset in ${fmtH(light.hoursToEarthset)}`}
+              />
+            </>
+          )}
+        </div>
       )}
 
-      <p className={s.foot}>
-        Footprint ±{fmtPrecision(mission.precisionM)} · light: worst of {points} point{points > 1 ? "s" : ""}
-        {step ? `, every ${step >= 60 ? `${Math.round(step / 6) / 10} h` : `${step} min`}` : ""} · slope: global 4k map
-        (~2.7 km/px), a coarse screen.{api.mock ? " Mock data: fixtures hold one Apollo-11 month, whatever the site." : ""}
+      {alerts.length > 0 && (
+        <ul className={s.findings}>
+          {alerts.map((f, k) => (
+            <li key={k} className={`${s.finding} ${LVL[f.level]}`} title={f.text}>
+              <span className={s.findingDot} />
+              <span>{f.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <p className={s.foot} title={footHint}>
+        <span>Footprint ±{fmtPrecision(mission.precisionM)}</span>
+        <span>{points} {points > 1 ? "points" : "point"}</span>
+        {stepLabel && <span>every {stepLabel}</span>}
+        {api.mock && <span>mock data</span>}
       </p>
     </section>
   );

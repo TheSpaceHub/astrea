@@ -1,5 +1,5 @@
-/* Landing check — compact telemetry card for the home side panel.
-   Hairlines, tabular figures, one accent per verdict level. */
+/* Landing check — section of the home side panel.
+   Same type and grid as the rest of the panel; one accent per verdict level. */
 
 .card {
   --go: #94d2bd;
@@ -7,16 +7,11 @@
   --nogo: #d98a82;
   --rule: rgba(255, 255, 255, 0.1);
   --muted: #8a94a6;
-  --dim: #5d6676;
+  --dim: #6b7586;
   --text: #e8edf3;
 
   position: relative;
-  border: 1px solid var(--rule);
-  border-radius: 3px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0));
-  overflow: hidden;
   font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
 }
 /* Verdict stripe along the left edge */
 .card::before {
@@ -24,115 +19,73 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 2px;
-  background: var(--accent, var(--rule));
+  background: var(--verdict, transparent);
   transition: background 0.3s ease;
 }
-.go { --accent: var(--go); }
-.marginal { --accent: var(--marginal); }
-.nogo { --accent: var(--nogo); }
+.go { --verdict: var(--go); }
+.marginal { --verdict: var(--marginal); }
+.nogo { --verdict: var(--nogo); }
 
-.head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px 8px 14px;
-  border-bottom: 1px solid var(--rule);
-}
-.title {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.sub {
-  flex: 1;
-  min-width: 0;
-  font-size: 10.5px;
-  color: var(--dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 9px;
+  height: 18px;
+  padding: 0 7px;
   border-radius: 2px;
   font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  color: #080a0f;
-  background: var(--accent);
-  box-shadow: 0 0 18px -4px var(--accent);
-}
-.badgeDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #080a0f;
-  opacity: 0.55;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #06080c;
+  background: var(--verdict);
 }
 .pending {
   color: var(--muted);
+  font-weight: 500;
   background: transparent;
   border: 1px solid var(--rule);
-  box-shadow: none;
-}
-.pending .badgeDot {
-  background: var(--muted);
-  animation: pulse 1s ease-in-out infinite;
-}
-@keyframes pulse {
-  50% { opacity: 0.15; }
 }
 
-/* Metric gauges */
+/* Metric gauges: 2 × 2 grid */
 .metrics {
   display: grid;
-  gap: 9px;
-  padding: 10px 12px 10px 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 .metric {
   display: grid;
-  gap: 4px;
+  gap: 6px;
+  min-width: 0;
 }
 .metricTop {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 2px;
 }
 .metricLabel {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 10.5px;
   color: var(--muted);
 }
 .metricVal {
   font-size: 13px;
   font-weight: 600;
   color: var(--text);
+  white-space: nowrap;
 }
 .metricVal small {
   margin-left: 4px;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 400;
   color: var(--dim);
 }
 .track {
   position: relative;
-  height: 4px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.07);
+  height: 2px;
+  background: rgba(255, 255, 255, 0.08);
   overflow: visible;
 }
 .fill {
   position: absolute;
   inset: 0 auto 0 0;
-  border-radius: 2px;
   background: var(--lvl, var(--muted));
   transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease;
 }
@@ -141,57 +94,52 @@
   position: absolute;
   top: -3px;
   width: 1px;
-  height: 10px;
-  background: rgba(255, 255, 255, 0.35);
+  height: 8px;
+  background: rgba(255, 255, 255, 0.3);
 }
-.tickLimit { background: rgba(255, 255, 255, 0.7); }
+.tickLimit { background: rgba(255, 255, 255, 0.65); }
 .lvlGo { --lvl: var(--go); }
 .lvlMarginal { --lvl: var(--marginal); }
 .lvlNogo { --lvl: var(--nogo); }
 .lvlInfo { --lvl: #7ea3c4; }
 
-/* Findings */
+/* Warnings only */
 .findings {
   list-style: none;
   margin: 0;
-  padding: 8px 12px 8px 14px;
+  padding: 0;
   display: grid;
-  gap: 5px;
-  border-top: 1px solid var(--rule);
+  gap: 4px;
 }
 .finding {
   display: grid;
-  grid-template-columns: 8px 1fr;
+  grid-template-columns: 5px minmax(0, 1fr);
   gap: 8px;
-  align-items: baseline;
-  font-size: 11.5px;
-  line-height: 1.4;
+  align-items: center;
+  font-size: 11px;
   color: #c9d1db;
 }
+.finding > span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .findingDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
+  width: 5px;
+  height: 5px;
   background: var(--lvl);
-  transform: translateY(-1px);
 }
 
 .foot {
   margin: 0;
-  padding: 7px 12px 9px 14px;
-  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
   font-size: 10px;
-  line-height: 1.45;
   color: var(--dim);
-}
-.error {
-  margin: 0;
-  padding: 8px 12px 0 14px;
-  font-size: 11px;
-  color: var(--nogo);
+  cursor: help;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .fill, .card::before { transition: none; }
-  .pending .badgeDot { animation: none; }
 }
