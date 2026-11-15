@@ -25,7 +25,8 @@ import { createPortal } from "react-dom";
 import type { RocketId } from "@/data/rocketsData";
 import { architectureById, lunarMargin } from "@/data/lunarArchitectures";
 import { VEHICLES, fmt, twr, vehicleById, type Vehicle } from "@/data/vehicles";
-import { useAppState, type LaunchVehicleConfig } from "@/lib/app-state";
+import { DEFAULT_STAY_DAYS, useAppState, type LaunchVehicleConfig } from "@/lib/app-state";
+import { DEFAULT_DEPARTURE_UTC } from "@/lib/mission-data";
 import {
   MISSION_DEFAULT, MISSION_LIMITS, STAY_LIMITS, TRANSFER_LABEL, sanitizeMission, timelineFromLaunch,
   type MissionParams,
@@ -554,6 +555,13 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
   const massT = vehicle.massT;
   const thrustKN = vehicle.thrustKN;
   const setParam = (k: keyof MissionParams) => (v: number) => setMission((m) => ({ ...m, [k]: v }));
+  /** Back to the default launch, stay and landing limits (applied on confirm, like any edit). */
+  const resetDefaults = () => {
+    setMission(MISSION_DEFAULT);
+    setLaunchDate(DEFAULT_DEPARTURE_UTC.slice(0, 10));
+    setLaunchTime(DEFAULT_DEPARTURE_UTC.slice(11, 16));
+    setStayDays(DEFAULT_STAY_DAYS);
+  };
   const ratio = twr(thrustKN, massT);
   const lifts = ratio > 1;
 
@@ -791,6 +799,9 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
             </div>
 
             <footer className={s.footer}>
+              <button type="button" className={s.btnReset} onClick={resetDefaults} title="Default launch date, stay and landing limits">
+                Reset defaults
+              </button>
               <button
                 type="button"
                 className={s.btnSecondary}

@@ -68,7 +68,7 @@ const MISSION_STORAGE_KEY = "lunar-planner.mission.v1";
 
 const DEFAULT_SITE = siteById("change-4");
 const DEFAULT_POINT: LatLon = { latDeg: DEFAULT_SITE?.latDeg ?? -45.4446, lonDeg: DEFAULT_SITE?.lonDeg ?? 177.5991 };
-const DEFAULT_STAY_DAYS = 11;
+export const DEFAULT_STAY_DAYS = 11;
 const DEFAULT_VIEW_UTC = isoUtc(Date.parse(DEFAULT_DEPARTURE_UTC) + TRANSFER_MS);
 
 interface MissionInputs {

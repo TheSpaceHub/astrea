@@ -81,10 +81,10 @@ export function timelineFromLaunch(launchUtc: string, days: number): MissionTime
 
 /** PLACEHOLDER defaults for a crewed lander; the user changes them in the vehicle selector. */
 export const MISSION_DEFAULT: MissionParams = {
-  batteryH: 24,
+  batteryH: 48,
   maxSlopeDeg: 8,
   precisionM: 5000,
-  maxCommsOutageH: 6,
+  maxCommsOutageH: 240,
   maxRoughnessM: 10,
 };
 

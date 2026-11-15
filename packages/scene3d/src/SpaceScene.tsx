@@ -75,6 +75,8 @@ export interface SpaceSceneProps {
   onStandOnPoint?: (p: LatLon) => void;
   /** Sites being compared: a coloured ring on the Moon in each one's dock colour. */
   compareMarkers?: readonly { latDeg: number; lonDeg: number; color: string }[];
+  /** Best-site highlights of the active layer, drawn as small green dots on the surface. */
+  highlightMarkers?: readonly LatLon[];
   /** "moon" for real Moon view, "earth" for transfer orbit view, "arrival" for translucent landing view. */
   focus?: SpaceCameraFocus;
   /** Fixed Earth launch pad coordinates (defaults to Kennedy Space Center LC-39A). */
@@ -793,7 +795,7 @@ function createLunarLayerTexture(
 
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(gridCanvas, 0, 0, w, h);
-  drawLayerDecorations(ctx, w, h, sites);
+  drawLayerDecorations(ctx, w, h);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -802,11 +804,7 @@ function createLunarLayerTexture(
 }
 
 /** Equirectangular overlay from a server-rendered map image (lon -180..180 left→right, north up). */
-function createImageLayerTexture(
-  image: HTMLImageElement,
-  sites: Site[],
-  highlights: readonly LatLon[],
-): THREE.CanvasTexture | null {
+function createImageLayerTexture(image: HTMLImageElement): THREE.CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const w = 2048;
   const h = 1024;
@@ -817,18 +815,7 @@ function createImageLayerTexture(
   if (!ctx) return null;
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(image, 0, 0, w, h);
-  drawLayerDecorations(ctx, w, h, sites);
-
-  // Single 1 km cells are sub-pixel at globe scale, so ring them to keep them visible.
-  ctx.strokeStyle = "#2ecc71";
-  ctx.lineWidth = 2.5;
-  for (const p of highlights) {
-    const x = ((p.lonDeg + 180) / 360) * w;
-    const y = ((90 - p.latDeg) / 180) * h;
-    ctx.beginPath();
-    ctx.arc(x, y, 9, 0, Math.PI * 2);
-    ctx.stroke();
-  }
+  drawLayerDecorations(ctx, w, h);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -836,7 +823,7 @@ function createImageLayerTexture(
   return tex;
 }
 
-function drawLayerDecorations(ctx: CanvasRenderingContext2D, w: number, h: number, sites: Site[]) {
+function drawLayerDecorations(ctx: CanvasRenderingContext2D, w: number, h: number) {
   // Subtle lat/lon GIS graticule lines (every 30 deg)
   ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
   ctx.lineWidth = 1;
@@ -870,17 +857,6 @@ function drawLayerDecorations(ctx: CanvasRenderingContext2D, w: number, h: numbe
   ctx.lineTo(w, h / 2);
   ctx.stroke();
   ctx.setLineDash([]);
-
-  // Subtle target rings around catalog sites on the overlay sphere
-  for (const s of sites) {
-    const sx = ((s.lonDeg + 180) / 360) * w;
-    const sy = ((90 - s.latDeg) / 180) * h;
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
-    ctx.lineWidth = 1.25;
-    ctx.beginPath();
-    ctx.arc(sx, sy, 5, 0, Math.PI * 2);
-    ctx.stroke();
-  }
 }
 
 /**
@@ -1783,6 +1759,8 @@ interface RealisticBodiesProps {
   onStandOnPoint?: (p: LatLon) => void;
   /** Sites being compared: a coloured ring on the Moon in each one's dock colour. */
   compareMarkers?: readonly { latDeg: number; lonDeg: number; color: string }[];
+  /** Best-site highlights of the active layer, drawn as small green dots on the surface. */
+  highlightMarkers?: readonly LatLon[];
 }
 
 /** Inverse of moonFixedToGroup + latLonToMoonFixed: a point in the Moon group's local space -> lat/lon. */
@@ -1934,6 +1912,7 @@ function RealisticBodies({
   onSelectPoint,
   onStandOnPoint,
   compareMarkers,
+  highlightMarkers,
 }: RealisticBodiesProps) {
   const { gl } = useThree();
   const [hoveredSiteId, setHoveredSiteId] = useState<string | null>(null);
@@ -2278,6 +2257,18 @@ function RealisticBodies({
             </group>
           );
         })}
+        {(highlightMarkers ?? []).map((p) => (
+          <group key={`hl-${p.latDeg},${p.lonDeg}`} position={moonFixedToGroup(latLonToMoonFixed(p.latDeg, p.lonDeg, 4000))}>
+            <mesh>
+              <sphereGeometry args={[0.014, 10, 10]} />
+              <meshBasicMaterial color="#2ecc71" toneMapped={false} />
+            </mesh>
+            <mesh>
+              <sphereGeometry args={[0.028, 12, 12]} />
+              <meshBasicMaterial color="#2ecc71" transparent opacity={0.3} depthWrite={false} toneMapped={false} />
+            </mesh>
+          </group>
+        ))}
         {(compareMarkers ?? []).map((c) => (
           <group key={`cmp-${c.latDeg},${c.lonDeg}`} position={moonFixedToGroup(latLonToMoonFixed(c.latDeg, c.lonDeg, 4000))}>
             <mesh>
@@ -2869,11 +2860,6 @@ export function SpaceScene({
     };
   }, [layerTex]);
 
-  const highlightsKey = (layerHighlights ?? []).map((p) => `${p.latDeg},${p.lonDeg}`).join(";");
-  // `sites` defaults to a fresh [] each render, so key the image texture on ids, not identity.
-  const sitesKey = sites.map((s) => s.id).join(",");
-  const sitesRef = useRef(sites);
-  sitesRef.current = sites;
   const [imageLayerTex, setImageLayerTex] = useState<THREE.CanvasTexture | null>(null);
   useEffect(() => {
     if (!layerImageUrl || typeof Image === "undefined") {
@@ -2881,16 +2867,10 @@ export function SpaceScene({
       return;
     }
     let active = true;
-    const highlights = highlightsKey
-      ? highlightsKey.split(";").map((pair) => {
-          const [lat, lon] = pair.split(",").map(Number);
-          return { latDeg: lat, lonDeg: lon };
-        })
-      : [];
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
-      if (active) setImageLayerTex(createImageLayerTexture(img, sitesRef.current, highlights));
+      if (active) setImageLayerTex(createImageLayerTexture(img));
     };
     img.onerror = () => {
       if (active) setImageLayerTex(null);
@@ -2899,7 +2879,7 @@ export function SpaceScene({
     return () => {
       active = false;
     };
-  }, [layerImageUrl, highlightsKey, sitesKey]);
+  }, [layerImageUrl]);
 
   useEffect(() => {
     return () => {
@@ -2970,6 +2950,7 @@ export function SpaceScene({
         onSelectPoint={onSelectPoint}
         onStandOnPoint={onStandOnPoint}
         compareMarkers={compareMarkers}
+        highlightMarkers={layerImageUrl ? layerHighlights : undefined}
       />
 
       {/* Transfer Trajectory (velocity-proportional dashed path + zero-alloc gold traveled arc) */}

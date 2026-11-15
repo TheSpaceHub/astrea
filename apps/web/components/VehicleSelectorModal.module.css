@@ -462,6 +462,20 @@
   cursor: pointer;
 }
 .btnSecondary:hover { border-color: rgba(255, 255, 255, 0.3); background: rgba(16, 20, 30, 0.7); }
+.btnReset {
+  margin-right: auto;
+  height: 40px;
+  padding: 0 4px;
+  background: none;
+  border: 0;
+  color: var(--muted, #8a94a6);
+  font: 600 12px/1 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.btnReset:hover { color: var(--text); }
+.btnReset:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
 
 /* ---- Main-screen trigger --------------------------------------------------- */
 
