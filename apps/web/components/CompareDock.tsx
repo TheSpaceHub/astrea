@@ -112,7 +112,8 @@ export function CompareDock({ sites, startUtc, days, slopeDeg, risk, onRemove }:
                     ×
                   </button>
                 </div>
-                <span className="cmp-coords">{fmtLatLon(s.latDeg, s.lonDeg)}</span>
+                {/* Custom points are already named by their coordinates: no second copy. */}
+                {!s.name.includes("°") && <span className="cmp-coords">{fmtLatLon(s.latDeg, s.lonDeg)}</span>}
               </th>
             ))}
           </tr>

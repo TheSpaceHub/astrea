@@ -1675,6 +1675,17 @@ export default function HomePage() {
             </div>
           )}
         </div>
+      </div>
+
+      <div className={`compare-wrap${panelOpen ? " with-panel" : ""}${compare.length >= COMPARE_MAX ? " full" : ""}`}>
+        <CompareDock
+          sites={compare}
+          startUtc={stayMetrics.arrivalUtc}
+          days={Math.max(1 / 24, stayMetrics.stayDays)}
+          slopeDeg={landingLimits.maxLandingSlopeDeg}
+          risk={compareRisk}
+          onRemove={(key) => setCompare((cs) => cs.filter((c) => c.key !== key))}
+        />
         <button
           type="button"
           className={`compare-btn ${compare.length >= COMPARE_MAX && !inCompare ? "full" : ""}`}
@@ -1690,17 +1701,6 @@ export default function HomePage() {
         >
           {inCompare ? "Comparing" : "Compare"}
         </button>
-      </div>
-
-      <div className={`compare-wrap ${panelOpen ? "with-panel" : ""}`}>
-        <CompareDock
-          sites={compare}
-          startUtc={stayMetrics.arrivalUtc}
-          days={Math.max(1 / 24, stayMetrics.stayDays)}
-          slopeDeg={landingLimits.maxLandingSlopeDeg}
-          risk={compareRisk}
-          onRemove={(key) => setCompare((cs) => cs.filter((c) => c.key !== key))}
-        />
       </div>
 
       {/* Bottom-left flight readout while launched: mission clock, velocity, acceleration. */}

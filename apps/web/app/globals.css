@@ -2928,11 +2928,11 @@ nav.side-nav.floating + main .panel { padding-top: calc(var(--nav-h) + 14px); }
   z-index: 3;
 }
 
-/* Compare: button next to the time bar, dock along the bottom */
+/* Compare: dock along the bottom, the button to its right at the table's full height */
 .compare-btn {
   pointer-events: auto;
-  align-self: center;
-  margin-left: 8px;
+  align-self: stretch;
+  flex-shrink: 0;
   padding: 9px 14px;
   border-radius: 14px;
   background: rgba(8, 11, 18, 0.74);
@@ -2960,19 +2960,44 @@ nav.side-nav.floating + main .panel { padding-top: calc(var(--nav-h) + 14px); }
   cursor: default;
 }
 
+/* One margin everywhere: nav squares end at 200px; the same 24px to the nav, the panel,
+   the bottom edge and between the table and the button. */
 .compare-wrap {
   position: absolute;
-  bottom: 18px;
-  left: 240px;
+  bottom: 24px;
+  left: 224px;
   right: 24px;
   z-index: 12;
   display: flex;
   justify-content: center;
+  align-items: stretch;
+  gap: 24px;
   pointer-events: none;
 }
 
 .compare-wrap.with-panel {
-  right: 396px;
+  right: 404px;
+}
+
+/* Full comparison: the table takes all the room between those margins. */
+.compare-wrap.full .compare-dock {
+  flex: 1;
+  min-width: 0;
+}
+
+.compare-wrap.full .cmp-table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+/* Equal site columns; long names are cut with an ellipsis instead of widening theirs. */
+.compare-wrap.full .cmp-table th {
+  width: auto;
+  max-width: none;
+}
+
+.compare-wrap.full .cmp-table th:first-child {
+  width: 130px;
 }
 
 .compare-dock {
