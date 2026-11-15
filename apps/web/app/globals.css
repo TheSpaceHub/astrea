@@ -2077,8 +2077,16 @@ nav.side-nav.floating + main .panel { padding-top: calc(var(--nav-h) + 14px); }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 760px) {
+  body:has(> nav.side-nav.floating) {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
   nav.side-nav.floating + main {
+    flex: 1 1 auto;
     height: auto;
+    min-height: 0;
     flex-direction: column;
   }
   nav.side-nav.floating + main .panel {
@@ -2137,8 +2145,9 @@ nav.side-nav.floating + main .panel { padding-top: calc(var(--nav-h) + 14px); }
   }
   .fullbleed-shell {
     position: relative;
+    flex: 1 1 auto;
     height: auto;
-    min-height: calc(100dvh - 59px);
+    min-height: 0;
     overflow: visible;
     display: flex;
     flex-direction: column;
@@ -2150,9 +2159,9 @@ nav.side-nav.floating + main .panel { padding-top: calc(var(--nav-h) + 14px); }
     min-height: 280px;
   }
   .fullbleed-shell:not(:has(.minimal-panel)) .fullbleed-stage {
-    flex: 1 1 auto;
+    flex: 1 1 0%;
     height: auto;
-    min-height: 62dvh;
+    min-height: 0;
   }
   .time-bar-wrap,
   .time-bar-wrap.with-panel {

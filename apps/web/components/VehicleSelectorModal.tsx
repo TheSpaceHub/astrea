@@ -660,7 +660,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
           </span>
           <span className={s.spacer} />
           <button type="button" className={s.btnGhost} onClick={onClose}>
-            Close <span className={s.kbd}>ESC</span>
+            Close
           </button>
         </header>
 
