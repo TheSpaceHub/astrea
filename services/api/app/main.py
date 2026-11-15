@@ -1,11 +1,14 @@
 """Lunar planner API. Run: uvicorn app.main:app --reload --port 8000 (from services/api)."""
+from collections import OrderedDict
+from dataclasses import asdict
 import os
+import threading
+from typing import Callable, TypeVar
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
-
-from dataclasses import asdict
+from pydantic import BaseModel
 
 from .core import bodies, ephemeris, launch_windows, mission_window, risk, trajectory
 from .core.kernels import KernelsMissing, OutOfCoverage
@@ -17,11 +20,35 @@ from .models import (BodiesRequest, BodiesResponse, EphemerisRequest, EphemerisR
 
 app = FastAPI(title="Lunar planner API", version="0.1.0")
 
+_T = TypeVar("_T")
+_CACHE_MAX = int(os.environ.get("FAST_CACHE_MAX", "128"))
+_CACHE_LOCK = threading.Lock()
+_FAST_CACHE: OrderedDict[tuple[str, str], object] = OrderedDict()
+
+
+def _cached(endpoint: str, req: BaseModel, compute_fn: Callable[[], _T]) -> _T:
+    """Thread-safe bounded LRU cache for deterministic sub-second endpoints."""
+    if _CACHE_MAX <= 0:
+        return compute_fn()
+    key = (endpoint, req.model_dump_json())
+    with _CACHE_LOCK:
+        hit = _FAST_CACHE.get(key)
+        if hit is not None:
+            _FAST_CACHE.move_to_end(key)
+            return hit  # type: ignore[return-value]
+    result = compute_fn()
+    with _CACHE_LOCK:
+        _FAST_CACHE[key] = result
+        _FAST_CACHE.move_to_end(key)
+        while len(_FAST_CACHE) > _CACHE_MAX:
+            _FAST_CACHE.popitem(last=False)
+    return result
+
 
 def _warm_up() -> None:
     """Pay each worker's one-time costs at startup instead of on the first user request: compiled
-    trajectory code (loaded from numba's cache), the ephemeris engine, and the mission solver with
-    its terrain map. Failures only mean the first request pays them."""
+    trajectory code (loaded from numba's cache), the ephemeris engine, and (unless SKIP_MAP_WARMUP=1)
+    the mission solver with its terrain map. Failures only mean the first request pays them."""
     import numpy as np
     from .core import dop853, skyfield_eph
     try:
@@ -34,10 +61,11 @@ def _warm_up() -> None:
         skyfield_eph._engine()
     except Exception:
         pass
-    try:
-        mission_window.warm(mission_window._step14())
-    except Exception:
-        pass
+    if os.environ.get("SKIP_MAP_WARMUP") != "1":
+        try:
+            mission_window.warm(mission_window._step14())
+        except Exception:
+            pass
 
 
 @app.on_event("startup")
@@ -81,28 +109,30 @@ def health() -> dict:
 
 @app.post("/ephemeris", response_model=EphemerisResponse)
 def post_ephemeris(req: EphemerisRequest) -> EphemerisResponse:
-    return ephemeris.compute(req)
+    return _cached("ephemeris", req, lambda: ephemeris.compute(req))
 
 
 @app.post("/bodies", response_model=BodiesResponse)
 def post_bodies(req: BodiesRequest) -> BodiesResponse:
-    return bodies.compute(req)
+    return _cached("bodies", req, lambda: bodies.compute(req))
 
 
 @app.post("/trajectory", response_model=TrajectoryResponse)
 def post_trajectory(req: TrajectoryRequest) -> TrajectoryResponse:
-    return trajectory.compute(req)
+    return _cached("trajectory", req, lambda: trajectory.compute(req))
 
 
 @app.post("/launch-windows", response_model=LaunchWindowsResponse)
 def post_launch_windows(req: LaunchWindowsRequest) -> LaunchWindowsResponse:
     """Earth launch windows for a landing at `landing` at `landingUtc` (launch_windows.py)."""
-    from .core.kernels import check_coverage
-    from .core.timeutil import parse_utc
-    check_coverage(parse_utc(req.landingUtc))
-    op = launch_windows.find_launch_windows((req.launch.latDeg, req.launch.lonDeg),
-                                            (req.landing.latDeg, req.landing.lonDeg), req.landingUtc)
-    return LaunchWindowsResponse(**asdict(op))
+    def _run() -> LaunchWindowsResponse:
+        from .core.kernels import check_coverage
+        from .core.timeutil import parse_utc
+        check_coverage(parse_utc(req.landingUtc))
+        op = launch_windows.find_launch_windows((req.launch.latDeg, req.launch.lonDeg),
+                                                (req.landing.latDeg, req.landing.lonDeg), req.landingUtc)
+        return LaunchWindowsResponse(**asdict(op))
+    return _cached("launch-windows", req, _run)
 
 
 def _check_window(start_utc: str, days: float) -> None:

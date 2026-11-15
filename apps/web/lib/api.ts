@@ -12,8 +12,11 @@ const baseUrl =
     ? undefined
     : (configured?.replace(/\/$/, "") || LIVE_API);
 
-/** One client for the whole app. Defaults to the live sslip.io API. */
+const backupBaseUrl = process.env.NEXT_PUBLIC_BACKUP_API_URL?.replace(/\/$/, "") || undefined;
+
+/** One client for the whole app. Defaults to the live sslip.io API, with optional 2-CPU backup failover. */
 export const api = createApiClient({
   baseUrl,
+  backupBaseUrl,
   layersUrl: process.env.NEXT_PUBLIC_LAYERS_URL || "/layers",
 });

@@ -119,7 +119,7 @@ export function Nav() {
   return (
     <nav className={isFullBleed ? "side-nav floating" : "side-nav"}>
       <Link href="/" className="brand" onClick={() => resetView()} aria-label="Astrea, home">
-        <BrandLogo />
+        <BrandLogo expandable={isFullBleed} />
       </Link>
 
       <div className="nav-main" aria-label="Main navigation">
