@@ -15,6 +15,7 @@ import {
   MISSION_WINDOW_MAX_DAYS,
   placeholderMeasurements,
   RISK_WEIGHTS,
+  combineScores,
   type BodiesResponse,
   type LandingRiskLimits,
   type LandingRiskResult,
@@ -1282,9 +1283,8 @@ export default function HomePage() {
                   </p>
                 )}
                 <p className="layer-desc" style={{ marginTop: 0 }}>
-                  Gates then weighted margins (slope {Math.round(RISK_WEIGHTS.slope * 100)}% · roughness{" "}
-                  {Math.round(RISK_WEIGHTS.roughness * 100)}% · power {Math.round(RISK_WEIGHTS.power * 100)}% ·
-                  comms {Math.round(RISK_WEIGHTS.comms * 100)}%). Disk {displayedRisk.diskRadiusM} m · stay{" "}
+                  Gates, then the four margins multiplied, each to the power ¼ (slope · roughness · power ·
+                  comms). Disk {displayedRisk.diskRadiusM} m · stay{" "}
                   {surfaceStayHours} h
                   {stayExceedsMissionWindow
                     ? ` (scored first ${MISSION_WINDOW_MAX_DAYS} d)`
@@ -1451,8 +1451,12 @@ function LandingRiskPieChart({ risk }: { risk: LandingRiskResult }) {
   ] as const;
 
   const weightSum = items.reduce((acc, item) => acc + item.weight, 0);
+  // Same combination as the score: weighted product of the margins (0 if any margin is 0).
   const weightedMarginScore = Math.round(
-    items.reduce((acc, item) => acc + item.value * item.weight, 0),
+    combineScores(
+      items.map((item) => item.value),
+      items.map((item) => item.weight),
+    ),
   );
   const slicesWithContrib = items.map((item) => ({
     ...item,
