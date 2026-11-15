@@ -31,8 +31,9 @@ trap 'rm -rf app/spacecraft.json mapdata' EXIT
 cp ../../packages/catalog/src/spacecraft.json app/spacecraft.json
 rm -rf mapdata
 for f in "${FILES[@]}" out/horizons_coarse_s$STRIDE; do
-  mkdir -p "mapdata/$(dirname "$f")"
-  cp -cR "$PIPE/$f" "mapdata/$f" 2>/dev/null || cp -R "$PIPE/$f" "mapdata/$f"   # clone on APFS, copy elsewhere
+  d="mapdata/$(dirname "$f")"
+  mkdir -p "$d"
+  cp -cR "$PIPE/$f" "$d/" 2>/dev/null || cp -R "$PIPE/$f" "$d/"   # clone on APFS, copy elsewhere
 done
 
 # 4 GiB: each of the 2 workers peaks at ~1.4 GB on a stay map.
