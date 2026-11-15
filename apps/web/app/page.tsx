@@ -80,10 +80,10 @@ function formatLegendValue(v: number | null | undefined): string {
 }
 
 function getScoreStroke(viability: number, suitable: boolean): string {
-  if (!suitable || viability <= 0) return "#d98a82";
-  if (viability >= 70) return "#94d2bd";
-  if (viability >= 40) return "#d6c7a1";
-  return "#d98a82";
+  if (!suitable || viability <= 0) return "#fca5a5";
+  if (viability >= 70) return "#6ee7b7";
+  if (viability >= 40) return "#fcd34d";
+  return "#fca5a5";
 }
 
 /** Same gates + weighted margins as POST /risk (contracts/risk.ts). */
@@ -720,9 +720,9 @@ export default function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trajectoryShown]);
 
-  const layerOptions = api.mock
-    ? RISK_LAYER_OPTIONS.filter((l) => l.id !== "roughness")
-    : RISK_LAYER_OPTIONS;
+  const layerOptions = RISK_LAYER_OPTIONS.filter(
+    (l) => l.id !== "elevation" && (!api.mock || l.id !== "roughness"),
+  );
   const activeLayerMeta =
     layerOptions.find((l) => l.id === activeLayerId) ?? layerOptions[0];
   const is3DHeatmapActive = showRiskOverlay3D || panelTab === "risk";
@@ -1219,7 +1219,15 @@ export default function HomePage() {
               <section className="weights-card" aria-label="Landing risk factors">
                 <div className="section-head-row">
                   <span className="micro-label">LANDING VIABILITY</span>
-                  <span className="micro-label" style={{ opacity: 0.7 }}>
+                  <span
+                    className="micro-label"
+                    style={{
+                      color:
+                        riskScoring || riskUnavailable
+                          ? "#e2e8f0"
+                          : getScoreStroke(displayedRisk.viability, displayedRisk.suitable),
+                    }}
+                  >
                     {riskHeadline}
                   </span>
                 </div>
@@ -1230,7 +1238,7 @@ export default function HomePage() {
                   </p>
                 )}
                 {riskUnavailable && apiRiskError && (
-                  <p className="layer-desc" style={{ marginTop: 0, color: "#d98a82" }}>
+                  <p className="layer-desc" style={{ marginTop: 0, color: "#fca5a5" }}>
                     {apiRiskError}{" "}
                     <button type="button" className="chip" onClick={() => setRiskRetryNonce((n) => n + 1)}>
                       Retry
@@ -1250,7 +1258,7 @@ export default function HomePage() {
                 </p>
                 <div
                   className="mission-kv-list"
-                  style={riskScoring || riskUnavailable ? { opacity: 0.35 } : undefined}
+                  style={riskScoring || riskUnavailable ? { opacity: 0.78 } : undefined}
                   aria-busy={riskScoring}
                 >
                   {(
@@ -1265,7 +1273,7 @@ export default function HomePage() {
                       <span className="kv-label">{label}</span>
                       <span
                         className="kv-val"
-                        style={{ color: factor.gateFailed ? "#d98a82" : undefined }}
+                        style={{ color: factor.gateFailed ? "#fca5a5" : "#e2e8f0" }}
                       >
                         {factor.worst.toFixed(unit === " m" ? 2 : 1)}
                         {unit} / {factor.limit}
@@ -1411,9 +1419,12 @@ function LandingRiskPieChart({ risk }: { risk: LandingRiskResult }) {
   ] as const;
 
   const weightSum = items.reduce((acc, item) => acc + item.weight, 0);
+  const weightedMarginScore = Math.round(
+    items.reduce((acc, item) => acc + item.value * item.weight, 0),
+  );
   const slicesWithContrib = items.map((item) => ({
     ...item,
-    contrib: risk.suitable
+    contrib: risk.suitable || weightedMarginScore > 0
       ? Math.max(1, item.value * item.weight)
       : item.failed
         ? Math.max(1, item.weight)
@@ -1421,7 +1432,9 @@ function LandingRiskPieChart({ risk }: { risk: LandingRiskResult }) {
     weightPct: Math.round((item.weight / weightSum) * 100),
   }));
   const totalContrib = slicesWithContrib.reduce((acc, s) => acc + s.contrib, 0);
-  const centerLabel = risk.suitable ? String(Math.round(risk.viability)) : "0";
+  const centerLabel = risk.suitable
+    ? String(Math.round(risk.viability))
+    : String(weightedMarginScore);
 
   let currentAngle = -Math.PI / 2;
   const cx = 42;
