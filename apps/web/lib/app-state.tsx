@@ -66,8 +66,8 @@ export interface LaunchVehicleConfig {
 const LV_STORAGE_KEY = "lunar-planner.launchVehicle.v2";
 const MISSION_STORAGE_KEY = "lunar-planner.mission.v1";
 
-const DEFAULT_SITE = siteById("shackleton-ridge");
-const DEFAULT_POINT: LatLon = { latDeg: DEFAULT_SITE?.latDeg ?? -89.45, lonDeg: DEFAULT_SITE?.lonDeg ?? -137 };
+const DEFAULT_SITE = siteById("change-4");
+const DEFAULT_POINT: LatLon = { latDeg: DEFAULT_SITE?.latDeg ?? -45.4446, lonDeg: DEFAULT_SITE?.lonDeg ?? 177.5991 };
 const DEFAULT_STAY_DAYS = 11;
 const DEFAULT_VIEW_UTC = isoUtc(Date.parse(DEFAULT_DEPARTURE_UTC) + TRANSFER_MS);
 
