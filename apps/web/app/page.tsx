@@ -1395,7 +1395,7 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* Bottom-left flight readout while launched: mission clock, velocity, acceleration, propellant left. */}
+      {/* Bottom-left flight readout while launched: mission clock, velocity, acceleration. */}
       {liveTelemetry && (launched || preparingLaunch || progress > 0) && (
         <aside className="launch-visor" aria-label="Flight readout">
           <dl className="visor-grid">
@@ -1405,10 +1405,6 @@ export default function HomePage() {
             <dd>{liveTelemetry.velocityKmS.toFixed(2)} km/s</dd>
             <dt>Acceleration</dt>
             <dd>{liveTelemetry.accelMS2.toFixed(1)} m/s²</dd>
-            <dt>Propellant</dt>
-            <dd className={liveTelemetry.fuelPct < 15 ? "low" : undefined}>
-              {Math.max(0, liveTelemetry.fuelPct).toFixed(0)}%
-            </dd>
           </dl>
         </aside>
       )}
