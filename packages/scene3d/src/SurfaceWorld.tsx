@@ -193,16 +193,10 @@ function tileNoise(u: number, v: number, period: number, seed: number): number {
   return (a * (1 - ux) + b * ux) * (1 - uy) + (c * (1 - ux) + d * ux) * uy;
 }
 
-function isMobileDevice(): boolean {
-  if (typeof window === "undefined") return false;
-  return window.matchMedia?.("(pointer: coarse)").matches || window.innerWidth <= 820;
-}
-
 function getRegolithPbr(): RegolithPbr {
   if (cachedPbr) return cachedPbr;
-  const mobile = isMobileDevice();
-  const N = mobile ? 256 : 512;
-  const octaves = mobile ? 6 : 7;
+  const N = 512;
+  const octaves = 7;
   const height = new Float32Array(N * N);
 
   // Periodic fBm + fine mineral grit
@@ -219,7 +213,7 @@ function getRegolithPbr(): RegolithPbr {
         amp *= 0.56;
       }
       // Subtle clod/pebble micro-texture without single-pixel white-noise spikes
-      const grit = tileNoise(u, v, mobile ? 128 : 192, 991) * 0.06 + tileHash(x, y, N, 991) * 0.02;
+      const grit = tileNoise(u, v, 192, 991) * 0.06 + tileHash(x, y, N, 991) * 0.02;
       height[y * N + x] = sum + grit;
     }
   }
@@ -466,7 +460,7 @@ function regolithMaterial(map: Texture | null, survey: { value: number }, horizo
 function prepareGlobal(texture: Texture) {
   texture.colorSpace = SRGBColorSpace;
   texture.wrapS = RepeatWrapping;
-  texture.anisotropy = isMobileDevice() ? 2 : 8;
+  texture.anisotropy = 8;
   texture.needsUpdate = true;
 }
 
@@ -1017,7 +1011,6 @@ export function SurfaceWorld({
   const earthUp = sample ? sample.earth.visible && sample.earth.elDeg > -5 : true;
   const sunRadius = SKY_M * 0.00465;
   const sunSprite = useMemo(() => createSunSprite(), []);
-  const isMobile = useMemo(() => isMobileDevice(), []);
   useEffect(() => () => sunSprite.material.dispose(), [sunSprite]);
   return (
     <>
@@ -1026,7 +1019,7 @@ export function SurfaceWorld({
       <ambientLight intensity={0.003} />
       <hemisphereLight args={["#9fb6dc", "#141517", sunUp ? 0.012 + 0.015 * (1 - sunFade) : earthUp ? 0.07 : 0.008]} />
       <directionalLight position={sunLight} intensity={sunUp ? 4.4 * sunFade : 0} color="#fafafa" castShadow={sunUp}
-        shadow-mapSize-width={isMobile ? 512 : 1024} shadow-mapSize-height={isMobile ? 512 : 1024}
+        shadow-mapSize-width={1024} shadow-mapSize-height={1024}
         shadow-camera-left={-30} shadow-camera-right={30}
         shadow-camera-top={30} shadow-camera-bottom={-30}
         shadow-camera-near={5500} shadow-camera-far={6500}
