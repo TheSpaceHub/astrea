@@ -1308,9 +1308,9 @@ function CameraRig({
   );
 }
 
-/** On-screen size of the (exaggerated) spacecraft model for a given camera distance. */
+/** Constant on-screen size of the spacecraft model, capped well below Earth's radius. */
 function rocketDisplayScale(cameraDistance: number): number {
-  return THREE.MathUtils.clamp(cameraDistance * 0.011, 0.065, 2.0);
+  return THREE.MathUtils.clamp(cameraDistance * 0.0022, 0.025, 0.85);
 }
 
 /* ---------- touchdown smoke: regolith cloud kicked up when the lander touches the Moon ---------- */
