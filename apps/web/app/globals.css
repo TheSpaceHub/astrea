@@ -3164,6 +3164,19 @@ input[type="range"].dock-scrubber {
   min-width: 0;
 }
 
+/* 3D landing-viability donut */
+.score-pie-3d {
+  overflow: visible;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.35));
+}
+.score-pie-3d .pie-center-score {
+  font-size: 15px;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: rgba(6, 8, 12, 0.7);
+  stroke-width: 3px;
+}
+
 /* Landing viability: four minimal bars, number only */
 .hud-bars {
   display: grid;

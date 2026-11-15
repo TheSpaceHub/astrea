@@ -74,14 +74,6 @@ export function SurfaceTelemetry(props: SurfaceTelemetryProps) {
       <header className={styles.panelHead}>
         <div className={styles.panelTitleRow}>
           <strong className={styles.siteName}>{site.name}</strong>
-          <InfoHotspot label="Data sources" title="Data sources">
-            <span className="info-tip-row"><span>Ephemeris</span><span>{props.ephemerisSource}</span></span>
-            <span className="info-tip-row"><span>Terrain</span><span>{props.terrainSource ?? "loading…"}</span></span>
-            <span className="info-tip-row">
-              <span>Position</span>
-              <span>{fmtSigned(site.latDeg, 3)} · {fmtSigned(site.lonDeg, 3)}</span>
-            </span>
-          </InfoHotspot>
         </div>
         <span className={styles.coords}>{fmtUtc(parseUtcMs(sample.utc))}</span>
       </header>

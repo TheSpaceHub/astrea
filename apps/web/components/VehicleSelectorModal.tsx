@@ -89,11 +89,9 @@ function NumberControl({
   max,
   step,
   decimals = 0,
-  hint,
   onChange,
 }: {
   label: string;
-  hint?: string;
   unit: string;
   value: number;
   min: number;
@@ -129,10 +127,7 @@ function NumberControl({
   return (
     <div className={s.control}>
       <div className={s.controlHead}>
-        <span className={s.label}>
-          {label}
-          {hint && <InfoHotspot label={`About ${label}`}>{hint}</InfoHotspot>}
-        </span>
+        <span className={s.label}>{label}</span>
         <label className={s.controlInput}>
           <input
             type="text"
@@ -743,10 +738,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                   </div>
                   <div className={s.control}>
                     <div className={s.controlHead}>
-                      <span className={s.label}>
-                        Launch time
-                        <InfoHotspot label="About the launch time">Earliest launch instant (UTC). The planner takes the first trajectory window at or after it.</InfoHotspot>
-                      </span>
+                      <span className={s.label}>Launch time</span>
                       <TimeField value={launchTime} onChange={setLaunchTime} />
                     </div>
                   </div>
@@ -759,7 +751,6 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                   />
                   <NumberControl
                     label="Battery"
-                    hint="Hours the lander can run on batteries without sunlight. Longer shadows at the site fail the landing check."
                     unit="h"
                     value={mission.batteryH}
                     {...MISSION_LIMITS.batteryH}
@@ -767,7 +758,6 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                   />
                   <NumberControl
                     label="Max. slope"
-                    hint="Steepest ground the lander can touch down on, measured on the LOLA DEM inside the landing footprint."
                     unit="°"
                     value={mission.maxSlopeDeg}
                     decimals={1}
@@ -776,7 +766,6 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                   />
                   <NumberControl
                     label="Precision"
-                    hint="Radius of the landing ellipse. Light and slope are checked across this whole footprint, worst value wins."
                     unit="m"
                     value={mission.precisionM}
                     {...MISSION_LIMITS.precisionM}
@@ -784,7 +773,6 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                   />
                   <NumberControl
                     label="Comms outage"
-                    hint="Longest stretch the mission can go with Earth below the horizon (no direct link)."
                     unit="h"
                     value={mission.maxCommsOutageH}
                     {...MISSION_LIMITS.maxCommsOutageH}
@@ -792,7 +780,6 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                   />
                   <NumberControl
                     label="Roughness"
-                    hint="Largest surface roughness (m) accepted in the footprint."
                     unit="m"
                     value={mission.maxRoughnessM}
                     decimals={2}
