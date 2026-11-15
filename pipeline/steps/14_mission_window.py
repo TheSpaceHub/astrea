@@ -29,7 +29,8 @@ Cascade for maps (each stage only for the cells the previous ones could not deci
   The top sites are re-solved exactly at the end. --validate-cascade checks the cascade against
   the plain full solve.
 
-Skylines: step 15's prepared files (default), step 13's raw files (--raw), or --live (computed on
+Skylines: step 15's reduced skylines (default when built; --reduced), its prepared files, step 13's
+raw files (--raw), or --live (computed on
 the spot with step 13's kernel; small regions and tests before the GPU results arrive).
 
 Run (pipeline venv):
@@ -46,6 +47,7 @@ import argparse
 import csv
 import functools
 import importlib.util
+from collections import OrderedDict
 import math
 import sys
 import time
@@ -463,8 +465,54 @@ def _gpu():
         f = frame(lat[p], lon[p], height_m[p])
         needed_one(f, lo_deg[p] - margin, hi_deg[p] + margin, coef, omega, t_a, t_b, out[p])
 
-    _GPU.update(cuda=cuda, solve=solve_k, needed=needed_k, coef={})
+    expand_dev = cuda.jit(device=True)(S15._expand_py)
+
+    @cuda.jit
+    def expand_k(idx, lo, narcs, arcs, values, offsets, out):
+        q = cuda.grid(1)
+        if q >= idx.shape[0]:
+            return
+        c = idx[q]
+        expand_dev(lo[c], narcs[c], arcs[c], values, offsets[c], out[q])
+
+    _GPU.update(cuda=cuda, solve=solve_k, needed=needed_k, expand=expand_k, coef={}, bands=OrderedDict())
     return _GPU
+
+
+GPU_HEADROOM = 4e9  # bytes left free on the GPU for a chunk's solve when keeping reduced bands resident
+
+
+def _dev_band(store, a):
+    """A reduced band's arrays on the GPU, uploaded once and kept (least recently used ones are
+    dropped only when the GPU is short of memory, e.g. several API workers holding the Moon)."""
+    g = _gpu()
+    cuda = g["cuda"]
+    key = (str(store.folder), a)
+    bands = g["bands"]
+    if key in bands:
+        bands.move_to_end(key)
+        return bands[key]
+    host = store._reduced(a)
+    need = sum(v.nbytes for v in host.values())
+    ctx = cuda.current_context()
+    while bands and ctx.get_memory_info()[0] < need + GPU_HEADROOM:
+        bands.popitem(last=False)
+        ctx.deallocations.clear()
+    bands[key] = {k: cuda.to_device(np.ascontiguousarray(v)) for k, v in host.items()}
+    return bands[key]
+
+
+def _expand_gpu(store, a, idx):
+    """(n, 360) int16 skylines of band cells idx, rebuilt on the GPU; stays there (device array)."""
+    g = _gpu()
+    cuda = g["cuda"]
+    b = _dev_band(store, a)
+    d_idx = cuda.to_device(np.ascontiguousarray(idx, dtype=np.int64))
+    out = cuda.device_array((idx.size, S13.N_AZ), dtype=np.int16)
+    threads = 128
+    g["expand"][(idx.size + threads - 1) // threads, threads](d_idx, b["lo"], b["narcs"], b["arcs"], b["values"],
+                                                               b["offsets"], out)
+    return out
 
 
 def _dev_coef(g, coef):
@@ -483,7 +531,12 @@ def solve_cells(lat, lon, height_m, hor_i16, scale, sun, earth, t_a, t_b, lim, r
     n = lat.shape[0]
     if n == 0:
         return
-    hor_i16 = np.ascontiguousarray(hor_i16, dtype=np.int16)
+    on_device = hasattr(hor_i16, "__cuda_array_interface__")  # rebuilt on the GPU (reduced skylines)
+    if on_device and BACKEND != "cuda":
+        hor_i16 = hor_i16.copy_to_host()
+        on_device = False
+    if not on_device:
+        hor_i16 = np.ascontiguousarray(hor_i16, dtype=np.int16)
     if BACKEND != "cuda":
         _solve_cells_cpu(lat, lon, height_m, hor_i16, scale, sun[0], *sun[1:], earth[0], *earth[1:], t_a, t_b, lim, res)
         return
@@ -493,7 +546,7 @@ def solve_cells(lat, lon, height_m, hor_i16, scale, sun, earth, t_a, t_b, lim, r
     d_res = cuda.device_array((n, 12), dtype=np.float64)
     threads = 128
     g["solve"][(n + threads - 1) // threads, threads](
-        d[0], d[1], d[2], cuda.to_device(hor_i16), np.float32(scale), _dev_coef(g, sun[0]), *map(np.float32, sun[1:]),
+        d[0], d[1], d[2], hor_i16 if on_device else cuda.to_device(hor_i16), np.float32(scale), _dev_coef(g, sun[0]), *map(np.float32, sun[1:]),
         _dev_coef(g, earth[0]), *map(np.float32, earth[1:]), np.float64(t_a), np.float64(t_b),
         cuda.to_device(np.asarray(lim, dtype=np.float64)), d_res)
     res[:] = d_res.copy_to_host()
@@ -520,13 +573,19 @@ def needed_azimuths(lat, lon, height_m, lo_deg, hi_deg, coef, omega, t_a, t_b, o
 
 # ---------------------------------------------------------------- skyline sources
 class Skylines:
-    """Skylines and their summaries for grid cells from step 15 (prepared), step 13 (raw) or live.
-    In prepared mode, step 15's uncompressed cache (out/horizons_cache) is used for reads when present."""
+    """Skylines and their summaries for grid cells from step 15 (prepared or reduced), step 13 (raw)
+    or live. In prepared mode, step 15's uncompressed cache (out/horizons_cache) is used for reads
+    when present. Reduced (step 15 --reduce): only the bins the Sun/Earth can need are stored; full
+    rows are rebuilt per read, on the GPU for chunks (kept there for the solve), on the CPU for a few
+    cells. Results are the same as with the full skylines (see step 15)."""
+
+    GPU_MIN_CELLS = 1024  # fewer cells are rebuilt on the CPU (one site, top sites)
 
     def __init__(self, mode: str, folder: Path | None = None, cache_dir: Path | None = None):
         self.mode = mode
-        self.folder = folder or (S15.DST_DIR if mode == "prepared" else S13.OUT_DIR)
+        self.folder = folder or {"prepared": S15.DST_DIR, "reduced": S15.REDUCED_DIR}.get(mode, S13.OUT_DIR)
         self.cache = {}
+        self._red = {}
         cd = cache_dir or S15.CACHE_DIR
         self.npy = cd if (mode == "prepared" and any(cd.glob("sky_r*.npy"))) else None
         self._mm = {}
@@ -541,6 +600,30 @@ class Skylines:
 
     def _band(self, row: int) -> int:
         return (row // S13.BAND_ROWS) * S13.BAND_ROWS
+
+    def _reduced(self, a):
+        if a not in self._red:
+            if not S15.reduced_band_done(self.folder, a):
+                raise SystemExit(f"missing reduced skylines {S15.reduced_band_dir(self.folder, a)} (run step 15 --reduce)")
+            self._red[a] = S15.load_reduced_band(self.folder, a)
+        return self._red[a]
+
+    def has_band(self, a) -> bool:
+        if self.mode == "reduced":
+            return S15.reduced_band_done(self.folder, a)
+        if self.mode == "prepared":
+            return S15.az_path(self.folder, a).exists()
+        if self.mode == "raw":
+            return (self.folder / f"horizons_32ppd_r{a:04d}.tif").exists()
+        return True
+
+    def _band_idx(self, r0, r1, c0, c1, sel=None):
+        a = self._band(r0)
+        w = c1 - c0
+        if sel is None:
+            return (np.arange(r0 - a, r1 - a)[:, None] * S13.W + np.arange(c0, c1)[None, :]).ravel()
+        sel = np.asarray(sel)
+        return (r0 - a + sel // w) * S13.W + c0 + sel % w
 
     def _path(self, kind, a):
         if self.mode == "prepared":
@@ -563,7 +646,7 @@ class Skylines:
         return self.cache[key]
 
     def full_reads_only(self, r0) -> bool:
-        """True when a band is stored pixel-interleaved (or raw/live/cache): every read returns all azimuths."""
+        """True when a band is stored pixel-interleaved (or raw/live/cache/reduced): every read returns all azimuths."""
         if self.mode != "prepared" or self.npy is not None:
             return True
         a = self._band(r0)
@@ -579,6 +662,10 @@ class Skylines:
             nod = (h == S13.HORIZON_NODATA).any(1)
             return np.where(nod, S13.HORIZON_NODATA, h.min(1)), np.where(nod, S13.HORIZON_NODATA, h.max(1))
         a = self._band(r0)
+        if self.mode == "reduced":
+            b = self._reduced(a)
+            i = self._band_idx(r0, r1, c0, c1)
+            return np.asarray(b["lo"][i]), np.asarray(b["hi"][i])
         if self.mode == "raw":
             h = self.read(r0, r1, c0, c1)
             nod = (h == S13.HORIZON_NODATA).any(1)
@@ -594,6 +681,14 @@ class Skylines:
             h = self._live(r0, r1, c0, c1)
             return h if sel is None else np.ascontiguousarray(h[sel])
         a = self._band(r0)
+        if self.mode == "reduced":  # az_mask/fill are irrelevant: whole rows are rebuilt from what is stored
+            idx = self._band_idx(r0, r1, c0, c1, sel)
+            if BACKEND == "cuda" and idx.size >= self.GPU_MIN_CELLS:
+                return _expand_gpu(self, a, idx)
+            b = self._reduced(a)
+            out = np.empty((idx.size, S13.N_AZ), dtype=np.int16)
+            S15.expand_cells(idx.astype(np.int64), b["lo"], b["narcs"], b["arcs"], b["offsets"], b["values"], out)
+            return out
         if self.npy is not None:  # uncompressed cache: gather the wanted cells' 360 values directly
             mm = self._memmap(a)
             w = c1 - c0
@@ -1105,6 +1200,7 @@ def main():
     ap.add_argument("--site", default=None, help="LAT,LON: one site, with its rise/set times")
     ap.add_argument("--live", action="store_true", help="compute skylines on the spot (small regions, tests)")
     ap.add_argument("--raw", action="store_true", help="read step 13's files directly instead of step 15's")
+    ap.add_argument("--reduced", action="store_true", help="use step 15's reduced skylines (--reduce)")
     ap.add_argument("--skylines", default=None, help="folder with the skyline files (default per mode)")
     ap.add_argument("--top", type=int, default=50)
     ap.add_argument("--spacing-km", type=float, default=10.0)
@@ -1120,7 +1216,9 @@ def main():
     a = ap.parse_args(argv)
     start = parse_time(a.start)
     end = start + timedelta(days=a.days)
-    store = Skylines("live" if a.live else "raw" if a.raw else "prepared", Path(a.skylines) if a.skylines else None)
+    reduced = a.reduced or (not a.skylines and any(S15.REDUCED_DIR.glob("r*/values.npy")))  # default when built
+    store = Skylines("live" if a.live else "raw" if a.raw else "reduced" if reduced else "prepared",
+                     Path(a.skylines) if a.skylines else None)
     global BACKEND
     if a.backend == "auto":
         try:

@@ -446,7 +446,8 @@ def expand_cells(idx, lo, narcs, arcs, offsets, values, out):
 
 def load_reduced_band(folder: Path, row0: int, mmap: bool = True) -> dict:
     d = reduced_band_dir(folder, row0)
-    return {k: np.load(d / f"{k}.npy", mmap_mode="r" if mmap else None) for k in REDUCED_FILES}
+    # np.asarray: plain ndarray views of the memory maps (compiled code takes them, nothing is read yet)
+    return {k: np.asarray(np.load(d / f"{k}.npy", mmap_mode="r" if mmap else None)) for k in REDUCED_FILES}
 
 
 def reduce_band(src_npy: Path, folder: Path, row0: int, lim: dict) -> dict:
