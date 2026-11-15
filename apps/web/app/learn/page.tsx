@@ -1,76 +1,76 @@
-/** Guía didáctica de los cálculos que aparecen en Lunar Planner. */
+/** Interactive guide to the calculations behind Lunar Planner. */
 import styles from "./learn.module.css";
 
 export default function LearnPage() {
   return (
-    <div className={styles.page} lang="es">
+    <div className={styles.page} lang="en">
       <header className="learn-header">
-        <p className="learn-eyebrow"><span aria-hidden="true" /> DETRÁS DE LA ESCENA · GUÍA INTERACTIVA</p>
-        <h1>Una visita guiada por la ciencia lunar</h1>
+        <p className="learn-eyebrow"><span aria-hidden="true" /> BEHIND THE SCENES · INTERACTIVE GUIDE</p>
+        <h1>A guided tour through lunar science</h1>
         <p className="learn-lead">
-          Elige una fecha y un lugar; la web calcula dónde están los astros, cómo es el terreno y qué ruta podría llevarte hasta allí.
+          Pick a date and a place; the app computes where the Sun, Earth, and Moon are, what the terrain looks like, and what trajectory could take you there.
         </p>
         <aside className="learn-note">
           <span className="learn-note-icon" aria-hidden="true">✦</span>
-          <span><strong>No hace falta saber matemáticas para empezar.</strong> Abre el tema que te dé curiosidad: primero va la idea, y dentro encontrarás las cuentas y sus límites.</span>
+          <span><strong>No math background needed to start.</strong> Open any topic you are curious about: first comes the intuition, and inside you will find the equations and their limits.</span>
         </aside>
       </header>
 
-      <div className="learn-overview" aria-label="Flujo general de cálculos">
+      <div className="learn-overview" aria-label="Overall calculation flow">
         <div className="learn-overview-heading">
-          <p className="learn-overview-title">DE TU PREGUNTA A LA ESCENA</p>
-          <span>Un paso cada vez</span>
+          <p className="learn-overview-title">FROM YOUR QUESTION TO THE SCENE</p>
+          <span>One step at a time</span>
         </div>
         <ol className="learn-flow">
-          <li><span className="learn-flow-icon">01</span><span><strong>Elegimos</strong><small>Un momento y un lugar</small></span></li>
-          <li><span className="learn-flow-icon">02</span><span><strong>Situamos</strong><small>Sol, Luna y Tierra</small></span></li>
-          <li><span className="learn-flow-icon">03</span><span><strong>Construimos</strong><small>Relieve y movimiento</small></span></li>
-          <li><span className="learn-flow-icon">04</span><span><strong>Lo exploramos</strong><small>Rutas, luz y paisaje</small></span></li>
+          <li><span className="learn-flow-icon">01</span><span><strong>Choose</strong><small>A time and a place</small></span></li>
+          <li><span className="learn-flow-icon">02</span><span><strong>Locate</strong><small>Sun, Moon, and Earth</small></span></li>
+          <li><span className="learn-flow-icon">03</span><span><strong>Build</strong><small>Terrain and motion</small></span></li>
+          <li><span className="learn-flow-icon">04</span><span><strong>Explore</strong><small>Routes, light, and landscape</small></span></li>
         </ol>
       </div>
 
       <div className="learn-topics-heading">
-        <div><p className="learn-eyebrow">TÚ MARCAS EL RITMO</p><h2>¿Por dónde quieres empezar?</h2></div>
-        <span>10 temas · fórmulas opcionales</span>
+        <div><p className="learn-eyebrow">YOU SET THE PACE</p><h2>Where would you like to start?</h2></div>
+        <span>10 topics · optional formulas</span>
       </div>
       <div className="learn-topic-grid">
       <details id="coordinates" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">01</span>
-    <span className="learn-topic-label"><strong>¿Dónde está cada cosa?</strong><small>Del punto en el mapa a una posición 3D</small></span>
-    <span className="learn-topic-equation">posición en 3D</span>
+    <span className="learn-topic-label"><strong>Where is everything?</strong><small>From a point on the map to a 3D position</small></span>
+    <span className="learn-topic-equation">3D position</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
-    <h2>1. Coordenadas y unidades: dónde está cada cosa</h2>
+    <h2>1. Coordinates and units: where everything is</h2>
         <p>
-          Una posición en el espacio se representa como un vector de tres números:
-          <code>(x, y, z)</code>. El vector apunta desde el origen hasta el objeto. Su longitud
-          es la distancia: <code>|r| = √(x² + y² + z²)</code>. Para sumar desplazamientos,
-          restar posiciones o girar objetos, la web usa operaciones con vectores.
+          A position in space is represented as a vector of three numbers:
+          <code>(x, y, z)</code>. The vector points from the origin to the object. Its length
+          is the distance: <code>|r| = √(x² + y² + z²)</code>. To add displacements,
+          subtract positions, or rotate objects, the app uses vector operations.
         </p>
-        <p>La aplicación cambia de sistema de coordenadas según la tarea:</p>
+        <p>The application switches coordinate frames depending on the task:</p>
         <ul>
-          <li><strong>ECI J2000:</strong> un marco centrado en la Tierra y orientado respecto a estrellas lejanas; las posiciones orbitales se expresan en kilómetros y las velocidades en km/s.</li>
-          <li><strong>Fijo a la Luna:</strong> latitud y longitud selenográficas; la longitud positiva va hacia el este y el radio de referencia lunar es 1&nbsp;737,4 km.</li>
-          <li><strong>ENU local:</strong> Este, Norte y Arriba, centrado en el lugar de observación. Así se describen el horizonte y la dirección del Sol o la Tierra.</li>
-          <li><strong>Escena 3D:</strong> en la vista orbital, una unidad representa 1&nbsp;000 km; en la vista de superficie, una unidad representa un metro.</li>
+          <li><strong>ECI J2000:</strong> an Earth-centered frame oriented relative to distant stars; orbital positions are in kilometers and velocities in km/s.</li>
+          <li><strong>Moon-fixed:</strong> selenographic latitude and longitude; positive longitude goes east and the reference lunar radius is 1,737.4 km.</li>
+          <li><strong>Local ENU:</strong> East, North, and Up, centered at the observer&apos;s site. This describes the horizon and the direction to the Sun or Earth.</li>
+          <li><strong>3D scene:</strong> in the orbital view, one unit represents 1,000 km; in the surface view, one unit represents one meter.</li>
         </ul>
-        <p>Para convertir latitud <code>φ</code>, longitud este <code>λ</code> y altura <code>h</code> en un punto cartesiano lunar:</p>
-        <pre className="learn-formula"><code>r = 1 737,4 km + h / 1 000   (h se da en metros)
+        <p>To convert latitude <code>φ</code>, east longitude <code>λ</code>, and height <code>h</code> into a lunar Cartesian point:</p>
+        <pre className="learn-formula"><code>r = 1,737.4 km + h / 1,000   (h is in meters)
 x = r cos(φ) cos(λ)
 y = r cos(φ) sin(λ)
 z = r sin(φ)</code></pre>
         <p>
-          Los ángulos de entrada se dan en grados, pero las funciones seno y coseno trabajan en
-          radianes. Por eso primero se hace <code>radianes = grados × π / 180</code>. Al dibujar
-          el punto en la superficie local, la web lo expresa como Este-Norte-Arriba y después
-          cambia los ejes para que “arriba” coincida con el eje vertical de Three.js.
+          Input angles are given in degrees, but sine and cosine work in radians. That is why the
+          code first computes <code>radians = degrees × π / 180</code>. When drawing the point on
+          the local surface, the app expresses it as East-North-Up and then swaps axes so
+          &ldquo;up&rdquo; matches Three.js&apos;s vertical axis.
         </p>
-        <p>Las tres direcciones locales perpendiculares se forman a partir de esa latitud y longitud:</p>
-        <pre className="learn-formula"><code>Arriba  = (cosφ cosλ,  cosφ sinλ, sinφ)
-Este    = (−sinλ,       cosλ,      0)
-Norte   = (−sinφ cosλ, −sinφ sinλ, cosφ)</code></pre>
+        <p>The three perpendicular local directions are built from that latitude and longitude:</p>
+        <pre className="learn-formula"><code>Up    = (cosφ cosλ,  cosφ sinλ, sinφ)
+East  = (−sinλ,       cosλ,      0)
+North = (−sinφ cosλ, −sinφ sinλ, cosφ)</code></pre>
 
   </div>
 </details>
@@ -78,84 +78,81 @@ Norte   = (−sinφ cosλ, −sinφ sinλ, cosφ)</code></pre>
       <details id="sky" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">02</span>
-    <span className="learn-topic-label"><strong>¿Qué están haciendo los astros?</strong><small>Órbitas, fases y eclipses</small></span>
-    <span className="learn-topic-equation">órbitas · luz</span>
+    <span className="learn-topic-label"><strong>What are the celestial bodies doing?</strong><small>Orbits, phases, and eclipses</small></span>
+    <span className="learn-topic-equation">orbits · light</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
-    <h2>2. Luna, Sol, fases y eclipses</h2>
-        <h3>El tiempo se mide desde una fecha de referencia</h3>
+    <h2>2. Moon, Sun, phases, and eclipses</h2>
+        <h3>Time is measured from a reference epoch</h3>
         <p>
-          Para el modelo astronómico de la vista lunar, primero se calcula el número de días desde
-          J2000: el 1 de enero de 2000 a las 12:00 UTC. Ese número permite evaluar las posiciones
-          aproximadas del Sol y la Luna para una fecha elegida.
+          For the astronomical model in the lunar view, the app first computes the number of days
+          since J2000: January 1, 2000 at 12:00 UTC. That value lets it evaluate approximate
+          positions of the Sun and Moon for any chosen date.
         </p>
-        <h3>Una órbita es una posición que cambia con el tiempo</h3>
+        <h3>An orbit is a position that changes over time</h3>
         <p>
-          El modelo didáctico de la Luna parte de elementos orbitales medios y añade los términos
-          periódicos principales. Por ejemplo, su longitud eclíptica se aproxima con una suma de
-          ondas:
+          The educational Moon model starts from mean orbital elements and adds the main periodic
+          terms. For example, its ecliptic longitude is approximated with a sum of waves:
         </p>
-        <pre className="learn-formula"><code>λ Luna = L + 6,289 sin(M) + 1,274 sin(2D − M)
-          + 0,658 sin(2D) + 0,214 sin(2M) − 0,186 sin(M Sol) − 0,114 sin(2F)</code></pre>
-        <pre className="learn-formula"><code>L = 218,3164477° + 13,17639648° × días J2000
-M = 134,9633964° + 13,06499295° × días J2000
-F = 93,272095° + 13,22935024° × días J2000
-D = 297,8501921° + 12,19074912° × días J2000</code></pre>
+        <pre className="learn-formula"><code>λ Moon = L + 6.289 sin(M) + 1.274 sin(2D − M)
+          + 0.658 sin(2D) + 0.214 sin(2M) − 0.186 sin(M Sun) − 0.114 sin(2F)</code></pre>
+        <pre className="learn-formula"><code>L = 218.3164477° + 13.17639648° × days J2000
+M = 134.9633964° + 13.06499295° × days J2000
+F = 93.272095° + 13.22935024° × days J2000
+D = 297.8501921° + 12.19074912° × days J2000</code></pre>
         <p>
-          <code>L</code> es la longitud media; <code>M</code>, la anomalía media lunar;
-          <code>D</code>, la elongación media entre Sol y Luna; y <code>F</code>, la posición
-          respecto al plano orbital. La latitud y la distancia lunar se calculan también con
-          sumas periódicas. Para el Sol se aproxima la longitud a partir de su movimiento medio
-          y de la ecuación del centro, que corrige la órbita elíptica.
+          <code>L</code> is the mean longitude; <code>M</code>, the Moon&apos;s mean anomaly;
+          <code>D</code>, the mean elongation between Sun and Moon; and <code>F</code>, the
+          argument of latitude relative to the orbital plane. Lunar latitude and distance are also
+          computed with periodic sums. For the Sun, longitude is approximated from its mean motion
+          and the equation of center, which corrects for the elliptical orbit.
         </p>
-        <pre className="learn-formula"><code>β Luna = 5,128 sin(F) + 0,281 sin(M + F) + 0,278 sin(M − F) + 0,173 sin(2D − F)
-r Luna = 385 000,56 − 20 905,36 cos(M) − 3 699,11 cos(2D − M)
-         − 2 955,97 cos(2D) − 569,93 cos(2M)   [km]
-g Sol = 357,529° + 0,98560028° × días J2000
-λ Sol = 280,459° + 0,98564736° × días J2000 + 1,915° sin(g) + 0,02° sin(2g)</code></pre>
-        <pre className="learn-formula"><code>distancia Sol = (1,00014 − 0,01671 cos(g) − 0,00014 cos(2g)) × 149 597 870,7 km</code></pre>
+        <pre className="learn-formula"><code>β Moon = 5.128 sin(F) + 0.281 sin(M + F) + 0.278 sin(M − F) + 0.173 sin(2D − F)
+r Moon = 385,000.56 − 20,905.36 cos(M) − 3,699.11 cos(2D − M)
+         − 2,955.97 cos(2D) − 569.93 cos(2M)   [km]
+g Sun = 357.529° + 0.98560028° × days J2000
+λ Sun = 280.459° + 0.98564736° × days J2000 + 1.915° sin(g) + 0.02° sin(2g)</code></pre>
+        <pre className="learn-formula"><code>Sun distance = (1.00014 − 0.01671 cos(g) − 0.00014 cos(2g)) × 149,597,870.7 km</code></pre>
         <p>
-          Los argumentos de seno y coseno se convierten a radianes. La orientación media de la
-          Luna se construye aplicando giros alrededor de ejes; para la Tierra, el modelo calcula
-          el ángulo horario medio de Greenwich con
-          <code>GMST = 280,46061837° + 360,98564736629° × días J2000</code> y añade la
-          oblicuidad terrestre. Estas fórmulas son una aproximación rápida, no las efemérides de
-          navegación de una misión.
+          Sine and cosine arguments are converted to radians. The Moon&apos;s mean orientation is
+          built by applying rotations around axes; for Earth, the model computes Greenwich Mean
+          Sidereal Time with
+          <code>GMST = 280.46061837° + 360.98564736629° × days J2000</code> and adds Earth&apos;s
+          obliquity. These formulas are a fast approximation, not mission-grade navigation ephemerides.
         </p>
         <p>
-          Después, una rotación tridimensional coloca los ejes de la Luna (incluida su inclinación
-          de 1,543°) y calcula qué coordenada lunar tiene al Sol o a la Tierra justo encima. Ese
-          punto se llama <em>subsolar</em> o <em>subterrestre</em>. El cambio aparente de la
-          dirección terrestre por la órbita elíptica y la inclinación lunar produce la libración
-          óptica que se ve en el globo.
+          Next, a 3D rotation orients the Moon&apos;s axes (including its 1.543° axial tilt) and
+          computes which lunar coordinate has the Sun or Earth directly overhead. That point is
+          called the <em>subsolar</em> or <em>sub-Earth</em> point. The apparent shift of Earth&apos;s
+          direction caused by the elliptical orbit and lunar tilt produces the optical libration
+          visible on the globe.
         </p>
-        <h3>Fases: qué fracción del disco está iluminada</h3>
+        <h3>Phases: how much of the disk is lit</h3>
         <p>
-          Si <code>θ</code> es el ángulo Sol–Luna–observador calculado con los vectores de
-          posición, la fracción iluminada visible de la Luna es:
+          If <code>θ</code> is the Sun–Moon–observer phase angle computed from the position vectors,
+          the visible illuminated fraction of the Moon is:
         </p>
-        <pre className="learn-formula"><code>fracción iluminada = (1 + cos(θ)) / 2</code></pre>
+        <pre className="learn-formula"><code>illuminated fraction = (1 + cos(θ)) / 2</code></pre>
         <p>
-          Cerca de 1 vemos luna llena; cerca de 0, luna nueva; alrededor de 0,5, cuarto. La edad
-          de fase se estima como la fracción de un mes sinódico (29,530589 días) transcurrida
-          desde la elongación Sol-Luna. La Tierra vista desde la Luna usa la misma relación de
-          iluminación.
+          Near 1 we see a full moon; near 0, a new moon; around 0.5, a quarter moon. Phase age is
+          estimated as the fraction of a synodic month (29.530589 days) elapsed from the Sun–Moon
+          elongation. Earth as seen from the Moon uses the same illumination relation.
         </p>
-        <h3>Eclipses: dos discos que se solapan</h3>
+        <h3>Eclipses: two overlapping disks</h3>
         <p>
-          Se calculan las direcciones al Sol y al cuerpo que lo tapa. El radio angular aparente
-          de un cuerpo de radio <code>R</code> a distancia <code>d</code> es
-          <code>α = asin(R / d)</code>. La separación angular entre centros se obtiene con el
-          ángulo entre sus vectores unitarios. Con esos dos radios aparentes y esa separación,
-          la web calcula el área de intersección de dos círculos y la divide por el área del disco
-          solar. El resultado va de 0 (sin ocultación) a 1 (Sol tapado por completo).
+          The app computes directions to the Sun and to the occulting body. The apparent angular
+          radius of a body of radius <code>R</code> at distance <code>d</code> is
+          <code>α = asin(R / d)</code>. The angular separation between centers comes from the
+          angle between their unit vectors. Using those two apparent radii and that separation,
+          the app computes the intersection area of two circles and divides it by the area of the
+          solar disk. The result ranges from 0 (no eclipse) to 1 (Sun completely covered).
         </p>
-        <p>Cuando los discos se solapan parcialmente, el área compartida se obtiene con la fórmula geométrica de dos círculos:</p>
+        <p>When the disks partially overlap, the shared area uses the geometric two-circle intersection formula:</p>
         <pre className="learn-formula"><code>A = r₁² acos((d² + r₁² − r₂²)/(2dr₁))
   + r₂² acos((d² + r₂² − r₁²)/(2dr₂))
   − ½ √((-d+r₁+r₂)(d+r₁−r₂)(d−r₁+r₂)(d+r₁+r₂))</code></pre>
-        <p>En esta fórmula, <code>r₁</code> y <code>r₂</code> son radios angulares y <code>d</code> la separación angular entre centros.</p>
+        <p>In this formula, <code>r₁</code> and <code>r₂</code> are angular radii and <code>d</code> is the angular separation between centers.</p>
 
   </div>
 </details>
@@ -163,53 +160,52 @@ g Sol = 357,529° + 0,98560028° × días J2000
       <details id="local-sky" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">03</span>
-    <span className="learn-topic-label"><strong>¿Qué verías desde allí?</strong><small>La dirección del Sol y la Tierra desde el suelo</small></span>
-    <span className="learn-topic-equation">cielo local</span>
+    <span className="learn-topic-label"><strong>What would you see from there?</strong><small>Direction to the Sun and Earth from the ground</small></span>
+    <span className="learn-topic-equation">local sky</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
-    <h2>3. Qué se ve desde el suelo lunar</h2>
+    <h2>3. What is visible from the lunar surface</h2>
         <p>
-          Para responder “¿en qué dirección está el Sol?” se resta la posición del observador a
-          la del astro. El resultado se proyecta sobre tres direcciones perpendiculares: Este,
-          Norte y Arriba. En la web esas proyecciones se llaman <code>E</code>, <code>N</code> y
-          <code>U</code>.
+          To answer &ldquo;which way is the Sun?&rdquo;, the observer&apos;s position is subtracted
+          from the body&apos;s position. The result is projected onto three perpendicular directions:
+          East, North, and Up. In the code those projections are called <code>E</code>, <code>N</code>,
+          and <code>U</code>.
         </p>
-        <pre className="learn-formula"><code>distancia ρ = √(E² + N² + U²)
-elevación = asin(U / ρ)
-azimut = atan2(E, N), normalizado a 0°…360°
-Este = 90° · Sur = 180° · Oeste = 270°</code></pre>
+        <pre className="learn-formula"><code>distance ρ = √(E² + N² + U²)
+elevation = asin(U / ρ)
+azimuth = atan2(E, N), normalized to 0°…360°
+East = 90° · South = 180° · West = 270°</code></pre>
         <p>
-          La elevación dice cuántos grados está el objeto sobre el horizonte. El azimut da la
-          dirección horizontal, empezando en el norte y avanzando hacia el este. <code>atan2</code>
-          se usa porque distingue correctamente los cuatro cuadrantes.
-        </p>
-        <p>
-          El Sol y la Tierra tienen tamaño aparente, no son puntos. Su semidiámetro angular se
-          calcula con <code>α = asin(R / ρ)</code>. El borde inferior se aproxima como
-          <code>elevación − α</code>; el disco empieza a salir cuando la elevación del centro
-          supera <code>−α</code>. En el cálculo de luz del perfil, la fracción sobre el horizonte
-          se aproxima linealmente como:
-        </p>
-        <pre className="learn-formula"><code>fracción sobre horizonte = clamp((elevación + α) / (2α), 0, 1)
-luz local = fracción sobre horizonte × (1 − fracción solar eclipsada)</code></pre>
-        <p>
-          Es una aproximación por altura del disco, no el área exacta del segmento circular. La
-          comprobación de visibilidad del cálculo de efemérides es booleana: considera visible el
-          astro si su borde superior supera el horizonte ideal.
+          Elevation tells how many degrees the object is above the horizon. Azimuth gives the
+          horizontal compass direction, starting at north and increasing toward east.
+          <code>atan2</code> is used because it resolves all four quadrants unambiguously.
         </p>
         <p>
-          Para una serie de fechas, se repite el cálculo en instantes separados por el intervalo
-          elegido. Una fracción de tiempo iluminado se estima contando o promediando esas
-          muestras. Más muestras representan mejor los cambios rápidos; una serie muy espaciada
-          puede saltarse amaneceres, puestas de Sol o eclipses breves.
+          The Sun and Earth have apparent angular size, not zero-width points. Their angular
+          semidiameter is computed with <code>α = asin(R / ρ)</code>. The lower limb is
+          approximated as <code>elevation − α</code>; the disk starts rising when the center&apos;s
+          elevation exceeds <code>−α</code>. In the profile lighting calculation, the fraction
+          above the horizon is linearly approximated as:
+        </p>
+        <pre className="learn-formula"><code>fraction above horizon = clamp((elevation + α) / (2α), 0, 1)
+local light = fraction above horizon × (1 − eclipsed solar fraction)</code></pre>
+        <p>
+          This is a disk-height approximation rather than the exact circular-segment area. The
+          ephemeris visibility check is boolean: it marks the body visible when its upper limb
+          clears the ideal horizon.
         </p>
         <p>
-          En la planificación de estancia, los días se cuentan incluyendo las fechas inicial y
-          final. La web toma entre 2 y 12 muestras de la estancia, calcula la iluminación media
-          de la Luna y deriva un pequeño indicador
-          <code>round((iluminación media − 0,5) × 12)</code>. Es un indicador de fase para la
-          interfaz, no energía eléctrica disponible en los paneles.
+          Over a range of dates, the calculation is repeated at steps separated by the chosen
+          interval. Lit-time fraction is estimated by counting or averaging those samples. More
+          samples capture fast transitions better; a coarse series can miss brief sunrises,
+          sunsets, or eclipses.
+        </p>
+        <p>
+          In stay planning, days are counted inclusively between the start and end dates. The app
+          takes between 2 and 12 samples across the stay, averages lunar illumination, and derives
+          a small indicator <code>round((mean illumination − 0.5) × 12)</code>. That is a phase
+          indicator for the UI, not electrical power available from solar panels.
         </p>
 
   </div>
@@ -218,58 +214,57 @@ luz local = fracción sobre horizonte × (1 − fracción solar eclipsada)</code
       <details id="terrain" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">04</span>
-    <span className="learn-topic-label"><strong>¿Cómo se vuelve paisaje un mapa?</strong><small>Alturas, cráteres y pendientes</small></span>
-    <span className="learn-topic-equation">relieve · inclinación</span>
+    <span className="learn-topic-label"><strong>How does a map become a landscape?</strong><small>Elevations, craters, and slopes</small></span>
+    <span className="learn-topic-equation">relief · slope</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
-    <h2>4. Relieve, pendientes y mapas</h2>
+    <h2>4. Terrain, slopes, and maps</h2>
         <p>
-          Un DEM (modelo digital de elevación) es una cuadrícula: cada píxel contiene una altura.
-          Para la escena de Apollo 17, la altura de cada vértice de la malla es la elevación del
-          DEM menos la elevación del centro del recorte, de modo que el punto de observación
-          quede cerca de altura cero.
+          A DEM (Digital Elevation Model) is a grid where each pixel stores a height. For the
+          surface scenes, each mesh vertex height is the DEM elevation minus the center
+          elevation of the patch, so the landing point sits near height zero.
         </p>
         <p>
-          La superficie lunar curva. Sobre una zona pequeña se corrige la aproximación plana con
-          la caída de una esfera respecto a su plano tangente:
+          The lunar surface curves. Over a small patch, the flat-plane approximation is corrected
+          by the drop of a sphere below its tangent plane:
         </p>
-        <pre className="learn-formula"><code>caída ≈ − (Este² + Norte²) / (2 × radio lunar)
-altura del vértice = altura DEM relativa + caída</code></pre>
+        <pre className="learn-formula"><code>drop ≈ − (East² + North²) / (2 × lunar radius)
+vertex height = relative DEM height + drop</code></pre>
         <p>
-          Esta es una aproximación local de la curvatura esférica, adecuada para construir el
-          suelo cercano; no sustituye a un modelo geodésico completo. La textura se coloca usando
-          coordenadas UV. En un mapa equirectangular, la longitud se convierte en la posición
-          horizontal y la latitud en la vertical.
+          This is a local spherical curvature approximation suitable for building nearby ground; it
+          does not replace a full geodetic model. Textures are mapped with UV coordinates. On an
+          equirectangular map, longitude maps to horizontal position and latitude maps to vertical
+          position.
         </p>
-        <pre className="learn-formula"><code>latitud° ≈ latitud sitio° + (Norte / radio lunar en m) × 180/π
-longitud° ≈ longitud sitio° + (Este / (radio lunar en m × cos(latitud sitio))) × 180/π</code></pre>
-        <h3>Cómo se calcula la pendiente</h3>
+        <pre className="learn-formula"><code>latitude° ≈ site latitude° + (North / lunar radius in m) × 180/π
+longitude° ≈ site longitude° + (East / (lunar radius in m × cos(site latitude))) × 180/π</code></pre>
+        <h3>How slope is computed</h3>
         <p>
-          La pendiente compara cuánto cambia la altura con la distancia hacia el este y hacia el
-          norte. Si esas derivadas son <code>∂h/∂E</code> y <code>∂h/∂N</code>, entonces:
+          Slope compares how fast height changes with distance toward east and toward north. If
+          those partial derivatives are <code>∂h/∂E</code> and <code>∂h/∂N</code>, then:
         </p>
-        <pre className="learn-formula"><code>pendiente = atan(√((∂h/∂E)² + (∂h/∂N)²))
-pendiente en grados = pendiente en radianes × 180 / π</code></pre>
+        <pre className="learn-formula"><code>slope = atan(√((∂h/∂E)² + (∂h/∂N)²))
+slope in degrees = slope in radians × 180 / π</code></pre>
         <p>
-          El pipeline calcula esas diferencias a partir del DEM LOLA. El mapa de relieve global
-          de la Luna también guarda las dos componentes del gradiente en los canales rojo y verde;
-          el shader las decodifica y cambia la normal de iluminación. Así se simulan pequeñas
-          sombras de cráteres sin convertir cada detalle del mapa en geometría.
-        </p>
-        <p>
-          Una textura de color describe apariencia; un DEM describe altura; un mapa de gradientes
-          describe inclinación local. Son productos diferentes. Para decidir si el Sol queda
-          tapado por una montaña hace falta además recorrer el perfil del terreno desde el
-          observador y comparar su ángulo con el del Sol en cada azimut. El cálculo de cielo local
-          usado en la puntuación actual todavía toma un horizonte ideal y no hace ese raycast de
-          horizonte local.
+          The data pipeline computes those differences from the LOLA DEM. The global lunar relief
+          map also stores both gradient components in its red and green channels; the shader
+          decodes them and perturbs the lighting normal. That simulates crisp crater shadows
+          without turning every map pixel into geometry.
         </p>
         <p>
-          En la escena de superficie, el Sol y la Tierra se ponen a una distancia visual fija de
-          5 km en la dirección de azimut y elevación calculada. Esa distancia es una escala de
-          dibujo, no la distancia física. El tamaño aparente se conserva aproximadamente para
-          que ambos discos se vean con una escala angular razonable.
+          A color texture describes appearance; a DEM describes height; a gradient map describes
+          local tilt. They are distinct products. Deciding whether the Sun is blocked by a ridge
+          also requires marching along the terrain profile from the observer and comparing terrain
+          elevation angles against solar elevation at each azimuth. The current scoring sky model
+          still uses an ideal horizon, whereas the 3D surface scene uses precomputed site horizon
+          maps.
+        </p>
+        <p>
+          In the surface scene, the Sun and Earth are placed at a fixed visual distance of 5 km
+          along their computed azimuth and elevation. That distance is a rendering scale, not the
+          physical distance. Apparent angular size is approximately preserved so both disks appear
+          at a realistic angular scale.
         </p>
 
   </div>
@@ -278,79 +273,74 @@ pendiente en grados = pendiente en radianes × 180 / π</code></pre>
       <details id="scores" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">05</span>
-    <span className="learn-topic-label"><strong>¿Qué lugar conviene más?</strong><small>Luz, comunicación, pendiente y coste</small></span>
-    <span className="learn-topic-equation">comparar lugares</span>
+    <span className="learn-topic-label"><strong>Which site is best?</strong><small>Sunlight, communications, slope, and cost</small></span>
+    <span className="learn-topic-equation">compare sites</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
-    <h2>5. Puntuación de los lugares y capas del mapa</h2>
+    <h2>5. Site scoring and map overlays</h2>
         <p>
-          La tarjeta de idoneidad combina cuatro puntuaciones de 0 a 100: iluminación,
-          comunicación directa con la Tierra, seguridad por pendiente y coste de velocidad
-          (Δv). Con los pesos iniciales de la interfaz —30, 25, 30 y 15— se calcula una media
-          ponderada:
+          The suitability card combines four 0–100 scores: illumination, direct Earth
+          communication, slope safety, and velocity cost (Δv). With the default UI weights —30, 25,
+          30, and 15— a weighted average is computed:
         </p>
-        <pre className="learn-formula"><code>idoneidad = Σ(puntuaciónᵢ × pesoᵢ) / Σ(pesos)
-riesgo = 1 − idoneidad / 100</code></pre>
+        <pre className="learn-formula"><code>suitability = Σ(scoreᵢ × weightᵢ) / Σ(weights)
+risk = 1 − suitability / 100</code></pre>
         <p>
-          Un total de 80 o más se etiqueta como riesgo bajo; de 60 a 79, moderado; por debajo de
-          60, alto. Si cambias los pesos, cambia cuánto influye cada criterio, pero no cambia la
-          órbita ni el terreno.
+          A total of 80 or above is labeled low risk; 60 to 79, moderate; below 60, high. Changing
+          the weights changes how much each criterion matters, without altering the orbit or the
+          terrain.
         </p>
-        <p>Los componentes se actualizan así:</p>
+        <p>The components are updated as follows:</p>
         <ul>
-          <li><strong>Sol:</strong> se toman ocho muestras durante la estancia o ventana, se promedian las fracciones iluminadas y se mezclan con la puntuación base: <code>0,55 × base + 0,45 × porcentaje de Sol</code>.</li>
-          <li><strong>Tierra:</strong> se promedia qué muestras tienen la Tierra visible y se combina al 50 % con la base.</li>
-          <li><strong>Pendiente:</strong> si se proporciona la pendiente máxima tolerada por el vehículo, el ajuste es <code>(pendiente máxima − 12°) × 1,5 × max(0,25, (100 − base) / 30)</code>.</li>
-          <li><strong>Δv:</strong> se resta a la base <code>25 × penalización Δv</code>. La penalización por distancia lunar compara la distancia calculada con 384&nbsp;400 km.</li>
-          <li><strong>Estancia larga:</strong> una estancia de más de 14 días en un sitio no polar resta <code>2,2 puntos por día extra</code>, con tope de 28.</li>
+          <li><strong>Sun:</strong> eight samples are taken across the stay or window, illuminated fractions are averaged, and blended with the base score: <code>0.55 × base + 0.45 × Sun percentage</code>.</li>
+          <li><strong>Earth:</strong> samples with Earth visible are averaged and blended 50/50 with the base score.</li>
+          <li><strong>Slope:</strong> if the vehicle&apos;s maximum slope tolerance is provided, the adjustment is <code>(max slope − 12°) × 1.5 × max(0.25, (100 − base) / 30)</code>.</li>
+          <li><strong>Δv:</strong> <code>25 × Δv penalty</code> is subtracted from the base. The lunar-distance penalty compares the computed distance against 384,400 km.</li>
+          <li><strong>Long stay:</strong> staying more than 14 days at a non-polar site subtracts <code>2.2 points per extra day</code>, capped at 28.</li>
         </ul>
         <p>
-          Al final cada componente se limita al intervalo 10–99. Las puntuaciones base por sitio
-          están marcadas en el código como perfiles provisionales. Por tanto, el resultado es un
-          índice útil para comparar escenarios dentro de la demo; no es una certificación de
-          seguridad de aterrizaje.
+          Finally, each component is clamped to the 10–99 range. Base scores per site are marked in
+          the code as provisional profiles. Therefore, the output is a useful index for comparing
+          scenarios in this demo, not a landing safety certification.
         </p>
-        <h3>La capa de riesgo dibujada sobre el globo</h3>
+        <h3>The risk layer drawn on the globe</h3>
         <p>
-          La capa coloreada en 3D utiliza otra receta, independiente de la tarjeta. Normaliza
-          pendiente, visibilidad aproximada de la Tierra e iluminación aproximada, y combina:
+          The 3D colored overlay uses its own recipe, independent from the card. It normalizes
+          slope, approximate Earth visibility, and approximate illumination, then combines:
         </p>
-        <pre className="learn-formula"><code>riesgo del píxel = clamp(0,38 × pendiente
-                  + 0,32 × (1 − visibilidad Tierra)
-                  + 0,30 × (1 − iluminación), 0,05, 0,96)</code></pre>
+        <pre className="learn-formula"><code>pixel risk = clamp(0.38 × slope
+                  + 0.32 × (1 − Earth visibility)
+                  + 0.30 × (1 − illumination), 0.05, 0.96)</code></pre>
         <p>
-          La iluminación de cada píxel parte del producto escalar entre la dirección del lugar y
-          la dirección subsolar —equivale al coseno del ángulo central—. La visibilidad de la
-          Tierra también se aproxima suavizando el producto entre la dirección local y la
-          subterrestre. En ambos casos se usa la curva cúbica
-          <code>t² × (3 − 2t)</code>, donde
-          <code>t = clamp((x − inicio) / (final − inicio), 0, 1)</code>; así se evita un borde
-          brusco. Para el Sol, <code>x</code> se suaviza entre −0,05 y 0,28; para la Tierra, entre
-          −0,14 y 0,14.
+          Per-pixel illumination starts from the dot product between the site normal and the
+          subsolar direction —equivalent to the cosine of the central angle—. Earth visibility is
+          also approximated by smoothing the dot product between local direction and sub-Earth
+          direction. Both use the cubic curve <code>t² × (3 − 2t)</code>, where
+          <code>t = clamp((x − start) / (end − start), 0, 1)</code>, avoiding a harsh edge. For the
+          Sun, <code>x</code> is smoothed between −0.05 and 0.28; for Earth, between −0.14 and 0.14.
         </p>
-        <pre className="learn-formula"><code>S = smoothstep(producto lugar·subsolar, −0,05, 0,28)
-iluminación = clamp(S × (1 − 0,18 pendiente − 0,32 max(0, bolsillo oscuro))
-                    + 0,05 × factor polar, 0,04, 0,98)
-pendiente normalizada = clamp(pendiente en grados / 12, 0,04, 0,98)</code></pre>
+        <pre className="learn-formula"><code>S = smoothstep(site·subsolar dot, −0.05, 0.28)
+illumination = clamp(S × (1 − 0.18 slope − 0.32 max(0, dark pocket))
+                    + 0.05 × polar factor, 0.04, 0.98)
+normalized slope = clamp(slope in degrees / 12, 0.04, 0.98)</code></pre>
         <p>
-          El riesgo final se recorta a <code>0,05…0,96</code> para colorear el mapa. Si no hay
-          gradientes LOLA, la pendiente se sustituye por una fórmula de regiones, crestas y ruido
-          sintético.
+          Final risk is clamped to <code>0.05…0.96</code> to color the map. When LOLA gradients are
+          absent, slope falls back to a synthetic formula of regions, ridges, and noise.
         </p>
         <p>
-          El color de elevación sintético usa la expresión
-          <code>clamp(0,54 − 0,28·maria − 0,36·SPA + 0,18·(1 − visibilidad Tierra) + 0,16·(ruido − 0,5), 0,02, 0,98)</code>.
-          “Maria”, “SPA” (cuenca Aitken del Polo Sur) y “ruido” son patrones creados para la
-          visualización; esa expresión no lee alturas LOLA.
+          Synthetic elevation color uses the expression
+          <code>clamp(0.54 − 0.28·maria − 0.36·SPA + 0.18·(1 − Earth visibility) + 0.16·(noise − 0.5), 0.02, 0.98)</code>.
+          &ldquo;Maria&rdquo;, &ldquo;SPA&rdquo; (South Pole–Aitken basin), and &ldquo;noise&rdquo;
+          are procedural visualization patterns; that expression does not read LOLA heights.
         </p>
         <p>
-          En ese mapa, “visibilidad de la Tierra” se suaviza alrededor del borde del disco lunar;
-          “iluminación” usa la posición subsolar, una penalización aproximada por pendiente y un
-          patrón de sombras polares. Cuando no hay gradiente LOLA, la pendiente usa un patrón
-          sintético. La capa llamada “elevación” en ese mapa es también una composición visual
-          sintética; no se debe interpretar como lectura del DEM. El mapa de pendiente de la Luna
-          y el terreno Apollo 17 sí pueden usar los datos LOLA cargados.
+          In that overlay, &ldquo;Earth visibility&rdquo; is smoothed around the lunar limb;
+          &ldquo;illumination&rdquo; uses the subsolar position, an approximate slope penalty, and a
+          polar shadow pattern. When no LOLA gradient is loaded, slope uses a synthetic pattern.
+          The layer labeled &ldquo;elevation&rdquo; on that globe overlay is also a synthetic visual
+          composition and should not be read as raw DEM heights. The lunar slope map and site
+          terrains do use the loaded LOLA/NAC data.
         </p>
 
   </div>
@@ -359,65 +349,62 @@ pendiente normalizada = clamp(pendiente en grados / 12, 0,04, 0,98)</code></pre>
       <details id="trajectory" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">06</span>
-    <span className="learn-topic-label"><strong>¿Cómo sería el viaje?</strong><small>Del despegue al descenso lunar</small></span>
-    <span className="learn-topic-equation">viaje por etapas</span>
+    <span className="learn-topic-label"><strong>What would the trip look like?</strong><small>From liftoff to lunar descent</small></span>
+    <span className="learn-topic-equation">staged flight</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
-    <h2>6. Lanzamiento y viaje a la Luna</h2>
-        <h3>Velocidad orbital y empuje de salida</h3>
+    <h2>6. Launch and transit to the Moon</h2>
+        <h3>Orbital speed and departure burn</h3>
         <p>
-          Para una órbita circular alrededor de un cuerpo con parámetro gravitatorio
-          <code>μ = G × masa</code>, la velocidad orbital es:
+          For a circular orbit around a body with gravitational parameter
+          <code>μ = G × mass</code>, the orbital speed is:
         </p>
         <pre className="learn-formula"><code>v circular = √(μ / r)</code></pre>
         <p>
-          Para estimar la salida de una órbita terrestre y dirigirse hacia la distancia de la
-          Luna se usa también la ecuación vis-viva, que relaciona la velocidad con la distancia
-          al foco <code>r</code> y el semieje mayor <code>a</code>:
+          To estimate leaving Earth orbit toward lunar distance, the app also uses the vis-viva
+          equation, relating speed to focal distance <code>r</code> and semi-major axis
+          <code>a</code>:
         </p>
         <pre className="learn-formula"><code>v² = μ × (2/r − 1/a)
-Δv de salida ≈ v transferencia en perigeo − v circular</code></pre>
+departure Δv ≈ transfer speed at perigee − v circular</code></pre>
         <p>
-          <code>Δv</code> (delta-v) es el cambio de velocidad que el motor debe proporcionar.
-          No es la velocidad final de la nave: es una medida del esfuerzo propulsivo requerido.
+          <code>Δv</code> (delta-v) is the velocity change the engine must provide. It is not the
+          spacecraft&apos;s final speed: it measures the total propulsive effort required.
         </p>
-        <h3>La trayectoria completa</h3>
+        <h3>The full trajectory</h3>
         <p>
-          El planificador construye cinco tramos: ascenso a órbita de aparcamiento, espera en esa
-          órbita, transferencia Tierra-Luna, inserción en órbita lunar circular de unos 100 km y
-          descenso propulsado hasta el lugar elegido. Durante la transferencia se integra el
-          movimiento en un marco inercial. La aceleración incluye la gravedad terrestre y la
-          lunar, con el término indirecto que aparece porque el origen está centrado en la
-          Tierra:
+          The planner builds five legs: ascent to parking orbit, parking-orbit coast, Earth–Moon
+          transfer, insertion into a ~100 km circular lunar orbit, and powered descent to the chosen
+          site. During the transfer, motion is integrated in an inertial frame. Acceleration
+          includes Earth and lunar gravity, plus the indirect term that appears because the origin
+          is Earth-centered:
         </p>
         <pre className="learn-formula"><code>a = −μE r / |r|³
     + μL [(rL − r) / |rL − r|³ − rL / |rL|³]</code></pre>
         <p>
-          <code>r</code> es la posición de la nave y <code>rL</code> la de la Luna. La ecuación
-          diferencial se integra con Dormand–Prince 4/5: un método numérico que compara dos
-          aproximaciones en cada paso y lo acorta o alarga para controlar el error.
+          <code>r</code> is the spacecraft position and <code>rL</code> is the Moon&apos;s position.
+          The differential equation is integrated with Dormand–Prince 4/5: a numerical method that
+          compares two approximations at each step and shrinks or grows the step size to control
+          error.
         </p>
         <p>
-          Luego un método de Newton ajusta tres incógnitas —el impulso de salida, el giro del
-          plano orbital y el instante del impulso— para que la nave pase por el punto de máxima
-          aproximación lunar a la altura objetivo. En palabras sencillas: prueba una trayectoria,
-          mide cuánto falla y corrige los parámetros usando cómo cambia el error al mover cada
-          parámetro.
+          A Newton solver then adjusts three unknowns —departure impulse, orbital plane rotation,
+          and burn timing— so the spacecraft reaches lunar closest approach at the target altitude.
+          In plain words: it tries a trajectory, measures the miss distance, and corrects the
+          parameters using how the error responds to each tweak.
         </p>
         <p>
-          La inserción en órbita lunar usa la velocidad circular <code>√(μL/r)</code>. La curva
-          dibujada para el descenso es una interpolación cúbica de Hermite que conecta posición y
-          velocidad iniciales y finales; a partir de su aceleración se estima el Δv de frenado.
-          Es una trayectoria de planificación, no una simulación completa de motor, navegación,
-          atmósfera o control de vuelo.
+          Lunar orbit insertion uses the circular speed <code>√(μL/r)</code>. The descent curve
+          drawn on screen is a cubic Hermite interpolation matching start and end positions and
+          velocities; braking Δv is estimated from its acceleration. It is a planning trajectory,
+          not a full engine, guidance, atmosphere, or flight-control simulation.
         </p>
         <p>
-          La órbita circular lunar se recorre con velocidad angular
-          <code>ω = √(μL/r³)</code>. El instante de inicio del descenso se busca muestreando
-          posibles pasadas y refinando el cruce con bisección. El Δv mostrado por el solver suma
-          el impulso translunar, la inserción en órbita lunar y el frenado de descenso; el ascenso
-          terrestre dibujado no se suma a esa cifra.
+          The circular lunar orbit is traversed at angular rate <code>ω = √(μL/r³)</code>. The
+          descent start time is found by sampling candidate passes and refining the crossing with
+          bisection. The Δv reported by the solver sums translunar injection, lunar orbit
+          insertion, and descent braking; the drawn Earth ascent leg is not added to that figure.
         </p>
 
   </div>
@@ -426,38 +413,38 @@ pendiente normalizada = clamp(pendiente en grados / 12, 0,04, 0,98)</code></pre>
       <details id="vehicle" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">07</span>
-    <span className="learn-topic-label"><strong>¿Qué puede llevar la nave?</strong><small>Empuje, combustible y carga útil</small></span>
-    <span className="learn-topic-equation">masa · empuje</span>
+    <span className="learn-topic-label"><strong>What can the spacecraft carry?</strong><small>Thrust, propellant, and payload</small></span>
+    <span className="learn-topic-equation">mass · thrust</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
-    <h2>7. Combustible y capacidad del vehículo</h2>
+    <h2>7. Propellant and vehicle capacity</h2>
         <p>
-          El combustible necesario se estima con la ecuación ideal del cohete de Tsiolkovski.
-          El impulso específico <code>Isp</code> mide la eficiencia del motor y <code>g₀</code>
-          es la gravedad estándar. Su producto es la velocidad efectiva de escape:
+          Required propellant is estimated with the ideal Tsiolkovsky rocket equation. Specific
+          impulse <code>Isp</code> measures engine efficiency and <code>g₀</code> is standard
+          gravity. Their product is the effective exhaust velocity:
         </p>
         <pre className="learn-formula"><code>ve = Isp × g₀
 m₀ / mf = exp(Δv / ve)
-combustible usado = m₀ − mf
-Δv máximo = ve × ln(m₀ / masa seca)</code></pre>
+propellant used = m₀ − mf
+max Δv = ve × ln(m₀ / dry mass)</code></pre>
         <p>
-          <code>m₀</code> es la masa inicial (masa seca más propelente) y <code>mf</code> la
-          masa ideal tras consumirlo. En el cálculo, la masa seca incluye la carga útil añadida.
-          La comprobación de viabilidad compara el propelente
-          calculado y el Δv requerido con los límites del vehículo seleccionado. No incluye
-          reservas, pérdidas detalladas de motor ni todos los consumibles de una misión real.
+          <code>m₀</code> is the initial mass (dry mass plus propellant) and <code>mf</code> is the
+          ideal mass after burn. In the calculation, dry mass includes added payload. The
+          feasibility check compares computed propellant and required Δv against the selected
+          vehicle&apos;s limits. It omits reserves, detailed engine losses, and all consumables of a
+          real mission.
         </p>
         <p>
-          En el selector de vehículos, la relación empuje-peso al despegue es
-          <code>TWR = empuje / (masa × g₀)</code>. Si TWR es 1, el empuje iguala el peso; para
-          despegar verticalmente tiene que ser mayor que 1. La aceleración neta inicial se estima
-          con <code>a = empuje / masa − g₀</code>.
+          In the vehicle selector, liftoff thrust-to-weight ratio is
+          <code>TWR = thrust / (mass × g₀)</code>. If TWR equals 1, thrust balances weight; to
+          lift off vertically it must exceed 1. Initial net acceleration is estimated as
+          <code>a = thrust / mass − g₀</code>.
         </p>
         <p>
-          El margen de carga lunar es una estimación sencilla: cualquier masa añadida por encima
-          de la masa nominal se resta de la carga útil de referencia. Una masa menor no aumenta
-          automáticamente la capacidad estimada.
+          Lunar payload margin is a simple estimate: any mass added above the nominal mass is
+          subtracted from the reference payload capacity. A lower mass does not automatically
+          increase the estimated capacity.
         </p>
 
   </div>
@@ -466,43 +453,42 @@ combustible usado = m₀ − mf
       <details id="rendering" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">08</span>
-    <span className="learn-topic-label"><strong>¿Cómo cobra vida la escena?</strong><small>Estrellas, escalas y animación</small></span>
-    <span className="learn-topic-equation">datos → imagen</span>
+    <span className="learn-topic-label"><strong>How does the scene come alive?</strong><small>Stars, scales, and animation</small></span>
+    <span className="learn-topic-equation">data → image</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
-    <h2>8. Cómo se dibuja la escena 3D</h2>
+    <h2>8. How the 3D scene is rendered</h2>
         <p>
-          La escena convierte posiciones astronómicas en posiciones de cámara y malla mediante
-          cambios de ejes, escalado y cuaterniones. Un cuaternión representa una orientación 3D
-          sin los bloqueos de giro de los ángulos de Euler. Para una posición entre dos muestras
-          orbitales, la vista puede interpolar la dirección con <em>slerp</em> (interpolación
-          esférica) y la orientación con una interpolación de cuaterniones. Eso hace suave la
-          animación; no añade precisión a los datos de origen.
+          The scene turns astronomical positions into camera and mesh transforms using axis swaps,
+          scaling, and quaternions. A quaternion represents a 3D orientation without Euler-angle
+          gimbal lock. Between two orbital samples, the view can interpolate direction with
+          <em>slerp</em> (spherical linear interpolation) and orientation with quaternion
+          interpolation. That makes animation smooth; it does not add precision to the source data.
         </p>
         <p>
-          El catálogo Gaia se dibuja como direcciones en una esfera celeste. Las coordenadas
-          cartesianas de cada estrella se normalizan a longitud uno y se multiplican por el radio
-          visual de la cúpula. La magnitud aparente <code>m</code> modula el brillo con una ley
-          proporcional a <code>10^(−0,4 × (m − 1))</code>; su color catalogado se convierte de
-          sRGB a luz lineal antes de renderizar.
+          The Gaia star catalog is drawn as directions on a celestial sphere. Each star&apos;s
+          Cartesian coordinates are normalized to unit length and multiplied by the visual dome
+          radius. Apparent magnitude <code>m</code> modulates brightness with a law proportional to
+          <code>10^(−0.4 × (m − 1))</code>; cataloged color is converted from sRGB to linear light
+          before rendering.
         </p>
         <p>
-          La banda difusa de la Vía Láctea se genera con ruido y una dirección de plano galáctico;
-          las galaxias en forma de sprite se colocan en direcciones predefinidas. Son recursos
-          artísticos para completar el cielo, no una reconstrucción fotométrica del cielo desde
-          la Luna. El color de la Tierra, nubes, halo solar, rocas y partículas también dependen
-          de texturas, materiales y luces, además de las posiciones calculadas.
+          The diffuse Milky Way band is generated procedurally from noise and a galactic plane
+          normal; sprite galaxies sit at predefined directions. These are artistic assets to
+          complete the sky, not a photometric reconstruction of the sky from the Moon. Earth&apos;s
+          colors, clouds, solar halo, rocks, and dust particles also rely on textures, materials,
+          and lights in addition to computed positions.
         </p>
         <p>
-          La cúpula de estrellas se dibuja con un radio visual finito, pero sus distancias reales
-          no se representan a escala. Su función es mantener las direcciones celestes estables
-          alrededor de la cámara mientras se gira.
+          The star dome is drawn at a finite visual radius, so real stellar distances are not to
+          scale. Its job is to keep celestial directions stable around the camera as you look
+          around.
         </p>
         <p>
-          La animación del plan recorre la trayectoria por su parámetro de progreso; el botón de
-          reproducción avanza ese progreso a una velocidad visual fija. Sirve para recorrer el
-          viaje en pantalla y no funciona como un reloj de misión en tiempo real.
+          The flight-plan playback advances along the trajectory&apos;s progress parameter; the play
+          button steps that progress at a fixed visual rate. It is designed to inspect the trip on
+          screen rather than act as a real-time mission clock.
         </p>
 
   </div>
@@ -511,36 +497,35 @@ combustible usado = m₀ − mf
       <details id="gyro" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">09</span>
-    <span className="learn-topic-label"><strong>Mira alrededor con tu móvil</strong><small>Giroscopio o movimiento del dedo</small></span>
-    <span className="learn-topic-equation">móvil → mirada</span>
+    <span className="learn-topic-label"><strong>Look around with your phone</strong><small>Gyroscope or touch drag</small></span>
+    <span className="learn-topic-equation">phone → look</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
-    <h2>9. Giroscopio y control con el dedo</h2>
+    <h2>9. Gyroscope and touch controls</h2>
         <p>
-          El navegador entrega los ángulos de orientación <code>alpha</code>, <code>beta</code> y
-          <code>gamma</code> a partir del conjunto de sensores del móvil; no es una lectura cruda
-          de un único giroscopio. La web los convierte de grados a radianes, compone los giros en
-          el orden de ejes adecuado, corrige qué lado del teléfono mira a la cámara y aplica el
-          giro de la pantalla. El resultado se convierte en un cuaternión unitario <code>q</code>.
-          La orientación inicial se guarda como referencia:
+          The browser provides orientation angles <code>alpha</code>, <code>beta</code>, and
+          <code>gamma</code> fused from the phone&apos;s sensors; it is not a raw single-gyro
+          reading. The app converts them from degrees to radians, composes rotations in the proper
+          axis order, aligns the back of the device with the camera, and compensates for screen
+          rotation. The result becomes a unit quaternion <code>q</code>. The initial orientation is
+          saved as a reference:
         </p>
-        <pre className="learn-formula"><code>giro relativo = inversa(q referencia) × q actual</code></pre>
+        <pre className="learn-formula"><code>relative rotation = inverse(q reference) × q current</code></pre>
         <p>
-          Así el primer encuadre se convierte en el “centro” de la vista; mover el móvil después
-          rota la cámara sin trasladar a la persona. La cámara está a una altura visual de 1,7 m.
-          El sensor requiere un contexto seguro (normalmente HTTPS) y, en algunos iPhone, permiso
-          solicitado tras tocar un botón.
+          That makes the initial framing the &ldquo;center&rdquo; of the view; moving the phone
+          then rotates the camera without translating the observer. The camera stands at an eye
+          height of 1.7 m. Sensor access requires a secure context (typically HTTPS) and, on iOS,
+          explicit permission requested after tapping a button.
         </p>
         <p>
-          Si no hay giroscopio, el control de puntero o táctil cambia el azimut y la elevación al
-          arrastrar el dedo: horizontalmente cambia el giro izquierda-derecha y verticalmente la
-          inclinación arriba-abajo. La inclinación está limitada aproximadamente a ±86° para
-          evitar que la cámara dé la vuelta. Ninguno de estos dos controles mueve la posición del
-          observador; para caminar hace falta un control de desplazamiento aparte.
+          Without a gyroscope, pointer or touch drag changes azimuth and elevation: dragging
+          horizontally pans left-right and dragging vertically pitches up-down. Pitch is clamped to
+          roughly ±86° so the camera never flips upside down. Neither control moves the observer&apos;s
+          location; walking requires separate movement controls.
         </p>
-        <pre className="learn-formula"><code>giro horizontal = giro anterior − 0,004 × desplazamiento horizontal en píxeles
-inclinación nueva = clamp(inclinación anterior − 0,004 × desplazamiento vertical, −1,5, +1,5) rad</code></pre>
+        <pre className="learn-formula"><code>new yaw = previous yaw − 0.004 × horizontal drag in pixels
+new pitch = clamp(previous pitch − 0.004 × vertical drag, −1.5, +1.5) rad</code></pre>
 
   </div>
 </details>
@@ -548,31 +533,30 @@ inclinación nueva = clamp(inclinación anterior − 0,004 × desplazamiento ver
       <details id="limits" className="learn-topic">
   <summary className="learn-topic-summary">
     <span className="learn-topic-number">10</span>
-    <span className="learn-topic-label"><strong>¿Qué es un dato y qué es una aproximación?</strong><small>Lo medido, lo calculado y lo visual</small></span>
-    <span className="learn-topic-equation">fuentes · límites</span>
+    <span className="learn-topic-label"><strong>What is measured data vs. an approximation?</strong><small>Measured, computed, and visual</small></span>
+    <span className="learn-topic-equation">sources · limits</span>
     <span className="learn-topic-toggle" aria-hidden="true"></span>
   </summary>
   <div className="learn-topic-content">
-    <h2>10. Qué es dato y qué es aproximación</h2>
+    <h2>10. Data vs. approximation</h2>
         <div className="learn-table-wrap">
           <table className="learn-table">
-            <thead><tr><th>Parte</th><th>Qué calcula o usa</th><th>Límite que conviene conocer</th></tr></thead>
+            <thead><tr><th>Part</th><th>What it computes or uses</th><th>Limit worth knowing</th></tr></thead>
             <tbody>
-              <tr><td>Globo lunar</td><td>Mosaico de color y mapa de gradientes LOLA cargados por el pipeline.</td><td>El gradiente ilumina visualmente el relieve; no es una malla DEM de detalle en cada píxel.</td></tr>
-              <tr><td>Terreno Apollo 17</td><td>Vértices a partir de elevaciones locales; ortoimagen como color.</td><td>La curvatura local se aproxima con una fórmula de esfera.</td></tr>
-              <tr><td>Fases, cielo y perfiles</td><td>Modelo analítico de baja precisión con elementos medios y términos periódicos.</td><td>La propia implementación lo describe como modelo aproximado; el cielo local de puntuación usa horizonte ideal.</td></tr>
-              <tr><td>Trayectoria</td><td>Efeméride DE440 interpolada dentro de la cobertura del fichero; modelo astronómico aproximado fuera de ella.</td><td>Ascenso y descenso incluyen curvas de Hermite; no equivalen a una simulación completa de misión.</td></tr>
-              <tr><td>Puntuaciones de sitio</td><td>Muestras de cielo, perfiles base, pesos editables y ajustes heurísticos.</td><td>Las bases se etiquetan como provisionales en el código; el índice no es un dictamen de seguridad.</td></tr>
-              <tr><td>Cielo profundo</td><td>Direcciones, magnitudes y colores de Gaia; sprites de galaxias y banda galáctica generada.</td><td>Parte de la nebulosidad y de las galaxias es decorativa y se exagera para la experiencia visual.</td></tr>
+              <tr><td>Lunar globe</td><td>Color mosaic and LOLA gradient map loaded by the pipeline.</td><td>The gradient map shades relief visually; it is not a per-pixel high-res DEM mesh.</td></tr>
+              <tr><td>Site terrain</td><td>Vertices from local LOLA/NAC elevations; orthoimage or shaded relief for color.</td><td>Local curvature is approximated with a spherical drop formula.</td></tr>
+              <tr><td>Phases, sky, and profiles</td><td>Low-precision analytical model with mean elements and periodic terms.</td><td>Designed as an approximate model; scoring sky checks use an ideal horizon.</td></tr>
+              <tr><td>Trajectory</td><td>Interpolated DE440 ephemeris inside file coverage; analytical model outside it.</td><td>Ascent and descent include Hermite legs; not a full mission simulation.</td></tr>
+              <tr><td>Site scores</td><td>Sky samples, base profiles, editable weights, and heuristic adjustments.</td><td>Base profiles are provisional; the score is not a landing safety certification.</td></tr>
+              <tr><td>Deep sky</td><td>Gaia star directions, magnitudes, and colors; sprite galaxies and procedural Milky Way.</td><td>Nebulosity and distant galaxies are artistic enhancements for the visual experience.</td></tr>
             </tbody>
           </table>
         </div>
         <p className="learn-closing">
-          La regla práctica es separar <strong>posición</strong> (dónde está un objeto),
-          <strong> geometría</strong> (qué ángulo o relieve tiene), <strong>índice</strong> (cómo
-          se comparan opciones) y <strong>renderizado</strong> (cómo se pinta en pantalla). Así
-          se puede disfrutar de una escena cinematográfica sin confundir un efecto visual con una
-          medición lunar.
+          The practical rule of thumb is to separate <strong>position</strong> (where an object is),
+          <strong> geometry</strong> (its angles or relief), <strong>index</strong> (how options
+          are compared), and <strong>rendering</strong> (how it is painted on screen). That way
+          you can enjoy a cinematic scene without mistaking a visual effect for a lunar measurement.
         </p>
 
   </div>
