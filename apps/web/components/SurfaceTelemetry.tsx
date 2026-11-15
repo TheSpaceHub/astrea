@@ -1,7 +1,7 @@
 "use client";
 /** Side telemetry for the surface view. Every number comes from the ephemeris samples. */
 import { useState } from "react";
-import type { CommsRouteResponse, EphemerisResponse, Site } from "@lunar/contracts";
+import type { EphemerisResponse, Site } from "@lunar/contracts";
 import { fmtDuration, fmtSigned, fmtUtc, nextTransition, runAt } from "@/lib/surface-telemetry";
 import { parseUtcMs } from "@/lib/time-range";
 import styles from "@/app/explore/explore.module.css";
@@ -15,64 +15,6 @@ export interface SurfaceTelemetryProps {
   terrainSource: string | null;
   skyGuides: boolean;
   onSkyGuides(v: boolean): void;
-  /** Earth contact route (/mission/comms-route) for the shown instant and speed. */
-  comms: CommsRouteResponse | null;
-  commsLoading: boolean;
-  commsError: string | null;
-  speedKmh: number;
-  onSpeedKmh(v: number): void;
-}
-
-const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-const compass = (deg: number) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
-const hrs = (h: number) => fmtDuration(h * 3_600_000);
-
-function CommsReadout({ comms, loading, error, speedKmh, onSpeedKmh }: {
-  comms: CommsRouteResponse | null; loading: boolean; error: string | null; speedKmh: number; onSpeedKmh(v: number): void;
-}) {
-  let value = "—";
-  const notes: string[] = [];
-  if (comms) {
-    const { here, best } = comms;
-    if (comms.earthUpNow) {
-      value = "IN VIEW NOW";
-      if (here) notes.push(`Earth up for ${hrs(here.earthUpHours)} more`);
-    } else if (best) {
-      value = `${best.walkKm.toFixed(1)} KM ${compass(best.headingDeg)}`;
-      notes.push(
-        `Contact in ${hrs(best.contactInHours)} · ${hrs(best.walkHours)} walk` +
-          (best.waitAfterArrivalHours > 0.02 ? ` + ${hrs(best.waitAfterArrivalHours)} wait` : ""),
-      );
-      notes.push(`Earth up ${hrs(best.earthUpHours)} there · heading ${Math.round(best.headingDeg)}°`);
-      notes.push(here ? `Or wait ${hrs(here.contactInHours)} here` : "No earthrise here within the search window");
-    } else if (here) {
-      value = `WAIT ${hrs(here.contactInHours)}`;
-      notes.push("Waiting here is the fastest way to Earth contact");
-    } else {
-      value = "NO CONTACT";
-      notes.push(`None within ${Math.round(comms.reachKm)} km (${comms.maxTravelHours} h of travel)`);
-    }
-  } else if (error) {
-    notes.push(/503|slope map|skylines/i.test(error) ? "Route data not available for this area yet" : "Route unavailable right now");
-  }
-  return (
-    <div>
-      <dt>Earth contact · {comms ? `${comms.minContactMin} min` : "5 min"}</dt>
-      <dd style={{ opacity: loading ? 0.5 : 1 }}>{value}</dd>
-      {notes.map((n) => (
-        <span key={n} className={styles.note}>{n}</span>
-      ))}
-      <label className={styles.note} style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
-        <span style={{ whiteSpace: "nowrap" }}>Speed {speedKmh.toFixed(1)} km/h</span>
-        <input
-          type="range" min={0.5} max={50} step={0.5} value={speedKmh}
-          onChange={(e) => onSpeedKmh(Number(e.target.value))}
-          style={{ flex: 1, accentColor: "#fbbf24" }}
-          aria-label="Travel speed, km/h"
-        />
-      </label>
-    </div>
-  );
 }
 
 type Open = "sunset" | "earthset" | null;
@@ -165,10 +107,6 @@ export function SurfaceTelemetry(props: SurfaceTelemetryProps) {
           <dd>{earthWindow}</dd>
           <span className={styles.note}>{earthWindowNote}</span>
         </div>
-        <CommsReadout
-          comms={props.comms} loading={props.commsLoading} error={props.commsError}
-          speedKmh={props.speedKmh} onSpeedKmh={props.onSpeedKmh}
-        />
       </dl>
 
       <div className={styles.toggles}>

@@ -11,7 +11,7 @@
  */
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import type { CommsRouteResponse, EphemerisResponse } from "@lunar/contracts";
+import type { EphemerisResponse } from "@lunar/contracts";
 import type { SiteTerrain } from "@lunar/scene3d";
 import {
   createDeviceOrientationSource,
@@ -159,41 +159,6 @@ function SurfaceViewer() {
   // The sample shown is the one nearest the local scrub time (1 update per animation frame).
   const i = n ? (nearestIndex(samples, localUtc) ?? 0) : 0;
   const sample = samples[i] ?? null;
-
-  // Earth contact route for the shown instant (rounded to 10 min, so scrubbing asks rarely) and speed.
-  const [speedKmh, setSpeedKmh] = useState(4);
-  const [comms, setComms] = useState<CommsRouteResponse | null>(null);
-  const [commsLoading, setCommsLoading] = useState(false);
-  const [commsError, setCommsError] = useState<string | null>(null);
-  const commsUtc = sample
-    ? new Date(Math.round(Date.parse(sample.utc) / 600_000) * 600_000).toISOString().replace(/\.\d{3}Z$/, "Z")
-    : null;
-  useEffect(() => {
-    if (!commsUtc) return;
-    let alive = true;
-    setCommsLoading(true);
-    const timer = window.setTimeout(() => {
-      api
-        .commsRoute({ site: { latDeg: site.latDeg, lonDeg: site.lonDeg }, utc: commsUtc, speedKmh })
-        .then((r) => {
-          if (!alive) return;
-          setComms(r);
-          setCommsError(null);
-        })
-        .catch((e) => {
-          if (!alive) return;
-          setComms(null);
-          setCommsError(e instanceof Error ? e.message : String(e));
-        })
-        .finally(() => alive && setCommsLoading(false));
-    }, 350);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [site.latDeg, site.lonDeg, commsUtc, speedKmh]);
-  const commsRoute = comms?.best && !comms.earthUpNow ? { path: comms.best.path, headingDeg: comms.best.headingDeg } : null;
-
   const setTimeIndex = (k: number) => {
     const s = samples[Math.max(0, Math.min(n - 1, k))];
     if (!s) return;
@@ -357,7 +322,7 @@ function SurfaceViewer() {
             </Suspense>
             <SurfaceWorld
               sample={sample} samples={samples} siteId={site.id} siteLatDeg={site.latDeg} siteLonDeg={site.lonDeg}
-              terrain={terrain} surveyMesh={false} skyGuides={skyGuides} commsRoute={commsRoute}
+              terrain={terrain} surveyMesh={false} skyGuides={skyGuides}
             />
             {landing === "dust" && <TouchdownDust durationS={DUST_S} eyeHeightM={SURFACE_EYE_HEIGHT_M} />}
           </FirstPersonView>
@@ -394,8 +359,6 @@ function SurfaceViewer() {
               site={site} eph={eph} index={i} onJump={setTimeIndex}
               ephemerisSource={ephSource} terrainSource={terrain?.label ?? terrainError}
               skyGuides={skyGuides} onSkyGuides={setSkyGuides}
-              comms={comms} commsLoading={commsLoading} commsError={commsError}
-              speedKmh={speedKmh} onSpeedKmh={setSpeedKmh}
             />
           )}
           {(
