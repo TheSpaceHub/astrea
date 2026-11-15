@@ -82,6 +82,7 @@ function SurfaceViewer() {
   const [gyroActive, setGyroActive] = useState(false);
   const [gyroError, setGyroError] = useState<string | null>(null);
   const [hudVisible, setHudVisible] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const activeSourceRef = useRef<PoseSource | null>(null);
   const autoGyroTriedRef = useRef(false);
@@ -357,10 +358,25 @@ function SurfaceViewer() {
               <TimeSlider index={i} count={n} utc={sample?.utc} compact={isMobile} onChange={setTimeIndex} />
             </div>
           )}
-          <div className={styles.fullActions}>
+          <div className={`${styles.fullActions} ${isMobile ? styles.fullActionsMobile : ""}`}>
             <button type="button" className={styles.exit} onClick={() => backToGlobe(null)} aria-label="Exit" title="Exit">
               {isMobile ? "←" : "Exit"}
             </button>
+            {isMobile && (
+              <button
+                type="button"
+                className={`${styles.exit} ${settingsOpen ? styles.actionActive : ""}`}
+                onClick={() => setSettingsOpen((v) => !v)}
+                aria-expanded={settingsOpen}
+                aria-label="Settings"
+                title="Settings"
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                </svg>
+              </button>
+            )}
             {!isMobile && (
               <>
                 <button type="button" className={styles.exit} onClick={() => backToGlobe("pip")} title="Back to the floating preview">Minimise</button>
@@ -395,6 +411,36 @@ function SurfaceViewer() {
               </>
             )}
           </div>
+          {isMobile && settingsOpen && (
+            <div className={styles.settingsMenu} role="menu" aria-label="Viewer settings">
+              <button
+                type="button"
+                className={styles.settingsRow}
+                onClick={() => { void toggleGyro(); }}
+                aria-pressed={gyroActive}
+              >
+                <span>Gimbal (Gyro)</span>
+                <span className={gyroActive ? styles.settingsOn : styles.settingsOff}>{gyroActive ? "ON" : "OFF"}</span>
+              </button>
+              <button
+                type="button"
+                className={styles.settingsRow}
+                onClick={() => { aimAtSkyTarget(source); setSettingsOpen(false); }}
+              >
+                <span>Recenter view</span>
+                <span className={styles.settingsHint}>↺</span>
+              </button>
+              <button
+                type="button"
+                className={styles.settingsRow}
+                onClick={() => setSkyGuides((v) => !v)}
+                aria-pressed={skyGuides}
+              >
+                <span>Sky guides</span>
+                <span className={skyGuides ? styles.settingsOn : styles.settingsOff}>{skyGuides ? "ON" : "OFF"}</span>
+              </button>
+            </div>
+          )}
           {gyroError && (
             <div className={styles.gyroToast} role="status">
               <span>{gyroError}</span>
