@@ -48,10 +48,11 @@ import {
 
 type PanelTab = "sites" | "risk";
 
+const ONE_MONTH_MS = 30 * 86_400_000;
+
 /** datetime-local inputs show and take UTC (the app's times are all UTC). */
 const toLocalInput = (utc: string) => utc.slice(0, 16);
 const fromLocalInput = (v: string) => `${v.length === 16 ? v : v.slice(0, 16)}:00Z`;
-
 
 const SHORT_LAYER_LABELS: Record<Layer["id"], string> = {
   risk: "Risk",
@@ -287,6 +288,7 @@ export default function HomePage() {
     setViewUtc,
     setSurfaceMode,
     showRiskOverlay3D,
+    setShowRiskOverlay3D,
     homeResetCount,
     launchRequest,
     trajectoryShown,
@@ -364,8 +366,12 @@ export default function HomePage() {
 
   useEffect(() => {
     let alive = true;
+    const startUtc = timeline.launchUtc;
+    const endUtc = longTermAnalysis
+      ? new Date(Date.parse(startUtc) + ONE_MONTH_MS).toISOString().replace(/\.\d{3}Z$/, "Z")
+      : stayMetrics.surfaceEndUtc;
     api
-      .bodies({ utc: stayBodiesUtcs(stayMetrics) })
+      .bodies({ utc: stayBodiesUtcs({ departureUtc: startUtc, surfaceEndUtc: endUtc }) })
       .then((r) => {
         if (alive) setBodies(r);
       })
@@ -376,7 +382,7 @@ export default function HomePage() {
     return () => {
       alive = false;
     };
-  }, [stayMetrics.departureUtc, stayMetrics.surfaceEndUtc]);
+  }, [timeline.launchUtc, stayMetrics.surfaceEndUtc, longTermAnalysis]);
 
   // Sun, Earth and Moon at the viewing time: what the globe shows whenever no flight is playing.
   const [viewBodies, setViewBodies] = useState<BodiesResponse | null>(null);
@@ -398,6 +404,17 @@ export default function HomePage() {
       window.clearTimeout(timer);
     };
   }, [viewUtc]);
+
+  // Merge full mission stay bodies with view instant bodies so celestial motions never clamp during scrubbing
+  const sceneBodies = useMemo<BodiesResponse | null>(() => {
+    if (!bodies && !viewBodies) return null;
+    if (!viewBodies) return bodies;
+    if (!bodies) return viewBodies;
+    const sampleMap = new Map<string, BodiesResponse["samples"][number]>();
+    for (const s of bodies.samples) sampleMap.set(s.utc, s);
+    for (const s of viewBodies.samples) sampleMap.set(s.utc, s);
+    return { frame: "ECI_J2000", samples: Array.from(sampleMap.values()) };
+  }, [bodies, viewBodies]);
 
   // Dense DE440 samples (hourly) across the flight, so the 3D Moon is exact at every instant.
   const [moonTrack, setMoonTrack] = useState<BodiesResponse | null>(null);
@@ -1024,6 +1041,18 @@ export default function HomePage() {
     setSpeed((prev) => (prev === 1 ? 2 : prev === 2 ? 4 : 1));
   }
 
+  const activeSceneUtc = useMemo(() => {
+    if (shownTraj && progress < 1 && (launched || progress > 0)) {
+      const depMs = Date.parse(shownTraj.departureUtc);
+      const arrMs = Date.parse(shownTraj.arrivalUtc);
+      const currentMs = depMs + Math.max(0, Math.min(1, progress)) * (arrMs - depMs);
+      return new Date(currentMs).toISOString().replace(/\.\d{3}Z$/, "Z");
+    }
+    return shownViewUtc;
+  }, [shownTraj, progress, launched, shownViewUtc]);
+
+  const currentSceneSky = useMemo(() => skyAt(activeSceneUtc), [activeSceneUtc]);
+
   return (
     <div className="fullbleed-shell">
       <div className="stage fullbleed-stage">
@@ -1031,6 +1060,7 @@ export default function HomePage() {
           bodies={launched && !afterLanding ? bodies : (shownBodies ?? viewBodies ?? bodies)}
           moonTrack={moonTrack}
           timeIndex={0}
+          currentTimeUtc={activeSceneUtc}
           trajectory={shownTraj}
           trajectoryProgress={progress}
           sites={sites}
@@ -1049,8 +1079,8 @@ export default function HomePage() {
           layerImageUrl={globeLayerImageUrl}
           layerHighlights={globeHighlights}
           compareMarkers={compareMarkers}
-          subSolar={launched && !afterLanding ? stayMetrics.subSolar : globeSky.subSolar}
-          subEarth={launched && !afterLanding ? stayMetrics.subEarth : globeSky.subEarth}
+          subSolar={currentSceneSky.subSolar}
+          subEarth={currentSceneSky.subEarth}
         />
       </div>
 
@@ -1090,6 +1120,24 @@ export default function HomePage() {
                 Layers
               </button>
             </div>
+
+            <button
+              type="button"
+              className={`hud-text-btn ${is3DHeatmapActive ? "active" : ""}`}
+              onClick={() => {
+                if (panelTab === "risk") {
+                  setPanelTab("sites");
+                  setShowRiskOverlay3D(false);
+                } else {
+                  setShowRiskOverlay3D(!showRiskOverlay3D);
+                }
+              }}
+              aria-pressed={is3DHeatmapActive}
+              title="Show or hide the risk heatmap on the 3D Moon"
+            >
+              <HudIcon name="globe" />
+              Moon heatmap
+            </button>
 
             <button
               type="button"
@@ -1594,7 +1642,7 @@ export default function HomePage() {
                 type="range"
                 min={0}
                 max={1}
-                step={0.001}
+                step="any"
                 value={missionFrac}
                 aria-label="Mission time: flight to landing, then the stay"
                 className="dock-scrubber"
@@ -1638,9 +1686,9 @@ export default function HomePage() {
                 type="range"
                 min={0}
                 max={1}
-                step={0.001}
+                step="any"
                 value={viewFrac}
-                aria-label="View time, launch to end of stay"
+                aria-label={longTermAnalysis ? "View time, 1 month from launch" : "View time, launch to end of stay"}
                 className="dock-scrubber"
                 onPointerDown={() => setViewPlaying(false)}
                 onChange={(e) => moveScrub(viewStartMs + Number(e.target.value) * (viewEndMs - viewStartMs))}

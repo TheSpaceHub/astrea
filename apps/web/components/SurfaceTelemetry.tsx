@@ -12,8 +12,8 @@ export interface SurfaceTelemetryProps {
   eph: EphemerisResponse;
   index: number;
   onJump(index: number): void;
-  ephemerisSource: string;
-  terrainSource: string | null;
+  ephemerisSource?: string;
+  terrainSource?: string | null;
   skyGuides: boolean;
   onSkyGuides(v: boolean): void;
 }
@@ -26,6 +26,9 @@ export function SurfaceTelemetry(props: SurfaceTelemetryProps) {
   const samples = eph.samples;
   const sample = samples[index];
   if (!sample) return null;
+
+  const hasName = site.category !== "custom" && !site.name.toLowerCase().startsWith("custom");
+  const coords = `${fmtSigned(site.latDeg, 3)}, ${fmtSigned(site.lonDeg, 3)}`;
 
   const windowMs = parseUtcMs(samples[samples.length - 1].utc) - parseUtcMs(samples[0].utc);
   const sunNext = nextTransition(samples, index, "sun");
@@ -71,11 +74,7 @@ export function SurfaceTelemetry(props: SurfaceTelemetryProps) {
     <aside className={styles.panel} aria-label="Surface telemetry">
       <header className={styles.panelHead}>
         <div className={styles.panelTitleRow}>
-          <strong className={styles.siteName}>
-            {site.id === "custom"
-              ? `${fmtSigned(site.latDeg, 3).replace("°", "° LAT")} · ${fmtSigned(site.lonDeg, 3).replace("°", "° LON")}`
-              : site.name}
-          </strong>
+          <strong className={styles.siteName}>{hasName ? site.name : coords}</strong>
         </div>
         <span className={styles.coords}>{fmtUtc(parseUtcMs(sample.utc))}</span>
       </header>

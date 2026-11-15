@@ -237,29 +237,29 @@ def horizons_gpu(z, lat_deg, lon_deg, n_az, max_dist, step0, out):
         return
     p = tid // n_az
     a = tid - p * n_az
-    R = f32(R_MOON_M)
-    la = lat_deg[p] * _DEG
-    lo = lon_deg[p] * _DEG
+    R = R_MOON_M
+    la = math.radians(lat_deg[p])
+    lo = math.radians(lon_deg[p])
     cl, sl, co, so = math.cos(la), math.sin(la), math.cos(lo), math.sin(lo)
     ux, uy, uz = cl * co, cl * so, sl
-    ex, ey = -so, co
+    ex, ey, ez = -so, co, 0.0
     nx, ny, nz = -sl * co, -sl * so, cl
-    h0 = _sample_gpu(z, la, lo) + f32(OBSERVER_H_M)
-    az = f32(2.0 * math.pi) * f32(a) / f32(n_az)
+    h0 = _sample_gpu(z, f32(la), f32(lo)) + f32(OBSERVER_H_M)
+    az = 2.0 * math.pi * a / n_az
     sa, ca = math.sin(az), math.cos(az)
-    tx, ty, tz = sa * ex + ca * nx, sa * ey + ca * ny, ca * nz
+    tx, ty, tz = sa * ex + ca * nx, sa * ey + ca * ny, sa * ez + ca * nz
     best = f32(-0.5 * math.pi)
     d = step0
     while d < max_dist:
         dl = d / R
         cd, sd = math.cos(dl), math.sin(dl)
         qx, qy, qz = ux * cd + tx * sd, uy * cd + ty * sd, uz * cd + tz * sd
-        hs = _sample_gpu(z, math.atan2(qz, math.sqrt(qx * qx + qy * qy)), math.atan2(qy, qx))
-        s2 = math.sin(f32(0.5) * dl)
-        ang = math.atan2((hs - h0) - (R + hs) * f32(2.0) * s2 * s2, (R + hs) * sd)
+        hs = _sample_gpu(z, f32(math.atan2(qz, math.sqrt(qx * qx + qy * qy))), f32(math.atan2(qy, qx)))
+        s2 = math.sin(0.5 * dl)
+        ang = f32(math.atan2((hs - h0) - (R + hs) * 2.0 * s2 * s2, (R + hs) * sd))
         if ang > best:
             best = ang
-        d += max(step0, f32(0.01) * d)
+        d += max(step0, 0.01 * d)
     out[p, a] = best
 
 
@@ -320,8 +320,14 @@ def write_progress(state, done_rows, total_rows, t0, rows_this_run, extra=None):
          "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     d.update(extra or {})
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    PROGRESS.with_suffix(".tmp").write_text(json.dumps(d, indent=2))
-    PROGRESS.with_suffix(".tmp").replace(PROGRESS)
+    tmp = PROGRESS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=2))
+    for _ in range(5):
+        try:
+            tmp.replace(PROGRESS)
+            break
+        except OSError:
+            time.sleep(0.05)
 
 
 def run(backend="auto", rows=None) -> None:

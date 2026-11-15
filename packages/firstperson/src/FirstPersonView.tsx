@@ -1,7 +1,7 @@
 "use client";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { ACESFilmicToneMapping, Quaternion, SRGBColorSpace } from "three";
-import { useRef, type ReactNode } from "react";
+import { useMemo, useRef, type ReactNode } from "react";
 import type { PoseSource } from "./pose";
 
 function PoseCamera({ source }: { source: PoseSource }) {
@@ -29,12 +29,17 @@ function PoseCamera({ source }: { source: PoseSource }) {
  * spacecraft cockpit) from the viewpoint reported by `source`.
  */
 export function FirstPersonView({ source, children }: { source: PoseSource; children: ReactNode }) {
+  const isMobile = useMemo(() => {
+    if (typeof window === "undefined") return false;
+    return window.matchMedia?.("(pointer: coarse)").matches || window.innerWidth <= 820;
+  }, []);
+
   return (
     <Canvas
-      camera={{ fov: 54, near: 0.15, far: 140000, position: [0, 2.2, 0] }}
-      dpr={[1, 2]}
-      shadows
-      gl={{ antialias: true, powerPreference: "high-performance" }}
+      camera={{ fov: 54, near: 0.4, far: 140000, position: [0, 2.2, 0] }}
+      dpr={isMobile ? 1 : [1, 1.5]}
+      shadows={isMobile ? "basic" : true}
+      gl={{ antialias: !isMobile, powerPreference: "high-performance" }}
       onCreated={({ gl }) => {
         gl.toneMapping = ACESFilmicToneMapping;
         gl.toneMappingExposure = 1.12;

@@ -22,13 +22,14 @@ import {
   latLonToMoonFixed,
   moonAtUtcMs,
   type BodiesResponse,
+  type BodiesTrack,
   type LatLon,
   type MoonState,
   type Site,
   type TrajectoryResponse,
   type Vec3,
 } from "@lunar/contracts";
-import { EARTH_SHADOW_RADIUS_KM, SUN_RADIUS_KM } from "./moon-centric/model";
+import { EARTH_SHADOW_RADIUS_KM, SUN_RADIUS_KM, computeSystemState, frameQuats } from "./moon-centric/model";
 import {
   atmosphereFragment,
   earthFragment,
@@ -50,6 +51,8 @@ export interface SpaceSceneProps {
    * and orientation at any instant are interpolated from these (or from `bodies` if absent). */
   moonTrack?: BodiesResponse | null;
   timeIndex?: number;
+  /** Instantaneous ISO UTC time string to smoothly drive celestial bodies and Earth rotation. */
+  currentTimeUtc?: string;
   trajectory?: TrajectoryResponse | null;
   /** 0..1 along the trajectory, driven by the app's timeline. */
   trajectoryProgress?: number;
@@ -93,6 +96,49 @@ const DEFAULT_LAUNCH_SITE: LatLon = { latDeg: 28.573, lonDeg: -80.649 };
 function moonQuatToScene(q: readonly [number, number, number, number]): THREE.Quaternion {
   // eciToScene maps (x, y, z) -> (x, z, -y), so the rotation axis transforms identically.
   return new THREE.Quaternion(q[0], q[2], -q[1], q[3]).normalize();
+}
+
+/** Pure client-side analytical ephemeris for instant, continuous scrubbing without API delays. */
+function analyticMoonStateAt(utcMs: number): MoonState & { sunPosKm: Vec3 } {
+  const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
+  const tDays = (utcMs - J2000_MS) / 86_400_000;
+  const state = computeSystemState(tDays);
+  const eps = 23.4392911 * (Math.PI / 180);
+  const cosEps = Math.cos(eps);
+  const sinEps = Math.sin(eps);
+
+  const mEcl = state.moonGeoKm;
+  const moonPosKm: Vec3 = [
+    mEcl[0],
+    mEcl[1] * cosEps - mEcl[2] * sinEps,
+    mEcl[1] * sinEps + mEcl[2] * cosEps,
+  ];
+
+  const sEcl = state.sunGeoKm;
+  const sunPosKm: Vec3 = [
+    sEcl[0],
+    sEcl[1] * cosEps - sEcl[2] * sinEps,
+    sEcl[1] * sinEps + sEcl[2] * cosEps,
+  ];
+
+  const dtDays = 10 / 86400;
+  const stateNext = computeSystemState(tDays + dtDays);
+  const mNextEcl = stateNext.moonGeoKm;
+  const mNextEci: Vec3 = [
+    mNextEcl[0],
+    mNextEcl[1] * cosEps - mNextEcl[2] * sinEps,
+    mNextEcl[1] * sinEps + mNextEcl[2] * cosEps,
+  ];
+  const moonVelKmS: Vec3 = [
+    (mNextEci[0] - moonPosKm[0]) / 10,
+    (mNextEci[1] - moonPosKm[1]) / 10,
+    (mNextEci[2] - moonPosKm[2]) / 10,
+  ];
+
+  const qScene = frameQuats(state, "inertial").moon;
+  const moonQuat: [number, number, number, number] = [qScene[0], -qScene[2], qScene[1], qScene[3]];
+
+  return { moonPosKm, moonVelKmS, moonQuat, sunPosKm };
 }
 
 interface TrajectoryCurveData {
@@ -1859,7 +1905,7 @@ function RealisticBodies({
   compareMarkers,
 }: RealisticBodiesProps) {
   const { gl } = useThree();
-  const [hoverSiteId, setHoverSiteId] = useState<string | null>(null);
+  const [hoveredSiteId, setHoveredSiteId] = useState<string | null>(null);
 
   const createMoonUniforms = () => ({
     uSunObj: { value: new THREE.Vector3(1, 0, 0) },
@@ -2107,6 +2153,9 @@ function RealisticBodies({
       {/* Current Opaque Moon (LROC 8K/4K + LOLA 4K relief + optional telemetry overlay & site pins) */}
       <group position={movingMoonPos} quaternion={moonQuaternion}>
         <mesh
+          onPointerMove={() => {
+            if (hoveredSiteId !== null) setHoveredSiteId(null);
+          }}
           onClick={(e: ThreeEvent<MouseEvent>) => {
             if (!onSelectPoint || e.delta > CLICK_MAX_DRAG_PX || !e.object.parent) return;
             e.stopPropagation();
@@ -2135,12 +2184,13 @@ function RealisticBodies({
         )}
         {sites.map((s) => {
           const isSelected = s.id === selectedSiteId;
+          const isHovered = s.id === hoveredSiteId;
           const pos = moonFixedToGroup(latLonToMoonFixed(s.latDeg, s.lonDeg, isSelected ? 0 : 8000));
           return (
             <group key={s.id} position={pos}>
               <mesh>
-                <sphereGeometry args={[isSelected ? 0.034 : 0.018, 14, 14]} />
-                <meshBasicMaterial color={isSelected ? "#ffffff" : "#fbbf24"} toneMapped={false} />
+                <sphereGeometry args={[isSelected ? 0.034 : isHovered ? 0.026 : 0.018, 14, 14]} />
+                <meshBasicMaterial color={isSelected ? "#ffffff" : isHovered ? "#fef08a" : "#fbbf24"} toneMapped={false} />
               </mesh>
               {/* invisible, larger hit target so the small dot stays easy to hover and click */}
               <mesh
@@ -2150,40 +2200,49 @@ function RealisticBodies({
                 }}
                 onPointerOver={(e: ThreeEvent<PointerEvent>) => {
                   e.stopPropagation();
-                  setHoverSiteId(s.id);
+                  setHoveredSiteId(s.id);
                 }}
-                onPointerOut={() => setHoverSiteId((h) => (h === s.id ? null : h))}
+                onPointerOut={(e: ThreeEvent<PointerEvent>) => {
+                  e.stopPropagation();
+                  setHoveredSiteId((cur) => (cur === s.id ? null : cur));
+                }}
               >
-                <sphereGeometry args={[0.05, 10, 10]} />
+                <sphereGeometry args={[0.11, 12, 12]} />
                 <meshBasicMaterial transparent opacity={0} depthWrite={false} />
               </mesh>
-              {hoverSiteId === s.id && (
-                <Html position={[0, 0, 0]} style={{ pointerEvents: "none" }} zIndexRange={[20, 0]}>
-                  <div
-                    style={{
-                      transform: "translate(10px, -50%)",
-                      padding: "4px 8px",
-                      borderRadius: 6,
-                      background: "rgba(8, 11, 18, 0.88)",
-                      border: "1px solid rgba(255, 255, 255, 0.12)",
-                      color: "#e8edf3",
-                      fontSize: 11,
-                      lineHeight: 1.35,
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    <div style={{ fontWeight: 600 }}>{s.name}</div>
-                    <div style={{ opacity: 0.7 }}>
-                      {`${Math.abs(s.latDeg).toFixed(2)}°${s.latDeg >= 0 ? "N" : "S"} · ${Math.abs(s.lonDeg).toFixed(2)}°${s.lonDeg >= 0 ? "E" : "W"}`}
-                    </div>
-                  </div>
-                </Html>
-              )}
               {isSelected && (
                 <mesh>
                   <sphereGeometry args={[0.068, 16, 16]} />
                   <meshBasicMaterial color="#fbbf24" transparent opacity={0.38} depthWrite={false} toneMapped={false} />
                 </mesh>
+              )}
+              {isHovered && (
+                <Html position={[0, 0.06, 0]} pointerEvents="none">
+                  <div
+                    style={{
+                      pointerEvents: "none",
+                      userSelect: "none",
+                      transform: "translate(-50%, calc(-100% - 8px))",
+                      background: "rgba(6, 8, 14, 0.92)",
+                      border: "1px solid rgba(251, 191, 36, 0.25)",
+                      borderTop: "2px solid #fbbf24",
+                      borderRadius: "4px",
+                      padding: "5px 9px",
+                      boxShadow: "0 6px 18px rgba(0, 0, 0, 0.65)",
+                      backdropFilter: "blur(8px)",
+                      WebkitBackdropFilter: "blur(8px)",
+                      whiteSpace: "nowrap",
+                      textAlign: "center",
+                    }}
+                  >
+                    <div style={{ fontWeight: 600, color: "#f8fafc", fontSize: "11px", letterSpacing: "0.02em", lineHeight: 1.25 }}>
+                      {s.name}
+                    </div>
+                    <div style={{ fontFamily: "monospace", fontSize: "10px", color: "#94a3b8", marginTop: "2px", lineHeight: 1.2 }}>
+                      {`${Math.abs(s.latDeg).toFixed(3)}° ${s.latDeg >= 0 ? "N" : "S"} · ${Math.abs(s.lonDeg).toFixed(3)}° ${s.lonDeg >= 0 ? "E" : "W"}`}
+                    </div>
+                  </div>
+                </Html>
               )}
             </group>
           );
@@ -2239,10 +2298,34 @@ function RealisticBodies({
   );
 }
 
+function interpolateSunPosKm(track: BodiesTrack | null, tMs: number, fallback: Vec3): Vec3 {
+  if (!track || track.samples.length === 0) return fallback;
+  const { tMs: ts, samples } = track;
+  const n = samples.length;
+  if (n === 1 || tMs <= ts[0]) return [...samples[0].sunPosKm] as Vec3;
+  if (tMs >= ts[n - 1]) return [...samples[n - 1].sunPosKm] as Vec3;
+  let lo = 0;
+  let hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (ts[mid] <= tMs) lo = mid;
+    else hi = mid;
+  }
+  const u = (tMs - ts[lo]) / Math.max(1, ts[hi] - ts[lo]);
+  const p0 = samples[lo].sunPosKm;
+  const p1 = samples[hi].sunPosKm;
+  return [
+    p0[0] + u * (p1[0] - p0[0]),
+    p0[1] + u * (p1[1] - p0[1]),
+    p0[2] + u * (p1[2] - p0[2]),
+  ];
+}
+
 export function SpaceScene({
   bodies,
   moonTrack,
   timeIndex = 0,
+  currentTimeUtc,
   trajectory,
   trajectoryProgress = 0,
   sites = [],
@@ -2262,21 +2345,60 @@ export function SpaceScene({
   subSolar = null,
   subEarth = null,
 }: SpaceSceneProps) {
-  // The Moon at any instant, interpolated from the API's /bodies samples (DE440). No physics here.
-  const track = useMemo(() => bodiesTrack(moonTrack && moonTrack.samples.length > 0 ? moonTrack : bodies), [moonTrack, bodies]);
-  const moonAt = useCallback((tMs: number): MoonState | null => (track ? moonAtUtcMs(track, tMs) : null), [track]);
+  // Combine all bodies samples (dense flight moonTrack + mission stay bodies) for interpolation
+  const combinedBodies = useMemo<BodiesResponse | null>(() => {
+    if (!bodies && !moonTrack) return null;
+    const sampleMap = new Map<string, BodiesResponse["samples"][number]>();
+    if (bodies?.samples) {
+      for (const s of bodies.samples) sampleMap.set(s.utc, s);
+    }
+    if (moonTrack?.samples) {
+      for (const s of moonTrack.samples) sampleMap.set(s.utc, s);
+    }
+    return { frame: "ECI_J2000", samples: Array.from(sampleMap.values()) };
+  }, [bodies, moonTrack]);
+
+  // The Moon at any instant, interpolated from the API's /bodies samples (DE440) or fast local analytical model
+  const track = useMemo(() => bodiesTrack(combinedBodies), [combinedBodies]);
+  const moonAt = useCallback(
+    (tMs: number): MoonState | null => {
+      if (track) {
+        const n = track.samples.length;
+        if (n > 1 && tMs >= track.tMs[0] && tMs <= track.tMs[n - 1]) {
+          return moonAtUtcMs(track, tMs);
+        }
+      }
+      return analyticMoonStateAt(tMs);
+    },
+    [track],
+  );
   const samples = bodies?.samples ?? [];
   const safeIndex = samples.length > 0 ? Math.min(Math.max(0, timeIndex), samples.length - 1) : 0;
   const sample = samples[safeIndex];
 
-  const baseMoonPos: Vec3 = useMemo(
-    () => (sample ? eciToScene(sample.moonPosKm) : [384.4, 0, 0]),
-    [sample],
-  );
-  const sunDirRaw: Vec3 = useMemo(
-    () => (sample ? eciToScene(sample.sunPosKm) : [149597, 0, 0]),
-    [sample],
-  );
+  const currentMs = useMemo(() => (currentTimeUtc ? Date.parse(currentTimeUtc) : null), [currentTimeUtc]);
+  const hasCurrentTime = currentMs !== null && Number.isFinite(currentMs);
+
+  const currentMoonState = useMemo(() => {
+    if (!hasCurrentTime) return null;
+    return moonAt(currentMs);
+  }, [hasCurrentTime, moonAt, currentMs]);
+
+  const baseMoonPos: Vec3 = useMemo(() => {
+    if (currentMoonState) return eciToScene(currentMoonState.moonPosKm);
+    return sample ? eciToScene(sample.moonPosKm) : [384.4, 0, 0];
+  }, [currentMoonState, sample]);
+
+  const sunDirRaw: Vec3 = useMemo(() => {
+    if (hasCurrentTime) {
+      if (track && track.samples.length > 1 && currentMs >= track.tMs[0] && currentMs <= track.tMs[track.samples.length - 1]) {
+        const sunEci = interpolateSunPosKm(track, currentMs, sample?.sunPosKm ?? [149_597_870, 0, 0]);
+        return eciToScene(sunEci);
+      }
+      return eciToScene(analyticMoonStateAt(currentMs).sunPosKm);
+    }
+    return sample ? eciToScene(sample.sunPosKm) : [149597, 0, 0];
+  }, [hasCurrentTime, track, currentMs, sample]);
 
   // The Sun is drawn at its true ECI position (~150 000 units, inside the 550 000 skybox and the
   // 1e7 far plane), so its size and direction are right from any camera position.
@@ -2326,11 +2448,14 @@ export function SpaceScene({
   );
 
   const departureQuaternion = useMemo(() => {
+    if (currentMoonState && (!trajectory || trajectoryProgress <= 0 || trajectoryProgress >= 1)) {
+      return moonQuatToScene(currentMoonState.moonQuat);
+    }
     if (isDynamicSolver && depMoonState) {
       return moonQuatToScene(depMoonState.moonQuat);
     }
     return sample ? moonQuatToScene(sample.moonQuat) : new THREE.Quaternion();
-  }, [isDynamicSolver, depMoonState, sample]);
+  }, [currentMoonState, trajectory, trajectoryProgress, isDynamicSolver, depMoonState, sample]);
 
   const arrivalMoonPos: Vec3 | null = useMemo(() => {
     if (!trajectory) return null;
@@ -2346,9 +2471,12 @@ export function SpaceScene({
 
   // Moving opaque Moon: glides cleanly along orbit to arrival Moon before lunar capture
   const movingMoonPos: Vec3 = useMemo(() => {
+    if (currentTimeUtc && currentMoonState && (!trajectory || trajectoryProgress <= 0 || trajectoryProgress >= 1)) {
+      return eciToScene(currentMoonState.moonPosKm);
+    }
     if (!trajectory || !arrivalMoonPos || moonMoveAlpha <= 0) return departureMoonPos;
     return slerpOrbitPosition(departureMoonPos, arrivalMoonPos, moonMoveAlpha);
-  }, [trajectory, arrivalMoonPos, moonMoveAlpha, departureMoonPos]);
+  }, [trajectory, arrivalMoonPos, moonMoveAlpha, departureMoonPos, currentTimeUtc, trajectoryProgress, currentMoonState]);
 
   const arrivalQuaternion = useMemo(() => {
     if (isDynamicSolver && arrMoonState) {
@@ -2371,9 +2499,12 @@ export function SpaceScene({
   }, [isDynamicSolver, arrMoonState, sample, trajectory, safeIndex, samples, windowRotQuat]);
 
   const moonQuaternion = useMemo(() => {
+    if (currentTimeUtc && currentMoonState && (!trajectory || trajectoryProgress <= 0 || trajectoryProgress >= 1)) {
+      return moonQuatToScene(currentMoonState.moonQuat);
+    }
     if (!trajectory || moonMoveAlpha <= 0) return departureQuaternion;
     return departureQuaternion.clone().slerp(arrivalQuaternion, moonMoveAlpha);
-  }, [trajectory, moonMoveAlpha, departureQuaternion, arrivalQuaternion]);
+  }, [trajectory, moonMoveAlpha, departureQuaternion, arrivalQuaternion, currentTimeUtc, trajectoryProgress, currentMoonState]);
 
   // Compute exact orbital ring passing through departureMoonPos & arrivalMoonPos
   const { orbitPoints, orbitNormal } = useMemo(() => {
@@ -2608,13 +2739,18 @@ export function SpaceScene({
       att = pitchU >= 1 ? uVertical.clone() : slerpDir(tan.clone().negate(), uVertical, pitchU);
     }
 
+    const shipPoint =
+      p >= 1 && arrivalSitePos
+        ? new THREE.Vector3(...arrivalSitePos).applyQuaternion(moonQuaternion).add(moonCenter)
+        : pt;
+
     return {
-      shipPos: [pt.x, pt.y, pt.z] as Vec3,
+      shipPos: [shipPoint.x, shipPoint.y, shipPoint.z] as Vec3,
       shipHeading: [att.x, att.y, att.z] as Vec3,
     };
-  }, [displayPoints, trajectoryProgress, movingMoonPos, moonSiteNormal]);
+  }, [displayPoints, trajectoryProgress, movingMoonPos, moonSiteNormal, arrivalSitePos, moonQuaternion]);
 
-  const earthEpochUtc = trajectory?.departureUtc ?? sample?.utc ?? "2027-03-01T00:00:00Z";
+  const earthEpochUtc = currentTimeUtc ?? (trajectory?.departureUtc ?? sample?.utc ?? "2027-03-01T00:00:00Z");
   const earthSpinY = useMemo(() => gmstRad(Date.parse(earthEpochUtc)), [earthEpochUtc]);
 
   const launchPadPos: Vec3 = useMemo(() => {
