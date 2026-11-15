@@ -11,13 +11,13 @@
  */
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { sites, siteById } from "@lunar/catalog";
 import type { EphemerisResponse } from "@lunar/contracts";
 import type { SiteTerrain } from "@lunar/scene3d";
 import { createPointerSource, Starfield, type PoseSource } from "@lunar/firstperson";
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import { clampStepMinutes } from "@/lib/time-range";
+import { isoUtc } from "@/lib/mission-store";
 import { loadSiteTerrain } from "@/lib/lunar-terrain";
 import { fmtSigned, isForSite, modelEphemeris, nearestIndex } from "@/lib/surface-telemetry";
 import { FirstPersonView, SurfaceWorld, TouchdownDust } from "@/components/scenes";
@@ -32,20 +32,37 @@ export const SURFACE_EYE_HEIGHT_M = 2.2;
 
 /** Mounted once in the root layout; shows the viewer whenever app state asks for it. */
 export function SurfaceViewerHost() {
-  const { surfaceMode, siteId } = useAppState();
+  const { surfaceMode, site } = useAppState();
   if (!surfaceMode) return null;
-  return <SurfaceViewer key={siteId} />;
+  return <SurfaceViewer key={`${site.latDeg},${site.lonDeg}`} />;
+}
+
+const DAY_MS = 86_400_000;
+const BASE_STEP_MIN = 60;
+
+/**
+ * Ephemeris window around the viewing time: the surface stay when the viewing time is inside it,
+ * otherwise the two weeks centred on the viewing time's day.
+ */
+function windowFor(viewUtc: string, stayStartUtc: string, stayEndUtc: string): { startUtc: string; endUtc: string } {
+  const v = Date.parse(viewUtc);
+  if (v >= Date.parse(stayStartUtc) && v <= Date.parse(stayEndUtc)) return { startUtc: stayStartUtc, endUtc: stayEndUtc };
+  const day = Math.floor(v / DAY_MS) * DAY_MS;
+  return { startUtc: isoUtc(day - 7 * DAY_MS), endUtc: isoUtc(day + 7 * DAY_MS) };
 }
 
 function SurfaceViewer() {
   const router = useRouter();
   const pathname = usePathname();
   const {
-    siteId, timeIndex, setTimeIndex, startUtc, endUtc, stepMinutes,
-    landingPending, setLandingPending, arrivalUtc, surfaceMode, setSurfaceMode,
+    site, viewUtc, setViewUtc, stay, timeline,
+    landingPending, setLandingPending, surfaceMode, setSurfaceMode,
   } = useAppState();
   const mode = surfaceMode ?? "pip";
-  const site = siteById(siteId) ?? sites[0];
+  const { startUtc, endUtc } = useMemo(
+    () => windowFor(viewUtc, stay.arrivalUtc, stay.surfaceEndUtc),
+    [viewUtc, stay.arrivalUtc, stay.surfaceEndUtc],
+  );
   const viewport = useRef<HTMLDivElement>(null);
   const [rawEph, setRawEph] = useState<EphemerisResponse | null>(null);
   const [ephFailed, setEphFailed] = useState(false);
@@ -56,7 +73,7 @@ function SurfaceViewer() {
   const [surveyMesh, setSurveyMesh] = useState(false);
   const [skyGuides, setSkyGuides] = useState(true);
   const arrivalApplied = useRef(false);
-  const step = clampStepMinutes(startUtc, endUtc, stepMinutes);
+  const step = clampStepMinutes(startUtc, endUtc, BASE_STEP_MIN);
 
   useEffect(() => {
     let cancelled = false;
@@ -95,28 +112,23 @@ function SurfaceViewer() {
 
   const samples = eph?.samples ?? [];
   const n = samples.length;
-  const i = n ? Math.min(timeIndex, n - 1) : 0;
+  // The sample shown is the one nearest the app's viewing time.
+  const i = n ? (nearestIndex(samples, viewUtc) ?? 0) : 0;
   const sample = samples[i] ?? null;
+  const setTimeIndex = (k: number) => {
+    const s = samples[Math.max(0, Math.min(n - 1, k))];
+    if (s) setViewUtc(s.utc);
+  };
 
-  // On opening: if the Sun is too low (< 8°), move to the nearest daylight sample with the
-  // Sun 8–35° up (clean, readable lunar shadows without grazing shadow-acne), then face the Sun.
+  // On opening: face the Sun (or Earth when the Sun is down). The viewing time is the app's and is
+  // never changed here.
   const aimed = useRef(false);
   useEffect(() => {
     if (aimed.current || !source || !sample || landing !== "none") return;
     aimed.current = true;
-    let target = sample;
-    if (!sample.sun.visible || sample.sun.elDeg < 8) {
-      let best = -1;
-      for (let k = 0; k < samples.length; k += 1) {
-        const el = samples[k].sun.elDeg;
-        if (el < 8 || el > 35) continue;
-        if (best < 0 || Math.abs(k - i) < Math.abs(best - i)) best = k;
-      }
-      if (best >= 0) { setTimeIndex(best); target = samples[best]; }
-    }
-    const body = target.sun.visible ? target.sun : target.earth;
+    const body = sample.sun.visible ? sample.sun : sample.earth;
     source.lookAt?.(body.azDeg, Math.min(10, Math.max(-12, body.elDeg * 0.4 - 8)));
-  }, [source, sample, samples, i, landing, setTimeIndex]);
+  }, [source, sample, landing]);
 
   // Arrival from Plan a launch: hold a dust veil until ground and sky are ready.
   useEffect(() => {
@@ -127,12 +139,12 @@ function SurfaceViewer() {
     setLanding("waiting");
   }, [landingPending, setLandingPending]);
 
+  // Touchdown: look at the landing instant.
   useEffect(() => {
-    if (landing !== "waiting" || arrivalApplied.current || !n) return;
+    if (landing !== "waiting" || arrivalApplied.current) return;
     arrivalApplied.current = true;
-    const idx = arrivalUtc ? nearestIndex(samples, arrivalUtc) : null;
-    if (idx !== null) setTimeIndex(idx);
-  }, [landing, n, samples, arrivalUtc, setTimeIndex]);
+    setViewUtc(timeline.landingUtc);
+  }, [landing, timeline.landingUtc, setViewUtc]);
 
   useEffect(() => {
     if (landing !== "waiting" || !terrain || !sample || !source || !arrivalApplied.current) return;

@@ -55,6 +55,12 @@ export interface SpaceSceneProps {
   sites?: Site[];
   selectedSiteId?: string | null;
   onSelectSite?: (id: string) => void;
+  /** The selected point (a catalog site or free coordinates); marked on the Moon. */
+  selectedPoint?: LatLon | null;
+  /** Click anywhere on the Moon: the clicked selenographic point. */
+  onSelectPoint?: (p: LatLon) => void;
+  /** Double-click on the Moon: stand on that point. */
+  onStandOnPoint?: (p: LatLon) => void;
   /** "moon" for real Moon view, "earth" for transfer orbit view, "arrival" for translucent landing view. */
   focus?: SpaceCameraFocus;
   /** Fixed Earth launch pad coordinates (defaults to Kennedy Space Center LC-39A). */
@@ -1553,7 +1559,22 @@ interface RealisticBodiesProps {
   sites: Site[];
   selectedSiteId?: string | null;
   onSelectSite?: (id: string) => void;
+  selectedPoint?: LatLon | null;
+  onSelectPoint?: (p: LatLon) => void;
+  onStandOnPoint?: (p: LatLon) => void;
 }
+
+/** Inverse of moonFixedToGroup + latLonToMoonFixed: a point in the Moon group's local space -> lat/lon. */
+function groupToLatLon(v: THREE.Vector3): LatLon {
+  const x = v.x;
+  const y = -v.z;
+  const z = v.y;
+  const r = Math.hypot(x, y, z) || 1;
+  return { latDeg: (Math.asin(z / r) * 180) / Math.PI, lonDeg: (Math.atan2(y, x) * 180) / Math.PI };
+}
+
+/** Ignore clicks that were really drags of the camera (pixels moved between press and release). */
+const CLICK_MAX_DRAG_PX = 5;
 
 const J2000_UTC_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
 
@@ -1688,6 +1709,9 @@ function RealisticBodies({
   sites,
   selectedSiteId,
   onSelectSite,
+  selectedPoint,
+  onSelectPoint,
+  onStandOnPoint,
 }: RealisticBodiesProps) {
   const { gl } = useThree();
 
@@ -1936,7 +1960,18 @@ function RealisticBodies({
 
       {/* Current Opaque Moon (LROC 8K/4K + LOLA 4K relief + optional telemetry overlay & site pins) */}
       <group position={movingMoonPos} quaternion={moonQuaternion}>
-        <mesh>
+        <mesh
+          onClick={(e: ThreeEvent<MouseEvent>) => {
+            if (!onSelectPoint || e.delta > CLICK_MAX_DRAG_PX || !e.object.parent) return;
+            e.stopPropagation();
+            onSelectPoint(groupToLatLon(e.object.parent.worldToLocal(e.point.clone())));
+          }}
+          onDoubleClick={(e: ThreeEvent<MouseEvent>) => {
+            if (!onStandOnPoint || !e.object.parent) return;
+            e.stopPropagation();
+            onStandOnPoint(groupToLatLon(e.object.parent.worldToLocal(e.point.clone())));
+          }}
+        >
           <sphereGeometry args={[MOON_R, 256, 128]} />
           <primitive object={moonMaterial} attach="material" />
         </mesh>
@@ -1975,6 +2010,18 @@ function RealisticBodies({
             </group>
           );
         })}
+        {selectedPoint && !sites.some((s) => s.id === selectedSiteId) && (
+          <group position={moonFixedToGroup(latLonToMoonFixed(selectedPoint.latDeg, selectedPoint.lonDeg, 0))}>
+            <mesh>
+              <sphereGeometry args={[0.058, 14, 14]} />
+              <meshBasicMaterial color="#ffffff" toneMapped={false} />
+            </mesh>
+            <mesh>
+              <sphereGeometry args={[0.115, 16, 16]} />
+              <meshBasicMaterial color="#38bdf8" transparent opacity={0.38} depthWrite={false} toneMapped={false} />
+            </mesh>
+          </group>
+        )}
       </group>
 
       {/* Translucent Arrival Moon rendered with the same LROC/LOLA Moon shader */}
@@ -2011,6 +2058,9 @@ export function SpaceScene({
   sites = [],
   selectedSiteId,
   onSelectSite,
+  selectedPoint = null,
+  onSelectPoint,
+  onStandOnPoint,
   focus = "moon",
   launchSite = DEFAULT_LAUNCH_SITE,
   isLaunching = false,
@@ -2182,11 +2232,10 @@ export function SpaceScene({
   }, [departureMoonPos, arrivalMoonPos, trajectory, sample, moonAt]);
 
   const arrivalSitePos = useMemo(() => {
-    if (!selectedSiteId) return null;
-    const s = sites.find((site) => site.id === selectedSiteId);
+    const s = selectedPoint ?? (selectedSiteId ? sites.find((site) => site.id === selectedSiteId) : undefined);
     if (!s) return null;
     return moonFixedToGroup(latLonToMoonFixed(s.latDeg, s.lonDeg, 0));
-  }, [sites, selectedSiteId]);
+  }, [sites, selectedSiteId, selectedPoint?.latDeg, selectedPoint?.lonDeg]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const moonSiteNormal: Vec3 | null = useMemo(() => {
     if (!arrivalSitePos) return null;
@@ -2546,6 +2595,9 @@ export function SpaceScene({
         sites={(isLaunching || trajectoryProgress > 0.001) && selectedSiteId ? sites.filter((s) => s.id === selectedSiteId) : sites}
         selectedSiteId={selectedSiteId}
         onSelectSite={onSelectSite}
+        selectedPoint={selectedPoint}
+        onSelectPoint={onSelectPoint}
+        onStandOnPoint={onStandOnPoint}
       />
 
       {/* Transfer Trajectory (velocity-proportional dashed path + zero-alloc gold traveled arc) */}

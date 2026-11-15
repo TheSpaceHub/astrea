@@ -4,7 +4,7 @@
  * contracts/risk.ts gates + margins (also POST /risk); globe keeps existing overlays.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { sites, siteById, spacecraftById } from "@lunar/catalog";
+import { sites, spacecraftById } from "@lunar/catalog";
 import type { SpaceCameraFocus } from "@lunar/scene3d";
 import {
   bodiesTrack,
@@ -32,42 +32,27 @@ import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import { SpaceScene } from "@/components/scenes";
 import { MissionCheck } from "@/components/MissionCheck";
-import { landingLimitsFromMission, MISSION_DEFAULT, stayDaysOf, timelineFromLaunch } from "@/lib/mission";
+import { landingLimitsFromMission, MISSION_DEFAULT } from "@/lib/mission";
 import { architectureById } from "@/data/lunarArchitectures";
 import { liftoffTWR } from "@/data/rocketsData";
 import { fmtEn } from "@/data/rocketsDataEn";
 import {
   stayBodiesUtcs,
-  DEFAULT_STAY_END_DATE,
-  DEFAULT_STAY_START_DATE,
+  DEFAULT_DEPARTURE_UTC,
   FIXED_LAUNCH_SITE,
   LIVE_METRIC_GRADIENT_CSS,
   RISK_LAYER_OPTIONS,
   SITE_CATEGORY_LABELS,
   type RiskLayerMeta,
   computeSiteScore,
-  computeStayWindowMetrics,
 } from "@/lib/mission-data";
 
 type PanelTab = "sites" | "risk";
 
-/**
- * Trajectories already requested this session, keyed by the request. Holds the promise, so a
- * request still in flight is shared too. Failed requests are dropped so they can be retried.
- */
-type TrajectoryRequest = Parameters<typeof api.trajectory>[0];
-const trajectoryCache = new Map<string, Promise<TrajectoryResponse>>();
-const trajectoryKey = (req: TrajectoryRequest) => JSON.stringify(req);
-function cachedTrajectory(req: TrajectoryRequest): Promise<TrajectoryResponse> {
-  const key = trajectoryKey(req);
-  let p = trajectoryCache.get(key);
-  if (!p) {
-    p = api.trajectory(req);
-    trajectoryCache.set(key, p);
-    p.catch(() => trajectoryCache.delete(key));
-  }
-  return p;
-}
+/** datetime-local inputs show and take UTC (the app's times are all UTC). */
+const toLocalInput = (utc: string) => utc.slice(0, 16);
+const fromLocalInput = (v: string) => `${v.length === 16 ? v : v.slice(0, 16)}:00Z`;
+
 type CategoryFilter = "all" | Site["category"];
 
 const SHORT_LAYER_LABELS: Record<Layer["id"], string> = {
@@ -267,8 +252,9 @@ function computeLiveFlightTelemetry(
 
 export default function HomePage() {
   const {
-    siteId,
+    site,
     setSiteId,
+    selectPoint,
     spacecraftId,
     hasSelectedVehicle,
     setHasSelectedVehicle,
@@ -278,9 +264,18 @@ export default function HomePage() {
     launchVehicle,
     activeLayerId,
     setActiveLayerId,
-    stayStartDate,
-    stayEndDate,
-    launchUtc,
+    stay: stayMetrics,
+    timeline,
+    trajectory: traj,
+    trajectoryLoading: trajLoading,
+    earliestLaunchUtc,
+    setEarliestLaunchUtc,
+    stayDays,
+    setStayDays,
+    viewUtc,
+    viewSky,
+    setViewUtc,
+    setSurfaceMode,
     showRiskOverlay3D,
     setShowRiskOverlay3D,
     homeResetCount,
@@ -289,16 +284,9 @@ export default function HomePage() {
     advanced,
   } = useAppState();
 
-  const site = siteById(siteId) ?? sites[0];
-  // Exact launch / landing instants from the mission setup, when they match the stay dates.
-  const timing = useMemo(() => {
-    const tl = timelineFromLaunch(launchUtc, stayDaysOf(stayStartDate, stayEndDate));
-    return tl.startDate === stayStartDate ? { launchUtc: tl.launchUtc, arrivalUtc: tl.arrivalUtc } : undefined;
-  }, [launchUtc, stayStartDate, stayEndDate]);
-  const stayMetrics = useMemo(
-    () => computeStayWindowMetrics(stayStartDate, stayEndDate, timing),
-    [stayStartDate, stayEndDate, timing],
-  );
+  // Heavy per-window queries wait for the trajectory, so they run once on the real landing time
+  // instead of once on the estimate and again when the trajectory arrives.
+  const timelineReady = !trajLoading;
   const activeArch = launchVehicle ? architectureById(launchVehicle.id) : undefined;
   const activePreset = spacecraftById(spacecraftId);
 
@@ -309,6 +297,7 @@ export default function HomePage() {
   useEffect(() => {
     let alive = true;
     setLaunchOpportunity(null);
+    if (!timelineReady) return;
     api
       .launchWindows({
         launch: { latDeg: activeLaunchSite.latDeg, lonDeg: activeLaunchSite.lonDeg },
@@ -322,7 +311,7 @@ export default function HomePage() {
     return () => {
       alive = false;
     };
-  }, [activeLaunchSite.latDeg, activeLaunchSite.lonDeg, site.latDeg, site.lonDeg, stayMetrics.arrivalUtc]);
+  }, [activeLaunchSite.latDeg, activeLaunchSite.lonDeg, site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, timelineReady]);
   const launchWindows = launchOpportunity?.windows ?? [];
   // The launch date and time are chosen in the spacecraft configurator and are used as-is, so
   // home and configurator always agree. A computed window within 2 h only adds its azimuth.
@@ -351,8 +340,6 @@ export default function HomePage() {
 
   const [bodies, setBodies] = useState<BodiesResponse | null>(null);
   const [eph, setEph] = useState<EphemerisResponse | null>(null);
-  const [traj, setTraj] = useState<TrajectoryResponse | null>(null);
-  const [trajLoading, setTrajLoading] = useState(false);
 
   const [panelTab, setPanelTab] = useState<PanelTab>("sites");
   const [panelOpen, setPanelOpen] = useState(true);
@@ -417,6 +404,27 @@ export default function HomePage() {
     };
   }, [stayMetrics.departureUtc, stayMetrics.surfaceEndUtc]);
 
+  // Sun, Earth and Moon at the viewing time: what the globe shows whenever no flight is playing.
+  const [viewBodies, setViewBodies] = useState<BodiesResponse | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const t = Date.parse(viewUtc);
+    const timer = window.setTimeout(() => {
+      api
+        .bodies({ utc: [viewUtc, new Date(t + 12 * 3_600_000).toISOString().replace(/\.\d{3}Z$/, "Z")] })
+        .then((r) => {
+          if (alive) setViewBodies(r);
+        })
+        .catch(() => {
+          if (alive) setViewBodies(null);
+        });
+    }, 150); // dragging the time control fires many changes; ask for the instant it settles on
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [viewUtc]);
+
   // Dense DE440 samples (hourly) across the flight, so the 3D Moon is exact at every instant.
   const [moonTrack, setMoonTrack] = useState<BodiesResponse | null>(null);
   useEffect(() => {
@@ -441,6 +449,7 @@ export default function HomePage() {
   useEffect(() => {
     let alive = true;
     setEph(null);
+    if (!timelineReady) return;
     api
       .ephemeris({
         site: { latDeg: site.latDeg, lonDeg: site.lonDeg },
@@ -455,86 +464,17 @@ export default function HomePage() {
     return () => {
       alive = false;
     };
-  }, [site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, stayMetrics.surfaceEndUtc]);
+  }, [site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, stayMetrics.surfaceEndUtc, timelineReady]);
 
+  // A new trajectory (inputs or vehicle changed) resets the flight animation.
   useEffect(() => {
-    let cancelled = false;
-    let debounce: number | null = null;
     clearLaunchTimer();
-    setTrajLoading(true);
     setLaunched(false);
     setPlaying(false);
     setProgress(0);
     setCameraOverride(null);
-
-    let trajOverrides:
-      | { dryMassKg?: number; propellantMassKg?: number; payloadMassKg?: number }
-      | undefined;
-
-    if (isCustomVehicle) {
-      trajOverrides = {
-        dryMassKg: customVehicle.dryMassKg,
-        propellantMassKg: customVehicle.propellantMassKg,
-        payloadMassKg: customVehicle.payloadMassKg,
-      };
-    } else if (activeArch && launchVehicle && activePreset) {
-      const scale = launchVehicle.massT / Math.max(1, activeArch.massT);
-      trajOverrides = {
-        dryMassKg: Math.round(activePreset.dryMassKg * scale),
-        propellantMassKg: Math.round(activePreset.propellantMassKg * scale),
-        payloadMassKg:
-          launchVehicle.lunar?.surfacePayloadT != null
-            ? Math.round(Math.max(0, launchVehicle.lunar.surfacePayloadT) * 1000)
-            : undefined,
-      };
-    }
-
-    const req = {
-      launch: { latDeg: activeLaunchSite.latDeg, lonDeg: activeLaunchSite.lonDeg },
-      landing: { latDeg: site.latDeg, lonDeg: site.lonDeg },
-      departureUtc: effectiveDepartureUtc,
-      spacecraftId: isCustomVehicle ? "placeholder-lander" : spacecraftId,
-      overrides: trajOverrides,
-    };
-    const run = () =>
-      cachedTrajectory(req)
-        .then((res) => {
-          if (cancelled) return;
-          setTraj(res);
-        })
-        .catch((err) => {
-          console.warn(err);
-          if (!cancelled) setTraj(null);
-        })
-        .finally(() => {
-          if (!cancelled) setTrajLoading(false);
-        });
-
-    // The live solver takes ~10 s per request and the API serves them one at a time, so a burst
-    // of state changes (e.g. confirming the mission setup) is collapsed into one request.
-    // Already-computed configurations come straight from the cache.
-    if (trajectoryCache.has(trajectoryKey(req))) run();
-    else debounce = window.setTimeout(run, 400);
-
-    return () => {
-      cancelled = true;
-      if (debounce !== null) window.clearTimeout(debounce);
-    };
-  }, [
-    activeLaunchSite.latDeg,
-    activeLaunchSite.lonDeg,
-    site.latDeg,
-    site.lonDeg,
-    effectiveDepartureUtc,
-    spacecraftId,
-    isCustomVehicle,
-    launchVehicle,
-    activeArch,
-    activePreset,
-    customVehicle.dryMassKg,
-    customVehicle.propellantMassKg,
-    customVehicle.payloadMassKg,
-  ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [traj, trajLoading]);
 
   useEffect(() => {
     if (!playing) return;
@@ -572,10 +512,10 @@ export default function HomePage() {
   const selectedSiteSky = useMemo(
     () =>
       computeSiteScore(site, undefined, 0, vehicleMaxSlope, {
-        startDate: stayStartDate,
-        endDate: stayEndDate,
+        startDate: stayMetrics.startDate,
+        endDate: stayMetrics.endDate,
       }),
-    [site, vehicleMaxSlope, stayStartDate, stayEndDate],
+    [site, vehicleMaxSlope, stayMetrics.startDate, stayMetrics.endDate],
   );
 
   const [apiRisk, setApiRisk] = useState<RiskEvaluateResponse | null>(null);
@@ -599,6 +539,7 @@ export default function HomePage() {
     setApiRisk(null);
     setMissionSite(null);
     setLiveRiskPending(true);
+    if (!timelineReady) return;
 
     // Debounced: date inputs fire on every edit and the live API queues requests (~40 s each).
     const timer = setTimeout(() => {
@@ -662,7 +603,7 @@ export default function HomePage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, stayMetrics.departureUtc, surfaceStayHours, stayExceedsMissionWindow, activePreset?.id, landingLimits, riskRetryNonce]);
+  }, [site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, stayMetrics.departureUtc, surfaceStayHours, stayExceedsMissionWindow, activePreset?.id, landingLimits, riskRetryNonce, timelineReady]);
 
   // One whole-Moon /mission/map per stay window + craft limits: its `images` cover every live layer,
   // so switching layer chips never triggers another (~40 s) server job.
@@ -686,7 +627,7 @@ export default function HomePage() {
   const missionMapBusy = mapInFlightKey === missionMapKey || mapWaitingForScore;
 
   useEffect(() => {
-    if (!wantMissionMap || missionMapIsCurrent || liveRiskPending) return;
+    if (!wantMissionMap || missionMapIsCurrent || liveRiskPending || !timelineReady) return;
     if (failedMissionMapKey === missionMapKey) return;
     // One map job at a time; a finished stale job clears mapInFlightKey and re-runs this effect.
     if (mapInFlightRef.current !== null) return;
@@ -743,7 +684,7 @@ export default function HomePage() {
     return () => clearTimeout(timer);
     // missionMapKey captures every request input.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantMissionMap, missionMapKey, missionMapIsCurrent, liveRiskPending, mapInFlightKey, failedMissionMapKey]);
+  }, [wantMissionMap, missionMapKey, missionMapIsCurrent, liveRiskPending, mapInFlightKey, failedMissionMapKey, timelineReady]);
 
   const displayedRisk: LandingRiskResult = apiRisk
     ? {
@@ -853,8 +794,7 @@ export default function HomePage() {
       liveLayerImage?.layer === "pass" && missionMap ? missionMap.topSites.map((t) => t.site) : undefined,
     [liveLayerImage?.layer, missionMap],
   );
-  const hasCustomDates =
-    stayStartDate !== DEFAULT_STAY_START_DATE || stayEndDate !== DEFAULT_STAY_END_DATE;
+  const hasCustomDates = earliestLaunchUtc !== DEFAULT_DEPARTURE_UTC || stayDays !== 11;
   const showHomeAction =
     hasSelectedVehicle ||
     launched ||
@@ -953,7 +893,7 @@ export default function HomePage() {
     <div className="fullbleed-shell">
       <div className="stage fullbleed-stage">
         <SpaceScene
-          bodies={bodies}
+          bodies={launched ? bodies : (viewBodies ?? bodies)}
           moonTrack={moonTrack}
           timeIndex={0}
           trajectory={traj}
@@ -961,6 +901,12 @@ export default function HomePage() {
           sites={sites}
           selectedSiteId={site.id}
           onSelectSite={setSiteId}
+          selectedPoint={site}
+          onSelectPoint={selectPoint}
+          onStandOnPoint={(p) => {
+            selectPoint(p);
+            setSurfaceMode("full");
+          }}
           focus={effectiveFocus}
           launchSite={activeLaunchSite}
           isLaunching={launched && playing}
@@ -968,8 +914,8 @@ export default function HomePage() {
           layerImageUrl={globeLayerImageUrl}
           layerHighlights={globeHighlights}
           showGrid={advanced}
-          subSolar={stayMetrics.subSolar}
-          subEarth={stayMetrics.subEarth}
+          subSolar={launched ? stayMetrics.subSolar : viewSky.subSolar}
+          subEarth={launched ? stayMetrics.subEarth : viewSky.subEarth}
         />
       </div>
 
@@ -1388,7 +1334,7 @@ export default function HomePage() {
                 </div>
                 {riskScoring && (
                   <p className="layer-desc" style={{ marginTop: 0 }}>
-                    Querying /mission/site for {site.name} · {stayStartDate} → {stayEndDate}. The live
+                    Querying /mission/site for {site.name} · {stayMetrics.startDate} → {stayMetrics.endDate}. The live
                     backend takes ~30–60 s per change.
                   </p>
                 )}
@@ -1447,21 +1393,45 @@ export default function HomePage() {
       {/* Minimal Centered Floating Bottom Dock */}
       <div className="minimal-dock">
         <div className="dock-utility-row">
-          {/* Launch date and days on the Moon are set in the spacecraft configurator. */}
-          <button
-            type="button"
-            className="dock-window-group"
-            onClick={() => setVehicleModalOpen(true)}
-            title={`${stayMetrics.phaseLabel} · Launch ${effectiveDepartureUtc} · change in the spacecraft configurator`}
-            style={{ cursor: "pointer", font: "inherit", color: "inherit", background: "none", border: 0, padding: 0 }}
-          >
-            <span className="dock-window-label">Launch</span>
-            <span className="dock-date-input" style={{ display: "inline-flex", alignItems: "center" }}>
-              {effectiveDepartureUtc.slice(0, 10)} · {effectiveDepartureUtc.slice(11, 16)}Z
-            </span>
+          {/* The mission inputs (shared by the whole app): earliest launch, days on the Moon, viewing time. */}
+          <div className="dock-window-group" title={`${stayMetrics.phaseLabel} · launch ${timeline.launchUtc} · landing ${timeline.landingUtc}${timeline.solved ? "" : " (estimate)"}`}>
+            <label className="dock-window-label" htmlFor="earliest-launch">Launch ≥</label>
+            <input
+              id="earliest-launch"
+              type="datetime-local"
+              className="dock-date-input"
+              value={toLocalInput(earliestLaunchUtc)}
+              onChange={(e) => e.target.value && setEarliestLaunchUtc(fromLocalInput(e.target.value))}
+            />
             <span className="dock-date-sep" aria-hidden="true">·</span>
-            <span className="dock-stay-badge">{stayMetrics.stayDays} d on Moon</span>
-          </button>
+            <input
+              type="number"
+              className="dock-date-input"
+              style={{ width: "3.6em" }}
+              min={1}
+              max={180}
+              value={stayDays}
+              onChange={(e) => setStayDays(Number(e.target.value))}
+              aria-label="Days on the Moon"
+            />
+            <span className="dock-stay-badge">d on Moon</span>
+          </div>
+          <div className="dock-window-group" title="The instant shown on the globe and on the surface; it does not change any result">
+            <label className="dock-window-label" htmlFor="view-time">View</label>
+            <input
+              id="view-time"
+              type="datetime-local"
+              className="dock-date-input"
+              value={toLocalInput(viewUtc)}
+              onChange={(e) => e.target.value && setViewUtc(fromLocalInput(e.target.value))}
+            />
+            <button type="button" className="dock-home-btn" onClick={() => setViewUtc(timeline.launchUtc)} title={`Launch ${timeline.launchUtc}`}>
+              Launch
+            </button>
+            <button type="button" className="dock-home-btn" onClick={() => setViewUtc(timeline.landingUtc)} title={`Landing ${timeline.landingUtc}`}>
+              Landing
+            </button>
+          </div>
 
           {showHomeAction && (
             <button
