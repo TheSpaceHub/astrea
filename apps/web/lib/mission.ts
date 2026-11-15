@@ -30,10 +30,10 @@ export interface MissionParams {
 }
 
 export const MISSION_LIMITS = {
-  batteryH: { min: 10, max: 100, step: 1 },
+  batteryH: { min: 10, max: 360, step: 1 }, // up to 15 days
   maxSlopeDeg: { min: 0, max: 20, step: 0.5 },
   precisionM: { min: 50, max: 10_000, step: 50 }, // sigma of the landing dispersion, up to 10 km
-  maxCommsOutageH: { min: 1, max: 336, step: 1 },
+  maxCommsOutageH: { min: 1, max: 360, step: 1 }, // up to 15 days
   // Terrain relief at the 1 km scale: RMS height about each 1 km cell's best-fit plane (the API's
   // roughness map, from 60 m elevations). It measures hills and crater walls, not rocks; across the
   // Moon it runs ~0-26 m (half the cells are under ~7 m).
