@@ -51,14 +51,14 @@ const MOCK_CRAFT_LIMITS: Record<string, LandingRiskLimits> = {
     batteryAutonomyHours: 72,
     maxCommsOutageHours: 6,
     maxLandingSlopeDeg: 15,
-    maxRoughnessM: 0.5,
+    maxRoughnessM: 10,
     landingAccuracyM: 100,
   },
   "placeholder-small-lander": {
     batteryAutonomyHours: 48,
     maxCommsOutageHours: 6,
     maxLandingSlopeDeg: 12,
-    maxRoughnessM: 0.3,
+    maxRoughnessM: 8,
     landingAccuracyM: 50,
   },
 };

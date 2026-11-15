@@ -1,7 +1,7 @@
 /**
  * Landing mission parameters and the go / marginal / no-go check for a site and date.
  * Owner: W1. The launch vehicle is fixed (SLS Block 1); what the user tunes is the landing:
- * battery, slope tolerance, landing precision, comms outage and roughness. The surface stay is the home "Lunar Stay"
+ * battery, slope tolerance, landing standard deviation, comms outage and terrain relief. The surface stay is the home "Lunar Stay"
  * dates (arrival → departure), not a parameter here.
  *
  * Pure functions except `maxSlopeInFootprint`, which reads the slope texture in the browser.
@@ -19,7 +19,7 @@ export interface MissionParams {
   /** Maximum tolerable landing slope, degrees. */
   maxSlopeDeg: number;
   /**
-   * Landing precision: standard deviation (sigma) of the normal landing dispersion, metres.
+   * Landing standard deviation (sigma) of the normal landing dispersion, metres.
    * Every viability (site score, map, best sites) is the expectation over that distribution.
    */
   precisionM: number;
@@ -34,7 +34,10 @@ export const MISSION_LIMITS = {
   maxSlopeDeg: { min: 0, max: 20, step: 0.5 },
   precisionM: { min: 50, max: 10_000, step: 50 }, // sigma of the landing dispersion, up to 10 km
   maxCommsOutageH: { min: 1, max: 336, step: 1 },
-  maxRoughnessM: { min: 0.05, max: 2, step: 0.05 },
+  // Terrain relief at the 1 km scale: RMS height about each 1 km cell's best-fit plane (the API's
+  // roughness map, from 60 m elevations). It measures hills and crater walls, not rocks; across the
+  // Moon it runs ~0-26 m (half the cells are under ~7 m).
+  maxRoughnessM: { min: 1, max: 30, step: 0.5 },
 } as const;
 
 /** Days on the Moon, chosen with the launch date and time in the vehicle selector. */
@@ -82,7 +85,7 @@ export const MISSION_DEFAULT: MissionParams = {
   maxSlopeDeg: 8,
   precisionM: 5000,
   maxCommsOutageH: 6,
-  maxRoughnessM: 0.5,
+  maxRoughnessM: 10,
 };
 
 /** Above this share of a limit the verdict drops to "marginal". PLACEHOLDER. */
@@ -96,7 +99,10 @@ export function sanitizeMission(x: unknown): MissionParams {
   const pick = (k: keyof MissionParams) => {
     const v = o[k];
     const lim = MISSION_LIMITS[k];
-    return typeof v === "number" && Number.isFinite(v) ? clamp(v, lim.min, lim.max) : MISSION_DEFAULT[k];
+    if (typeof v !== "number" || !Number.isFinite(v)) return MISSION_DEFAULT[k];
+    // Saved before the relief limit existed: a lander-scale roughness (0.05-2 m), not a relief.
+    if (k === "maxRoughnessM" && v < lim.min) return MISSION_DEFAULT[k];
+    return clamp(v, lim.min, lim.max);
   };
   return {
     batteryH: pick("batteryH"),

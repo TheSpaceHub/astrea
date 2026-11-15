@@ -19,7 +19,7 @@ export const DEFAULT_LANDING_LIMITS = {
   batteryAutonomyHours: 72,
   maxCommsOutageHours: DEFAULT_COMMS_OUTAGE_HOURS,
   maxLandingSlopeDeg: 15,
-  maxRoughnessM: 0.5,
+  maxRoughnessM: 10, // terrain relief: RMS height in each 1 km cell (m), see measurementsFromMissionSite
   landingAccuracyM: 100,
   defaultSurfaceStayHours: 336,
 } as const;
@@ -285,11 +285,12 @@ export function measurementsFromMissionSite(
     ? slopeWorstFromLandable(site.landable)
     : Math.max(0, -(site.skyline?.minDeg ?? 0));
   const measuredRoughness = site.surface?.roughnessM;
-  // Same roughness as the map's viability layer; heuristic (~2 cm per degree of worst slope) without it.
+  // Terrain relief: the 1 km cell's RMS height about its best-fit plane (m), the same as the map's
+  // viability layer. Without it, a rough stand-in from the worst slope (~0.5 m of relief per degree).
   const roughnessWorstM =
     typeof measuredRoughness === "number" && Number.isFinite(measuredRoughness)
       ? measuredRoughness
-      : Math.min(limits.maxRoughnessM * 1.5, Math.max(0.02, slopeWorstDeg * 0.02));
+      : Math.min(limits.maxRoughnessM * 1.5, Math.max(0.5, slopeWorstDeg * 0.5));
   return {
     slopeWorstDeg,
     roughnessWorstM,

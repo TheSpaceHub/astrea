@@ -44,7 +44,7 @@ DEFAULT_LIMITS = {
     "batteryAutonomyHours": 72.0,
     "maxCommsOutageHours": 6.0,
     "maxLandingSlopeDeg": 15.0,
-    "maxRoughnessM": 0.5,
+    "maxRoughnessM": 10.0,  # terrain relief: RMS height in each 1 km cell (m)
     "landingAccuracyM": 100.0,
 }
 

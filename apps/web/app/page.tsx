@@ -61,7 +61,7 @@ const SHORT_LAYER_LABELS: Record<Layer["id"], string> = {
   illumination: "Solar",
   earth_visibility: "Earth",
   slope: "Slope",
-  roughness: "Roughness",
+  roughness: "Relief",
   elevation: "Elevation",
 };
 
@@ -815,7 +815,7 @@ export default function HomePage() {
     // and blackout exceed them almost everywhere, which left no passing cells. There only the slope
     // limit filters, and sites are ranked by the cycle averages.
     // landingSigmaM: the viability layers and best sites are the expectation over a normal
-    // landing dispersion with sigma = the mission's landing precision (same as the site score).
+    // landing dispersion with sigma = the mission's landing standard deviation (same as the site score).
     const common = {
       layer: "viability",
       top: 20,
@@ -1490,8 +1490,8 @@ export default function HomePage() {
                       className="hud-title"
                       title={
                         longTermAnalysis
-                          ? "Best cells over one lunar nodal cycle (18.6 y): ranked by expected viability under the landing dispersion (σ = landing precision), ties by Sun; Sun and Earth are averages over the cycle, darkness and blackout the longest in it. Kept apart."
-                          : "Best cells for this stay: ranked by expected viability under the landing dispersion (σ = landing precision), ties by Sun then shorter darkness. Kept apart."
+                          ? "Best cells over one lunar nodal cycle (18.6 y): ranked by expected viability under the landing dispersion (σ = landing standard deviation), ties by Sun; Sun and Earth are averages over the cycle, darkness and blackout the longest in it. Kept apart."
+                          : "Best cells for this stay: ranked by expected viability under the landing dispersion (σ = landing standard deviation), ties by Sun then shorter darkness. Kept apart."
                       }
                     >
                       Best sites <span className="hud-count">{Math.min(10, missionMap.topSites.length)}</span>
@@ -1542,7 +1542,7 @@ export default function HomePage() {
                       {(
                         [
                           ["Slope", displayedRisk.factors.slope, "°"],
-                          ["Roughness", displayedRisk.factors.roughness, " m"],
+                          ["Relief (1 km)", displayedRisk.factors.roughness, " m"],
                           ["Darkness", displayedRisk.factors.power, " h"],
                           ["No Earth link", displayedRisk.factors.comms, " h"],
                         ] as const
@@ -1599,7 +1599,7 @@ export default function HomePage() {
                   {(
                     [
                       ["Slope", displayedRisk.factors.slope],
-                      ["Roughness", displayedRisk.factors.roughness],
+                      ["Relief", displayedRisk.factors.roughness],
                       ["Darkness", displayedRisk.factors.power],
                       ["No Earth link", displayedRisk.factors.comms],
                     ] as const
@@ -1818,7 +1818,7 @@ export default function HomePage() {
 function LandingFactorList({ risk }: { risk: LandingRiskResult }) {
   const items = [
     { key: "slope", label: "Slope", factor: risk.factors.slope, weight: RISK_WEIGHTS.slope, color: "#82b09a" },
-    { key: "roughness", label: "Roughness", factor: risk.factors.roughness, weight: RISK_WEIGHTS.roughness, color: "#d6c7a1" },
+    { key: "roughness", label: "Relief", factor: risk.factors.roughness, weight: RISK_WEIGHTS.roughness, color: "#d6c7a1" },
     { key: "power", label: "Power", factor: risk.factors.power, weight: RISK_WEIGHTS.power, color: "#d6a56a" },
     { key: "comms", label: "Comms", factor: risk.factors.comms, weight: RISK_WEIGHTS.comms, color: "#7ea3c4" },
   ] as const;

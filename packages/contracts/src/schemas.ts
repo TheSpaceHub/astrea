@@ -36,9 +36,9 @@ export const Spacecraft = z.object({
   maxCommsOutageHours: z.number().positive().optional(),
   /** Steepest local slope the lander can touch down on (degrees). */
   maxLandingSlopeDeg: z.number().positive().optional(),
-  /** Tallest surface hazard / roughness amplitude the landing gear tolerates (metres). */
+  /** Largest terrain relief tolerated: RMS height about the 1 km cell's best-fit plane (metres). */
   maxRoughnessM: z.number().nonnegative().optional(),
-  /** Landing position 3σ-style accuracy radius (metres); slope/roughness checked in this disk. */
+  /** Landing standard deviation σ (metres); slope and relief are checked over this dispersion. */
   landingAccuracyM: z.number().positive().optional(),
   /** UI default for how long the crew/asset stays on the surface after t0. */
   defaultSurfaceStayHours: z.number().positive().optional(),
@@ -237,7 +237,7 @@ export const MissionConstraints = z.object({
   minEarthFraction: z.number().min(0).max(1).nullish(),
   maxBlackoutHours: z.number().min(0).nullish(),
   maxSlopeDeg: z.number().gt(0).max(90).nullish(), // maps only: skip cells with no flatter 60 m pixel
-  maxRoughnessM: z.number().gt(0).nullish(), // maps only: roughness limit of the viability layers
+  maxRoughnessM: z.number().gt(0).nullish(), // maps only: terrain relief limit (1 km RMS height, m) of the viability layers
 });
 export const MissionSiteRequest = z.object({
   site: LatLon,

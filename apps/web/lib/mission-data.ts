@@ -572,7 +572,7 @@ export const RISK_LAYER_OPTIONS: RiskLayerMeta[] = [
     isPlaceholder: true,
     apiImageLayer: "viability",
     liveDescription:
-      "Expected landing viability (0–100, same gates and margins as Landing Viability) for this craft's battery, comms, slope and roughness limits during the stay, averaged over a normal landing dispersion with σ = the landing precision.",
+      "Expected landing viability (0–100, same gates and margins as Landing Viability) for this craft's battery, comms, slope and terrain relief limits during the stay, averaged over a normal landing dispersion with σ = the landing standard deviation.",
     liveUnits: "expected viability 0–100",
   },
   {
@@ -616,7 +616,7 @@ export const RISK_LAYER_OPTIONS: RiskLayerMeta[] = [
   },
   {
     id: "roughness",
-    title: "Roughness",
+    title: "Terrain relief (1 km)",
     description: "Not available offline — needs the live API.",
     units: "metres",
     legendLow: "Smooth",

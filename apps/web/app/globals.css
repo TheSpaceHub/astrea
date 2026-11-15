@@ -1414,7 +1414,7 @@ main:has(> .stage) {
 
 
 
-/* Layer tabs: equal widths with a visible gap; the panel is wide enough for "Roughness". */
+/* Layer tabs: equal widths with a visible gap. */
 .hud-seg {
   display: grid;
   grid-auto-flow: column;

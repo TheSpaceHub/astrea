@@ -14,7 +14,7 @@ const mission: ZoneMission = {
   batteryAutonomyHours: 24,
   maxCommsOutageHours: 6,
   maxLandingSlopeDeg: 8,
-  maxRoughnessM: 0.5,
+  maxRoughnessM: 10, // terrain relief limit (1 km RMS height, m)
   landingAccuracyM: 100, // below 500 m: one /mission/site call per point
 };
 
