@@ -5,14 +5,15 @@ export function TimeSlider(props: {
   index: number;
   count: number;
   utc?: string;
+  compact?: boolean;
   onChange: (i: number) => void;
 }) {
-  const { label = "Date / time", index, count, utc, onChange } = props;
+  const { label = "Date / time", index, count, utc, compact = false, onChange } = props;
   if (count <= 0) return null;
   const max = Math.max(0, count - 1);
   return (
-    <label style={{ display: "block", fontSize: 13, marginBottom: 12 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+    <label style={{ display: "block", fontSize: compact ? 11 : 13, marginBottom: compact ? 0 : 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, lineHeight: compact ? 1.2 : undefined }}>
         <span>{label}</span>
         <span style={{ opacity: 0.75 }}>
           {index + 1}/{count}
@@ -25,7 +26,7 @@ export function TimeSlider(props: {
         max={max}
         value={Math.min(index, max)}
         onChange={(e) => onChange(Number(e.target.value))}
-        style={{ width: "100%" }}
+        style={{ width: "100%", margin: compact ? "3px 0 0" : undefined, height: compact ? 18 : undefined }}
       />
     </label>
   );

@@ -11,44 +11,52 @@
   --dim: #5d6676;
   --stay: rgba(148, 210, 189, 0.16);
   --stay-edge: #94d2bd;
-  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-family: var(--ui-font);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
 
 /* ---- Trigger ---- */
 .trigger {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
-  height: 28px;
-  padding: 0 9px;
-  background: rgba(5, 7, 10, 0.8);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  height: 30px;
+  padding: 0 10px;
+  background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--rule);
-  border-radius: 2px;
+  border-radius: 9px;
   color: var(--text);
-  font-size: 12.5px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 .trigger:hover { border-color: var(--rule-strong); background: rgba(255, 255, 255, 0.04); }
-.trigger:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
-.triggerOpen { border-color: var(--text); }
+.trigger:focus-visible { outline: 1px solid #f5b82e; outline-offset: 2px; }
+.triggerOpen { border-color: rgba(245, 184, 46, 0.55); background: rgba(245, 184, 46, 0.12); }
 .icon { width: 14px; height: 14px; color: var(--muted); flex: none; }
-.caret { font-size: 9px; color: var(--muted); }
+.trigger > span:not(.caret) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.caret { margin-left: auto; font-size: 9px; color: var(--muted); }
 
 /* ---- Popover ---- */
 .pop {
   position: fixed;
   z-index: 1100;
   width: 272px;
-  padding: 10px 10px 8px;
-  background: var(--bg);
-  border: 1px solid var(--rule-strong);
-  border-radius: 3px;
+  padding: 12px 12px 10px;
+  background: rgba(10, 13, 20, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   box-shadow: 0 18px 48px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(0, 0, 0, 0.4);
   color: var(--text);
   animation: popIn 120ms cubic-bezier(0.2, 0, 0, 1);
@@ -74,7 +82,7 @@
   padding: 0;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 2px;
+  border-radius: 999px;
   color: var(--muted);
   font-size: 14px;
   line-height: 1;
@@ -91,9 +99,9 @@
 .wd {
   padding: 2px 0 6px;
   text-align: center;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.04em;
   color: var(--dim);
 }
 .day {
@@ -113,8 +121,8 @@
   content: "";
   position: absolute;
   inset: 3px;
-  border: 1px solid var(--rule-strong);
-  border-radius: 2px;
+  border: 1px solid rgba(245, 184, 46, 0.55);
+  border-radius: 8px;
   pointer-events: none;
 }
 .out { color: var(--dim); }
@@ -135,11 +143,11 @@
 .liftoff { border-radius: 0 2px 2px 0; box-shadow: inset -2px 0 0 var(--stay-edge); }
 .land.liftoff { box-shadow: inset 2px 0 0 var(--stay-edge), inset -2px 0 0 var(--stay-edge); }
 .launch {
-  background: var(--text);
+  background: #f5b82e;
   color: #05070a;
   font-weight: 700;
-  border-radius: 2px;
-  box-shadow: 0 0 14px -2px rgba(240, 244, 248, 0.55);
+  border-radius: 8px;
+  box-shadow: 0 0 14px -2px rgba(245, 184, 46, 0.55);
 }
 .launch.out { color: #05070a; }
 
@@ -150,12 +158,12 @@
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--rule);
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--muted);
 }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .sw { display: inline-block; width: 12px; height: 8px; border-radius: 1px; }
-.swLaunch { background: var(--text); }
+.swLaunch { background: #f5b82e; border-radius: 3px; }
 .swTransit { border-top: 1px dashed rgba(240, 244, 248, 0.6); height: 0; margin-top: 1px; }
 .swStay { background: rgba(148, 210, 189, 0.35); box-shadow: inset 2px 0 0 var(--stay-edge); }
 
@@ -165,7 +173,7 @@
   justify-content: space-between;
   gap: 8px;
   margin-top: 6px;
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--dim);
 }
 .todayBtn {
@@ -173,12 +181,12 @@
   padding: 0 8px;
   background: transparent;
   border: 1px solid var(--rule);
-  border-radius: 2px;
+  border-radius: 999px;
   color: var(--muted);
   font: inherit;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   cursor: pointer;
 }

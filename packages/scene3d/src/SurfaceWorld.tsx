@@ -6,7 +6,7 @@
  * own DEMs: the LROC NAC DTM at Apollo 17, the Site 04 DTM at Esqueleton Point, and the
  * global LOLA raster everywhere else. Sun and Earth sit where the ephemeris samples say.
  */
-import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html, Line, useTexture } from "@react-three/drei";
 import {
@@ -729,13 +729,32 @@ function BodyLabel({ name, azDeg, elDeg, color, visible }: { name: string; azDeg
   );
 }
 
-function SkyGuides({ sample, samples }: { sample: EphemerisSample; samples: EphemerisSample[] }) {
-  const index = Math.max(0, samples.findIndex((s) => s.utc === sample.utc));
+const CARDINALS: [string, number][] = [["N", 0], ["E", 90], ["S", 180], ["W", 270]];
+
+const CardinalLabels = memo(function CardinalLabels() {
+  return (
+    <>
+      {CARDINALS.map(([label, az]) => (
+        <Html key={label} position={skyPoint(az, 0.35, GUIDE_M)} center zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
+          <div style={{ ...LABEL_STYLE, transform: "none", color: "#e4e7ee", padding: "1px 5px", fontWeight: 700 }}>{label}</div>
+        </Html>
+      ))}
+    </>
+  );
+});
+
+const SkyGuides = memo(function SkyGuides({ sample, samples }: { sample: EphemerisSample; samples: EphemerisSample[] }) {
   const halfSpan = 15 * 86_400_000;
+  // Recompute body paths only when `samples` changes (or if a multi-month array is scrubbed across windows).
+  const totalSpanMs = samples.length > 1
+    ? Math.abs(Date.parse(samples[samples.length - 1].utc) - Date.parse(samples[0].utc))
+    : 0;
+  const pathAnchorIndex = totalSpanMs <= halfSpan * 2
+    ? Math.floor(samples.length / 2)
+    : Math.max(0, samples.findIndex((s) => s.utc === sample.utc));
   const horizon = useMemo(() => Array.from({ length: 181 }, (_, k) => skyPoint(k * 2, 0, GUIDE_M)), []);
-  const sunPath = useMemo(() => bodyPath(samples, index, "sun", halfSpan), [samples, index, halfSpan]);
-  const earthPath = useMemo(() => bodyPath(samples, index, "earth", halfSpan), [samples, index, halfSpan]);
-  const cardinals: [string, number][] = [["N", 0], ["E", 90], ["S", 180], ["W", 270]];
+  const sunPath = useMemo(() => bodyPath(samples, pathAnchorIndex, "sun", halfSpan), [samples, pathAnchorIndex, halfSpan]);
+  const earthPath = useMemo(() => bodyPath(samples, pathAnchorIndex, "earth", halfSpan), [samples, pathAnchorIndex, halfSpan]);
   return (
     <group renderOrder={2}>
       <Line points={horizon} color="#d8dde6" lineWidth={1} transparent opacity={0.4} depthWrite={false} />
@@ -743,16 +762,12 @@ function SkyGuides({ sample, samples }: { sample: EphemerisSample; samples: Ephe
       {earthPath.length > 1 && <Line points={earthPath} color="#8fc0ff" lineWidth={1} transparent opacity={0.5} depthWrite={false} />}
       <ProjectionLine azDeg={sample.sun.azDeg} elDeg={sample.sun.elDeg} color="#ffcf7a" />
       <ProjectionLine azDeg={sample.earth.azDeg} elDeg={sample.earth.elDeg} color="#8fc0ff" />
-      {cardinals.map(([label, az]) => (
-        <Html key={label} position={skyPoint(az, 0.35, GUIDE_M)} center zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
-          <div style={{ ...LABEL_STYLE, transform: "none", color: "#e4e7ee", padding: "1px 5px", fontWeight: 700 }}>{label}</div>
-        </Html>
-      ))}
+      <CardinalLabels />
       <BodyLabel name="SUN" azDeg={sample.sun.azDeg} elDeg={sample.sun.elDeg} color="#ffd88f" visible={sample.sun.visible} />
       <BodyLabel name="EARTH" azDeg={sample.earth.azDeg} elDeg={sample.earth.elDeg} color="#a9d0ff" visible={sample.earth.visible} />
     </group>
   );
-}
+});
 
 /* ---------- touchdown dust: ballistic regolith in 1/6 g, no air drag ---------- */
 
@@ -914,7 +929,9 @@ export function SurfaceWorld({
   const sunUp = sample ? sample.sun.elDeg > -0.27 : true;
   const sunFadeT = Math.max(0, Math.min(1, (sunElDeg + 0.27) / 4.27));
   const sunFade = sunFadeT * sunFadeT * (3 - 2 * sunFadeT);
-  const earthUp = sample ? sample.earth.elDeg > 0 : true;
+  // Same truth as the telemetry: Earth counts as up only above the terrain skyline (which includes ridges
+  // up to 150 km away, beyond the drawn terrain), so it is never drawn floating above a ridge that hides it.
+  const earthUp = sample ? sample.earth.visible && sample.earth.elDeg > -5 : true;
   const sunRadius = SKY_M * 0.00465;
   const sunSprite = useMemo(() => createSunSprite(), []);
   useEffect(() => () => sunSprite.material.dispose(), [sunSprite]);
@@ -925,9 +942,9 @@ export function SurfaceWorld({
       <ambientLight intensity={0.003} />
       <hemisphereLight args={["#9fb6dc", "#141517", sunUp ? 0.012 + 0.015 * (1 - sunFade) : earthUp ? 0.07 : 0.008]} />
       <directionalLight position={sunLight} intensity={sunUp ? 4.4 * sunFade : 0} color="#fafafa" castShadow={sunUp}
-        shadow-mapSize-width={2048} shadow-mapSize-height={2048}
-        shadow-camera-left={-85} shadow-camera-right={85}
-        shadow-camera-top={85} shadow-camera-bottom={-85}
+        shadow-mapSize-width={1024} shadow-mapSize-height={1024}
+        shadow-camera-left={-18} shadow-camera-right={18}
+        shadow-camera-top={18} shadow-camera-bottom={-18}
         shadow-camera-near={10} shadow-camera-far={14000}
         shadow-bias={-0.00015} shadow-normalBias={0.01} />
       <directionalLight position={earthLight} intensity={earthUp ? (sunUp ? 0.07 : 0.22) : 0} color="#a9c4ff" />
@@ -939,7 +956,7 @@ export function SurfaceWorld({
       {sunUp && <AstronautShadow sunAzDeg={sunAzDeg} />}
       <primitive object={sunSprite} position={sun} scale={(2 * sunRadius) / SUN_CORE_FRACTION} />
       <Suspense fallback={null}>
-        <Earth position={earth} />
+        {earthUp && <Earth position={earth} />}
       </Suspense>
       {skyGuides && sample && samples && samples.length > 0 && <SkyGuides sample={sample} samples={samples} />}
     </>

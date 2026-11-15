@@ -19,6 +19,8 @@ mass. The Sun's gravity is not included.
 from __future__ import annotations
 
 import math
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -29,6 +31,8 @@ from scipy.optimize import brentq
 
 from ..models import BodiesRequest
 from . import bodies
+from . import dop853
+from .dop853 import _ppoly
 from . import launch_windows as lw
 from .timeutil import days_since_j2000, format_utc
 
@@ -112,23 +116,48 @@ class Moon:
         self._pos = CubicSpline(ts, np.array([s.moonPosKm for s in samples], dtype=float))
         self._vel = self._pos.derivative()
         self._quat = CubicSpline(ts, quats)
+        # the same piecewise polynomials, evaluated by compiled code (the integrator calls pos ~10^5 times)
+        self.knots = np.ascontiguousarray(ts, dtype=float)
+        self.pos_c = np.ascontiguousarray(self._pos.c)
+        self.vel_c = np.ascontiguousarray(self._vel.c)
+        self._quat_c = np.ascontiguousarray(self._quat.c)
+
+    _CACHE: "OrderedDict[datetime, Moon]" = OrderedDict()
+    _CACHE_LOCK = threading.Lock()
+    CACHE_SIZE = 16
+
+    @classmethod
+    def cached(cls, epoch: datetime) -> "Moon":
+        """The Moon for `epoch`, shared across requests (a Moon is read-only once built). Building one
+        samples DE440 ~1900 times (~1 s); trajectories for the same launch minute reuse it."""
+        with cls._CACHE_LOCK:
+            m = cls._CACHE.get(epoch)
+            if m is not None:
+                cls._CACHE.move_to_end(epoch)
+                return m
+        m = cls(epoch)
+        with cls._CACHE_LOCK:
+            cls._CACHE[epoch] = m
+            while len(cls._CACHE) > cls.CACHE_SIZE:
+                cls._CACHE.popitem(last=False)
+        return m
 
     def _inside(self, t_s: float) -> bool:
         return self._t0 <= t_s <= self._t1
 
     def pos(self, t_s: float) -> np.ndarray:
         if self._inside(t_s):
-            return self._pos(t_s)
+            return _ppoly(self.knots, self.pos_c, float(t_s))
         return np.array(bodies.moon_position(self.d0 + t_s / 86400.0))
 
     def vel(self, t_s: float, h: float = 1.0) -> np.ndarray:
         if self._inside(t_s):
-            return self._vel(t_s)
+            return _ppoly(self.knots, self.vel_c, float(t_s))
         return (self.pos(t_s + h) - self.pos(t_s - h)) / (2 * h)
 
     def rotation(self, t_s: float) -> np.ndarray:
         if self._inside(t_s):
-            q = self._quat(t_s)
+            q = _ppoly(self.knots, self._quat_c, float(t_s))
             x, y, z, w = q / np.linalg.norm(q)
         else:
             utc = format_utc(self.epoch + timedelta(seconds=t_s))
@@ -200,14 +229,31 @@ class Dynamics:
         self.moon = moon
 
     def __call__(self, t, y):
+        m = self.moon
+        if m._inside(t):
+            return dop853.rhs(float(t), np.asarray(y, dtype=float), m.knots, m.pos_c, MU_E, MU_M)
         r, v = y[:3], y[3:]
-        rm = self.moon.pos(t)
+        rm = m.pos(t)
         d = rm - r
         a = -MU_E * r / np.linalg.norm(r) ** 3 + MU_M * (d / np.linalg.norm(d) ** 3 - rm / np.linalg.norm(rm) ** 3)
         return np.concatenate([v, a])
 
 
-def propagate(dyn: Dynamics, y0, t0: float, t1: float, o: TargetingOptions, events=None):
+def propagate(dyn: Dynamics, y0, t0: float, t1: float, o: TargetingOptions, perilune: bool = False):
+    """solve_ivp(DOP853, dense output), optionally stopping at the first perilune. Compiled (dop853.py,
+    the same algorithm) while the Moon comes from its spline grid, which covers every leg in practice;
+    scipy otherwise."""
+    moon = dyn.moon
+    if moon._inside(min(t0, t1)) and moon._inside(max(t0, t1)):
+        return dop853.solve(t0, y0, t1, o.rtol, o.atol, moon.knots, moon.pos_c, moon.vel_c, MU_E, MU_M, perilune)
+    events = None
+    if perilune:
+        def events(t, y):
+            rel = y[:3] - moon.pos(t)
+            dist = np.linalg.norm(rel)
+            return np.dot(rel, y[3:] - moon.vel(t)) / dist if dist < dop853.PERILUNE_RANGE_KM else -1.0
+
+        events.terminal, events.direction = True, 1
     return solve_ivp(dyn, (t0, t1), y0, method="DOP853", rtol=o.rtol, atol=o.atol,
                      dense_output=True, events=events)
 
@@ -215,14 +261,7 @@ def propagate(dyn: Dynamics, y0, t0: float, t1: float, o: TargetingOptions, even
 def closest_approach(dyn: Dynamics, y0, t0: float, o: TargetingOptions):
     """Propagate from (t0, y0) to the first perilune. Returns (t, state, solution)."""
     moon = dyn.moon
-
-    def perilune(t, y):
-        rel = y[:3] - moon.pos(t)
-        dist = np.linalg.norm(rel)
-        return np.dot(rel, y[3:] - moon.vel(t)) / dist if dist < 1.2e5 else -1.0
-
-    perilune.terminal, perilune.direction = True, 1
-    sol = propagate(dyn, y0, t0, t0 + o.max_transfer_days * 86400, o, events=perilune)
+    sol = propagate(dyn, y0, t0, t0 + o.max_transfer_days * 86400, o, perilune=True)
     if sol.t_events[0].size:
         return sol.t_events[0][0], sol.y_events[0][0], sol
     ts = np.linspace(t0, sol.t[-1], 4000)
@@ -368,7 +407,7 @@ def solve(launch: tuple[float, float], landing: tuple[float, float], departure: 
     best = min(opp.windows, key=lambda w: abs((datetime.fromisoformat(w.bestUtc.replace("Z", "+00:00")) - departure).total_seconds()))
     launch_t = datetime.fromisoformat(best.bestUtc.replace("Z", "+00:00"))
 
-    moon = Moon(launch_t)
+    moon = Moon.cached(launch_t)
     dyn = Dynamics(moon)
     arrival_guess_s = (datetime.fromisoformat(opp.arrivalUtc.replace("Z", "+00:00")) - launch_t).total_seconds()
     mu_dir = tuple(_unit(moon.pos(arrival_guess_s)))

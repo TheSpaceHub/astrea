@@ -29,7 +29,8 @@ Cascade for maps (each stage only for the cells the previous ones could not deci
   The top sites are re-solved exactly at the end. --validate-cascade checks the cascade against
   the plain full solve.
 
-Skylines: step 15's prepared files (default), step 13's raw files (--raw), or --live (computed on
+Skylines: step 15's reduced skylines (default when built; --reduced), its prepared files, step 13's
+raw files (--raw), or --live (computed on
 the spot with step 13's kernel; small regions and tests before the GPU results arrive).
 
 Run (pipeline venv):
@@ -38,13 +39,17 @@ Run (pipeline venv):
     python steps/14_mission_window.py --site -89.45,-137.0 --start 2027-03-05 --days 60
     python steps/14_mission_window.py --validate 300 --start 2027-03-05 --days 60            # vs brute force
     python steps/14_mission_window.py --validate-cascade --start 2027-03-05 --days 4 --min-sun 0.9 --lat -90,-85
-Output: out/mission_window/window_<start>_<days>d.tif (float32, see BANDS) and a top sites CSV.
+    python steps/14_mission_window.py --long-term     # once: one lunar nodal cycle on the 5 km map grid (~30 s on the GPU)
+Output: out/mission_window/window_<start>_<days>d.tif (float32, see BANDS) and a top sites CSV;
+--long-term: out/mission_window/long_term/long_term_<start>_<days>d_s5.npy + .json (served by /mission/longterm).
 """
 from __future__ import annotations
 
 import argparse
 import csv
+import functools
 import importlib.util
+from collections import OrderedDict
 import math
 import sys
 import time
@@ -94,7 +99,45 @@ NO_LIMIT = 1e30
 R_OBS_MAX_KM = 1737.4 + 11.0  # observers anywhere on the surface, up to the highest summit
 
 
+def _pmul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Products of polynomials (ascending coefficients along the last axis), batched over the others."""
+    out = np.zeros(a.shape[:-1] + (a.shape[-1] + b.shape[-1] - 1,))
+    for i in range(a.shape[-1]):
+        out[..., i:i + b.shape[-1]] += a[..., i:i + 1] * b
+    return out
+
+
 def _rate_bounds(coef: np.ndarray) -> tuple[float, float, float]:
+    """The bounds of _rate_bounds_loop (same polynomials, same inequalities), computed for all spline
+    pieces at once instead of one piece at a time."""
+    h = KNOT_MIN
+    Ro = R_OBS_MAX_KM
+    hp = h ** np.arange(8)
+    up = lambda c: np.abs(c) @ hp[:c.shape[-1]]
+    lo = lambda c: c[..., 0] - np.abs(c[..., 1:]) @ hp[1:c.shape[-1]]
+    P = coef[:, :, ::-1]                              # (piece, xyz, ascending [d, c, b, a])
+    V = P[:, :, 1:] * np.arange(1, 4)                 # derivative
+    PP = _pmul(P, P)
+    VV = _pmul(V, V)
+    R2 = PP.sum(1)
+    V2 = VV.sum(1)
+    PV = _pmul(P, V).sum(1)
+    RHO2 = PP[:, 0] + PP[:, 1]
+    CROSS = _pmul(P[:, 0], V[:, 1]) - _pmul(P[:, 1], V[:, 0])
+    vmax = np.sqrt(up(V2))
+    rmin = np.sqrt(lo(R2)) - Ro
+    rmax = np.sqrt(up(R2)) + Ro
+    rhomin = np.sqrt(lo(RHO2)) - Ro
+    if (rmin <= 0).any() or (rhomin <= 0).any():
+        raise ValueError("rate bound undefined (body too close to the Moon's axis or surface)")
+    om = float((vmax / rmin).max())
+    la = float(((up(V[:, 2]) * rmax ** 2 + (up(P[:, 2]) + Ro) * (up(PV) + Ro * vmax)) / (rmin ** 2 * rhomin)).max())
+    lr = float(((up(CROSS) + Ro * vmax) / (rhomin * rmin)).max())
+    f = np.degrees(1.0) * (1 + 1e-9)
+    return om * f, lr * f, la * f
+
+
+def _rate_bounds_loop(coef: np.ndarray) -> tuple[float, float, float]:
     """Proven upper bounds (deg/min) on how fast a body's direction, seen from any surface point, can
     move: overall (omega), and the rates of its Moon-fixed longitude (times cos latitude) and
     latitude, used by the per-latitude elevation bound. Each 6 h spline piece is a polynomial in u
@@ -141,17 +184,24 @@ class Track:
         sp = CubicSpline(t, pos_km, axis=0)
         self.coef = np.ascontiguousarray(np.transpose(sp.c, (1, 2, 0)))  # (piece, xyz, [u^3, u^2, u, 1])
         self.omega, self.lon_rate, self.lat_rate = _rate_bounds(self.coef)
-        # sampled maximum, kept only to show how tight the proven bound is
-        tt = np.arange(0, t[-1], 30.0)
-        d, v = sp(tt), sp(tt, 1)
+        self._sp, self._t_end = sp, t[-1]
+
+    @property
+    def sampled_omega(self) -> float:
+        """Sampled maximum of the angular rate, only to show how tight the proven bound is (on demand)."""
+        tt = np.arange(0, self._t_end, 30.0)
+        d, v = self._sp(tt), self._sp(tt, 1)
         r = np.linalg.norm(d, axis=1)
-        self.sampled_omega = float(np.degrees((np.linalg.norm(v - d * ((d * v).sum(1) / r ** 2)[:, None], axis=1) / r).max()))
+        return float(np.degrees((np.linalg.norm(v - d * ((d * v).sum(1) / r ** 2)[:, None], axis=1) / r).max()))
 
     def args(self):
         return self.coef, self.omega, self.lon_rate, self.lat_rate
 
 
+@functools.lru_cache(maxsize=8)
 def body_tracks(start: datetime, end: datetime):
+    """Sun and Earth tracks for a window. Cached per (start, end): repeated queries for the same
+    window (every click on the map) skip DE440 and the spline fit. Tracks are read-only."""
     pad = timedelta(days=1)
     t0 = start - pad
     years = ((end + pad) - t0).total_seconds() / (365.25 * 86400)
@@ -417,14 +467,62 @@ def _gpu():
         f = frame(lat[p], lon[p], height_m[p])
         needed_one(f, lo_deg[p] - margin, hi_deg[p] + margin, coef, omega, t_a, t_b, out[p])
 
-    _GPU.update(cuda=cuda, solve=solve_k, needed=needed_k, coef={})
+    expand_dev = cuda.jit(device=True)(S15._expand_py)
+
+    @cuda.jit
+    def expand_k(idx, lo, narcs, arcs, values, offsets, out):
+        q = cuda.grid(1)
+        if q >= idx.shape[0]:
+            return
+        c = idx[q]
+        expand_dev(lo[c], narcs[c], arcs[c], values, offsets[c], out[q])
+
+    _GPU.update(cuda=cuda, solve=solve_k, needed=needed_k, expand=expand_k, coef={}, bands=OrderedDict())
     return _GPU
+
+
+GPU_HEADROOM = 4e9  # bytes left free on the GPU for a chunk's solve when keeping reduced bands resident
+
+
+def _dev_band(store, a):
+    """A reduced band's arrays on the GPU, uploaded once and kept (least recently used ones are
+    dropped only when the GPU is short of memory, e.g. several API workers holding the Moon)."""
+    g = _gpu()
+    cuda = g["cuda"]
+    key = (str(store.folder), a)
+    bands = g["bands"]
+    if key in bands:
+        bands.move_to_end(key)
+        return bands[key]
+    host = store._reduced(a)
+    need = sum(v.nbytes for v in host.values())
+    ctx = cuda.current_context()
+    while bands and ctx.get_memory_info()[0] < need + GPU_HEADROOM:
+        bands.popitem(last=False)
+        ctx.deallocations.clear()
+    bands[key] = {k: cuda.to_device(np.ascontiguousarray(v)) for k, v in host.items()}
+    return bands[key]
+
+
+def _expand_gpu(store, a, idx):
+    """(n, 360) int16 skylines of band cells idx, rebuilt on the GPU; stays there (device array)."""
+    g = _gpu()
+    cuda = g["cuda"]
+    b = _dev_band(store, a)
+    d_idx = cuda.to_device(np.ascontiguousarray(idx, dtype=np.int64))
+    out = cuda.device_array((idx.size, S13.N_AZ), dtype=np.int16)
+    threads = 128
+    g["expand"][(idx.size + threads - 1) // threads, threads](d_idx, b["lo"], b["narcs"], b["arcs"], b["values"],
+                                                               b["offsets"], out)
+    return out
 
 
 def _dev_coef(g, coef):
     key = id(coef)
     if key not in g["coef"]:
-        g["coef"][key] = (coef, g["cuda"].to_device(np.ascontiguousarray(coef, dtype=np.float32)))
+        while len(g["coef"]) >= 32:  # bounded: one entry per body per window seen (tracks are cached)
+            g["coef"].pop(next(iter(g["coef"])))
+        g["coef"][key] =(coef, g["cuda"].to_device(np.ascontiguousarray(coef, dtype=np.float32)))
     return g["coef"][key][1]
 
 
@@ -435,7 +533,12 @@ def solve_cells(lat, lon, height_m, hor_i16, scale, sun, earth, t_a, t_b, lim, r
     n = lat.shape[0]
     if n == 0:
         return
-    hor_i16 = np.ascontiguousarray(hor_i16, dtype=np.int16)
+    on_device = hasattr(hor_i16, "__cuda_array_interface__")  # rebuilt on the GPU (reduced skylines)
+    if on_device and BACKEND != "cuda":
+        hor_i16 = hor_i16.copy_to_host()
+        on_device = False
+    if not on_device:
+        hor_i16 = np.ascontiguousarray(hor_i16, dtype=np.int16)
     if BACKEND != "cuda":
         _solve_cells_cpu(lat, lon, height_m, hor_i16, scale, sun[0], *sun[1:], earth[0], *earth[1:], t_a, t_b, lim, res)
         return
@@ -445,7 +548,7 @@ def solve_cells(lat, lon, height_m, hor_i16, scale, sun, earth, t_a, t_b, lim, r
     d_res = cuda.device_array((n, 12), dtype=np.float64)
     threads = 128
     g["solve"][(n + threads - 1) // threads, threads](
-        d[0], d[1], d[2], cuda.to_device(hor_i16), np.float32(scale), _dev_coef(g, sun[0]), *map(np.float32, sun[1:]),
+        d[0], d[1], d[2], hor_i16 if on_device else cuda.to_device(hor_i16), np.float32(scale), _dev_coef(g, sun[0]), *map(np.float32, sun[1:]),
         _dev_coef(g, earth[0]), *map(np.float32, earth[1:]), np.float64(t_a), np.float64(t_b),
         cuda.to_device(np.asarray(lim, dtype=np.float64)), d_res)
     res[:] = d_res.copy_to_host()
@@ -472,13 +575,19 @@ def needed_azimuths(lat, lon, height_m, lo_deg, hi_deg, coef, omega, t_a, t_b, o
 
 # ---------------------------------------------------------------- skyline sources
 class Skylines:
-    """Skylines and their summaries for grid cells from step 15 (prepared), step 13 (raw) or live.
-    In prepared mode, step 15's uncompressed cache (out/horizons_cache) is used for reads when present."""
+    """Skylines and their summaries for grid cells from step 15 (prepared or reduced), step 13 (raw)
+    or live. In prepared mode, step 15's uncompressed cache (out/horizons_cache) is used for reads
+    when present. Reduced (step 15 --reduce): only the bins the Sun/Earth can need are stored; full
+    rows are rebuilt per read, on the GPU for chunks (kept there for the solve), on the CPU for a few
+    cells. Results are the same as with the full skylines (see step 15)."""
+
+    GPU_MIN_CELLS = 1024  # fewer cells are rebuilt on the CPU (one site, top sites)
 
     def __init__(self, mode: str, folder: Path | None = None, cache_dir: Path | None = None):
         self.mode = mode
-        self.folder = folder or (S15.DST_DIR if mode == "prepared" else S13.OUT_DIR)
+        self.folder = folder or {"prepared": S15.DST_DIR, "reduced": S15.REDUCED_DIR}.get(mode, S13.OUT_DIR)
         self.cache = {}
+        self._red = {}
         cd = cache_dir or S15.CACHE_DIR
         self.npy = cd if (mode == "prepared" and any(cd.glob("sky_r*.npy"))) else None
         self._mm = {}
@@ -493,6 +602,30 @@ class Skylines:
 
     def _band(self, row: int) -> int:
         return (row // S13.BAND_ROWS) * S13.BAND_ROWS
+
+    def _reduced(self, a):
+        if a not in self._red:
+            if not S15.reduced_band_done(self.folder, a):
+                raise SystemExit(f"missing reduced skylines {S15.reduced_band_dir(self.folder, a)} (run step 15 --reduce)")
+            self._red[a] = S15.load_reduced_band(self.folder, a)
+        return self._red[a]
+
+    def has_band(self, a) -> bool:
+        if self.mode == "reduced":
+            return S15.reduced_band_done(self.folder, a)
+        if self.mode == "prepared":
+            return S15.az_path(self.folder, a).exists()
+        if self.mode == "raw":
+            return (self.folder / f"horizons_32ppd_r{a:04d}.tif").exists()
+        return True
+
+    def _band_idx(self, r0, r1, c0, c1, sel=None):
+        a = self._band(r0)
+        w = c1 - c0
+        if sel is None:
+            return (np.arange(r0 - a, r1 - a)[:, None] * S13.W + np.arange(c0, c1)[None, :]).ravel()
+        sel = np.asarray(sel)
+        return (r0 - a + sel // w) * S13.W + c0 + sel % w
 
     def _path(self, kind, a):
         if self.mode == "prepared":
@@ -515,7 +648,7 @@ class Skylines:
         return self.cache[key]
 
     def full_reads_only(self, r0) -> bool:
-        """True when a band is stored pixel-interleaved (or raw/live/cache): every read returns all azimuths."""
+        """True when a band is stored pixel-interleaved (or raw/live/cache/reduced): every read returns all azimuths."""
         if self.mode != "prepared" or self.npy is not None:
             return True
         a = self._band(r0)
@@ -531,6 +664,10 @@ class Skylines:
             nod = (h == S13.HORIZON_NODATA).any(1)
             return np.where(nod, S13.HORIZON_NODATA, h.min(1)), np.where(nod, S13.HORIZON_NODATA, h.max(1))
         a = self._band(r0)
+        if self.mode == "reduced":
+            b = self._reduced(a)
+            i = self._band_idx(r0, r1, c0, c1)
+            return np.asarray(b["lo"][i]), np.asarray(b["hi"][i])
         if self.mode == "raw":
             h = self.read(r0, r1, c0, c1)
             nod = (h == S13.HORIZON_NODATA).any(1)
@@ -546,6 +683,14 @@ class Skylines:
             h = self._live(r0, r1, c0, c1)
             return h if sel is None else np.ascontiguousarray(h[sel])
         a = self._band(r0)
+        if self.mode == "reduced":  # az_mask/fill are irrelevant: whole rows are rebuilt from what is stored
+            idx = self._band_idx(r0, r1, c0, c1, sel)
+            if BACKEND == "cuda" and idx.size >= self.GPU_MIN_CELLS:
+                return _expand_gpu(self, a, idx)
+            b = self._reduced(a)
+            out = np.empty((idx.size, S13.N_AZ), dtype=np.int16)
+            S15.expand_cells(idx.astype(np.int64), b["lo"], b["narcs"], b["arcs"], b["offsets"], b["values"], out)
+            return out
         if self.npy is not None:  # uncompressed cache: gather the wanted cells' 360 values directly
             mm = self._memmap(a)
             w = c1 - c0
@@ -636,10 +781,28 @@ def meets(res, lim):
     return ok & (res[:, 5] != 1) & ~(res[:, 11] == 1)
 
 
-def solve_chunk(store, r0, r1, c0, c1, tracks, t_a, t_b, lim, max_slope, cascade=True, stats=None):
-    """Decide every cell of a window. Returns lat, lon, out (n, 5 = BANDS), exact res (n, 12) or NaN."""
-    rows = np.repeat(np.arange(r0, r1), c1 - c0)
-    cols = np.tile(np.arange(c0, c1), r1 - r0)
+def grid_rc(r0, r1, c0, c1, stride=1):
+    """Rows and columns of the cells solved in [r0, r1) x [c0, c1): all of them (stride 1), or the
+    centre cell of each stride x stride block of the global grid (a coarser map whose cells are
+    still exact 1 km cells with their own skylines)."""
+    if stride == 1:
+        return np.arange(r0, r1), np.arange(c0, c1)
+    off = stride // 2
+    rr = np.arange(-(-(r0 - off) // stride) * stride + off, r1, stride)
+    cc = np.arange(-(-(c0 - off) // stride) * stride + off, c1, stride)
+    # a window thinner than a block keeps all its cells along that axis
+    return (rr if rr.size else np.arange(r0, r1)), (cc if cc.size else np.arange(c0, c1))
+
+
+def solve_chunk(store, r0, r1, c0, c1, tracks, t_a, t_b, lim, max_slope, cascade=True, stats=None, stride=1):
+    """Decide every cell of a window (or, with stride > 1, the grid_rc cells of it, row-major).
+    Returns lat, lon, out (n, 5 = BANDS), exact res (n, 12) or NaN."""
+    rr, cc = grid_rc(r0, r1, c0, c1, stride)
+    rows = np.repeat(rr, cc.size)
+    cols = np.tile(cc, rr.size)
+    sel = (rows - r0) * (c1 - c0) + (cols - c0) if stride > 1 else None  # cells within the full window
+    if stride > 1 and cascade:
+        raise ValueError("the cascade works on full windows (stride 1)")
     lat, lon = S13.cell_latlon(rows, cols)
     hgt = TERRAIN()[rows, cols].astype(np.float64)
     n = rows.size
@@ -648,6 +811,8 @@ def solve_chunk(store, r0, r1, c0, c1, tracks, t_a, t_b, lim, max_slope, cascade
     sun, earth = tracks
     have_limits = lim[0] < NO_LIMIT or lim[1] > -1 or lim[2] < NO_LIMIT or lim[3] > -1
     todo = landable_ok(r0, r1, c0, c1, max_slope)
+    if sel is not None:
+        todo = todo[sel]
     out[~todo, 4] = 0
     t0 = time.perf_counter()
     if cascade and have_limits:
@@ -694,7 +859,7 @@ def solve_chunk(store, r0, r1, c0, c1, tracks, t_a, t_b, lim, max_slope, cascade
         fill = None
     if und.size:
         t2 = time.perf_counter()
-        hor_und = store.read(r0, r1, c0, c1, az_mask, fill, sel=und)
+        hor_und = store.read(r0, r1, c0, c1, az_mask, fill, sel=und if sel is None else sel[und])
         if stats is not None:
             stats["t_read"] += time.perf_counter() - t2
         t3 = time.perf_counter()
@@ -716,6 +881,173 @@ def solve_chunk(store, r0, r1, c0, c1, tracks, t_a, t_b, lim, max_slope, cascade
             stats["t_solve"] += time.perf_counter() - t3
             stats["evals"] += float(np.nansum(res[:, 3]) + np.nansum(res[:, 9]))
     return lat, lon, out, exact
+
+
+@njit(parallel=True, cache=True)
+def _gather_values(idx, offsets, values, new_off, out):
+    for q in prange(idx.shape[0]):
+        s = offsets[idx[q]]
+        d = new_off[q]
+        for j in range(new_off[q + 1] - d):
+            out[d + j] = values[s + j]
+
+
+class GridSkylines:
+    """The reduced skylines of only the global grid_rc(stride) cells (the map grid): ~1/stride^2 of the
+    data, so every API worker can keep all of it on the GPU (~0.4 GB at stride 5 instead of 10.5 GB)."""
+
+    def __init__(self, store, stride):
+        self.stride = stride
+        self.off = stride // 2
+        self.rr, self.cc = grid_rc(0, S13.H, 0, S13.W, stride)
+        self.bands = {}
+        self.dev = {}
+        for a in range(0, S13.H, S13.BAND_ROWS):
+            br = self.rr[(self.rr >= a) & (self.rr < a + S13.BAND_ROWS)]
+            if not br.size or not store.has_band(a):
+                continue
+            b = store._reduced(a)
+            idx = ((br - a)[:, None] * S13.W + self.cc[None, :]).ravel().astype(np.int64)
+            narcs = np.asarray(b["narcs"][idx])
+            arcs = np.ascontiguousarray(b["arcs"][idx])
+            counts = np.zeros(idx.size, np.int64)
+            for k in range(arcs.shape[1]):
+                counts += np.where(narcs > k, arcs[:, k, 1], 0)
+            new_off = np.zeros(idx.size + 1, np.int64)
+            np.cumsum(counts, out=new_off[1:])
+            vals = np.empty(int(new_off[-1]), np.int16)
+            _gather_values(idx, np.asarray(b["offsets"]).astype(np.int64), b["values"], new_off, vals)
+            self.bands[a] = {"lo": np.asarray(b["lo"][idx]), "narcs": narcs, "arcs": arcs,
+                             "offsets": new_off, "values": vals, "row0": int(br[0])}
+
+    def on_grid(self, rows, cols) -> bool:
+        return bool(((rows - self.off) % self.stride == 0).all() and ((cols - self.off) % self.stride == 0).all())
+
+    def device(self, a):
+        if a not in self.dev:
+            cuda = _gpu()["cuda"]
+            self.dev[a] = {k: cuda.to_device(v) for k, v in self.bands[a].items() if k != "row0"}
+        return self.dev[a]
+
+    def upload_all(self):
+        for a in self.bands:
+            self.device(a)
+
+    def index(self, a, rows, cols):
+        """Positions of grid cells (rows, cols in band a) in this band's arrays."""
+        return (rows - self.bands[a]["row0"]) // self.stride * self.cc.size + (cols - self.off) // self.stride
+
+    def nbytes(self) -> int:
+        return sum(v.nbytes for b in self.bands.values() for k, v in b.items() if k != "row0")
+
+
+def grid_store(store, stride):
+    """The GridSkylines of a reduced store, built once per store and stride."""
+    grids = store.__dict__.setdefault("_grids", {})
+    if stride not in grids:
+        grids[stride] = GridSkylines(store, stride)
+    return grids[stride]
+
+
+def solve_grid(store, r0, r1, c0, c1, stride, tracks, t_a, t_b):
+    """Exact metrics for the grid_rc cells of a region (no limits, nothing stopped early), row-major:
+    rows, cols, lat, lon, out (n, 4) float32 = sun lit fraction, longest dark h, earth visible
+    fraction, longest blackout h (NaN where the skyline is unknown). With reduced skylines on the GPU
+    all cells are rebuilt into one buffer and solved in one launch (no per-band round trips);
+    otherwise band by band with solve_chunk. Same kernels and inputs either way, same numbers."""
+    rr, cc = grid_rc(r0, r1, c0, c1, stride)
+    rows = np.repeat(rr, cc.size)
+    cols = np.tile(cc, rr.size)
+    lat, lon = S13.cell_latlon(rows, cols)
+    n = rows.size
+    nolim = np.array([NO_LIMIT, -1.0, NO_LIMIT, -1.0])
+    grid = grid_store(store, stride) if (BACKEND == "cuda" and store.mode == "reduced" and stride > 1) else None
+    if grid is not None and n >= Skylines.GPU_MIN_CELLS and grid.on_grid(rr, cc):
+        g = _gpu()
+        cuda = g["cuda"]
+        d_hor = cuda.device_array((n, S13.N_AZ), dtype=np.int16)
+        threads = 128
+        for a in range((int(rr[0]) // S13.BAND_ROWS) * S13.BAND_ROWS, int(rr[-1]) + 1, S13.BAND_ROWS):
+            k0, k1 = int(np.searchsorted(rr, a)) * cc.size, int(np.searchsorted(rr, a + S13.BAND_ROWS)) * cc.size
+            if k1 == k0:
+                continue
+            b = grid.device(a)
+            idx = cuda.to_device(grid.index(a, rows[k0:k1], cols[k0:k1]).astype(np.int64))
+            g["expand"][(k1 - k0 + threads - 1) // threads, threads](idx, b["lo"], b["narcs"], b["arcs"], b["values"],
+                                                                     b["offsets"], d_hor[k0:k1])
+        res = np.empty((n, 12))
+        solve_cells(lat, lon, TERRAIN()[rows, cols].astype(np.float64), d_hor, S13.HORIZON_SCALE,
+                    tracks[0].args(), tracks[1].args(), t_a, t_b, nolim, res)
+        out = np.full((n, 4), np.nan, dtype=np.float32)
+        full = (res[:, 5] != 1) & (res[:, 11] != 1) & np.isfinite(res[:, 0])
+        for col, k in ((0, 0), (1, 1), (2, 6), (3, 7)):
+            out[full, col] = res[full, k] / (60 if k in (1, 7) else 1)
+        return rows, cols, lat, lon, out
+    out = np.empty((n, 4), dtype=np.float32)
+    for ra, rb in chunks(r0, r1):
+        k0, k1 = np.searchsorted(rr, ra), np.searchsorted(rr, rb)
+        if k1 == k0:
+            continue
+        _, _, o, _ = solve_chunk(store, ra, rb, c0, c1, tracks, t_a, t_b, nolim, None, False, None, stride=stride)
+        out[k0 * cc.size:k1 * cc.size] = o[:, :4]
+    return rows, cols, lat, lon, out
+
+
+# ---------------------------------------------------------------- long-term map (--long-term)
+LONG_TERM_START = datetime(2026, 1, 1, tzinfo=timezone.utc)
+LONG_TERM_DAYS = 6798.38   # one lunar nodal cycle (18.61 y): the Moon's orbit plane, and with it the
+                           # Sun's and Earth's paths in the Moon's sky, return to the same geometry
+LONG_TERM_STRIDE = 5       # the map grid (grid_rc): one exact 1 km cell per 5 x 5 block
+LONG_TERM_DIR = OUT_DIR / "long_term"
+LONG_TERM_BANDS = ["sun_lit_fraction", "sun_longest_dark_h", "earth_visible_fraction", "earth_longest_blackout_h"]
+
+
+def long_term_path(folder: Path = LONG_TERM_DIR) -> Path:
+    return folder / f"long_term_{LONG_TERM_START:%Y%m%d}_{LONG_TERM_DAYS:g}d_s{LONG_TERM_STRIDE}.npy"
+
+
+def mode_long_term(store, folder: Path = LONG_TERM_DIR, rows=None):
+    """Every map-grid cell over one lunar nodal cycle: lit / Earth-visible fraction of the whole span and
+    the longest darkness / blackout anywhere in it. One band at a time, each saved as it finishes
+    (resumable); then assembled into one (grid rows, grid cols, 4) float32 array + a JSON of metadata."""
+    import json
+    start = LONG_TERM_START
+    end = start + timedelta(days=LONG_TERM_DAYS)
+    folder.mkdir(parents=True, exist_ok=True)
+    parts = folder / "parts"
+    parts.mkdir(exist_ok=True)
+    t0 = time.monotonic()
+    tracks = body_tracks(start, end)
+    t_a = (start - tracks[0].t0).total_seconds() / 60
+    t_b = (end - tracks[0].t0).total_seconds() / 60
+    print(f"long-term window {start:%Y-%m-%d} + {LONG_TERM_DAYS:g} d, tracks in {time.monotonic() - t0:.0f} s; "
+          f"rate bounds Sun {tracks[0].omega:.2e}, Earth {tracks[1].omega:.2e} deg/min", flush=True)
+    rr, cc = grid_rc(0, S13.H, 0, S13.W, LONG_TERM_STRIDE)
+    bands = list(range(0, S13.H, S13.BAND_ROWS)) if rows is None else [a for a in range(0, S13.H, S13.BAND_ROWS)
+                                                                       if rows[0] <= a < rows[1]]
+    for a in bands:
+        part = parts / f"r{a:04d}.npy"
+        if part.exists():
+            continue
+        x = time.monotonic()
+        _, _, _, _, out = solve_grid(store, a, a + S13.BAND_ROWS, 0, S13.W, LONG_TERM_STRIDE, tracks, t_a, t_b)
+        np.save(part.with_suffix(".partial.npy"), out)
+        part.with_suffix(".partial.npy").replace(part)
+        print(f"  r{a:04d}: {out.shape[0]:,} cells in {time.monotonic() - x:.0f} s ({time.monotonic() - t0:.0f} s total)",
+              flush=True)
+    if rows is not None:
+        return
+    full = np.concatenate([np.load(parts / f"r{a:04d}.npy") for a in range(0, S13.H, S13.BAND_ROWS)])
+    full = full.reshape(rr.size, cc.size, len(LONG_TERM_BANDS))
+    path = long_term_path(folder)
+    np.save(path.with_suffix(".partial.npy"), full)
+    path.with_suffix(".partial.npy").replace(path)
+    path.with_suffix(".json").write_text(json.dumps({
+        "start_utc": start.isoformat(), "end_utc": end.isoformat(), "days": LONG_TERM_DAYS, "stride": LONG_TERM_STRIDE,
+        "bands": LONG_TERM_BANDS, "grid_rows": [int(rr[0]), int(rr[-1]), LONG_TERM_STRIDE],
+        "grid_cols": [int(cc[0]), int(cc[-1]), LONG_TERM_STRIDE],
+        "note": "fractions over the whole span; longest periods are the longest anywhere in the span"}, indent=1))
+    print(f"{full.shape[0] * full.shape[1]:,} cells in {time.monotonic() - t0:.0f} s -> {path}")
 
 
 # ---------------------------------------------------------------- modes
@@ -1045,8 +1377,8 @@ def gpu_check(a, start, end):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--start", required=True, help="window start, UTC (YYYY-MM-DD or YYYY-MM-DDTHH:MM)")
-    ap.add_argument("--days", type=float, required=True, help="window length in days")
+    ap.add_argument("--start", default="2026-01-01", help="window start, UTC (YYYY-MM-DD or YYYY-MM-DDTHH:MM)")
+    ap.add_argument("--days", type=float, default=1.0, help="window length in days")
     ap.add_argument("--min-sun", type=float, default=None, help="minimum lit fraction (0-1)")
     ap.add_argument("--max-dark-h", type=float, default=None, help="maximum continuous darkness (hours)")
     ap.add_argument("--min-earth", type=float, default=None, help="minimum Earth-visible fraction (0-1)")
@@ -1057,6 +1389,7 @@ def main():
     ap.add_argument("--site", default=None, help="LAT,LON: one site, with its rise/set times")
     ap.add_argument("--live", action="store_true", help="compute skylines on the spot (small regions, tests)")
     ap.add_argument("--raw", action="store_true", help="read step 13's files directly instead of step 15's")
+    ap.add_argument("--reduced", action="store_true", help="use step 15's reduced skylines (--reduce)")
     ap.add_argument("--skylines", default=None, help="folder with the skyline files (default per mode)")
     ap.add_argument("--top", type=int, default=50)
     ap.add_argument("--spacing-km", type=float, default=10.0)
@@ -1065,6 +1398,9 @@ def main():
     ap.add_argument("--gpu-check", type=int, default=0, help="N random cells on GPU and CPU, compare, then exit")
     ap.add_argument("--validate", type=int, default=0, help="N random cells vs brute force, then exit")
     ap.add_argument("--validate-cascade", action="store_true", help="cascade vs plain full solve on --lat/--lon")
+    ap.add_argument("--long-term", action="store_true",
+                    help="precompute the long-term map (one lunar nodal cycle, map grid; --start/--days ignored)")
+    ap.add_argument("--long-term-rows", default=None, help="R0,R1: only these bands (timing tests)")
     argv = sys.argv[1:]
     for i, arg in enumerate(argv[:-1]):
         if arg in ("--lat", "--lon", "--site") and argv[i + 1].startswith("-"):
@@ -1072,7 +1408,9 @@ def main():
     a = ap.parse_args(argv)
     start = parse_time(a.start)
     end = start + timedelta(days=a.days)
-    store = Skylines("live" if a.live else "raw" if a.raw else "prepared", Path(a.skylines) if a.skylines else None)
+    reduced = a.reduced or (not a.skylines and any(S15.REDUCED_DIR.glob("r*/values.npy")))  # default when built
+    store = Skylines("live" if a.live else "raw" if a.raw else "reduced" if reduced else "prepared",
+                     Path(a.skylines) if a.skylines else None)
     global BACKEND
     if a.backend == "auto":
         try:
@@ -1082,7 +1420,10 @@ def main():
     else:
         BACKEND = a.backend
     print(f"backend: {BACKEND}")
-    if a.gpu_check:
+    if a.long_term:
+        rows = tuple(int(v) for v in a.long_term_rows.split(",")) if a.long_term_rows else None
+        mode_long_term(store, rows=rows)
+    elif a.gpu_check:
         gpu_check(a, start, end)
     elif a.validate:
         mode_validate(a, start, end)
@@ -1095,4 +1436,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.modules.setdefault("step14", sys.modules["__main__"])  # numba's disk cache refers to the module by name
     main()

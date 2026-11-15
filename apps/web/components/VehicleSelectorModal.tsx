@@ -30,20 +30,13 @@ import {
   MISSION_DEFAULT, MISSION_LIMITS, STAY_LIMITS, TRANSFER_LABEL, sanitizeMission, timelineFromLaunch,
   type MissionParams,
 } from "@/lib/mission";
+import { InfoHotspot } from "./InfoHotspot";
 import { LaunchCalendar } from "./LaunchCalendar";
 import { LaunchpadScene } from "./LaunchpadScene";
 import { ROCKET_EXTENT, RocketDefs, RocketGraphic, useSvgPrefix } from "./RocketIllustrations";
 import s from "./VehicleSelectorModal.module.css";
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
-
-/** "Mar 04 2027 · 03:00:36Z" from an ISO UTC instant (seconds only when non-zero). */
-const fmtStamp = (utc: string) => {
-  const d = new Date(utc);
-  const day = d.toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric", timeZone: "UTC" }).replace(",", "");
-  const hms = utc.slice(11, 19);
-  return `${day} · ${hms.endsWith(":00") ? hms.slice(0, 5) : hms}Z`;
-};
 
 /** Launch time in UTC: hour and minute fields, arrow keys step, wraps at the ends. */
 function TimeField({ value, onChange }: { value: string; onChange(v: string): void }) {
@@ -167,16 +160,9 @@ function NumberControl({
         style={{ "--fill": `${fill}%` } as CSSProperties}
         aria-label={label}
       />
-      <div className={s.scale}>
-        {Array.from({ length: 11 }, (_, i) => (
-          <span key={i} className={cx(s.scaleTick, i % 5 === 0 && s.scaleTickMajor)} style={{ left: `${i * 10}%` }} />
-        ))}
-        <span className={s.scaleLabel} style={{ left: 0 }}>
-          {fmt(min)}
-        </span>
-        <span className={cx(s.scaleLabel, s.scaleLabelEnd)} style={{ left: "100%" }}>
-          {fmt(max)}
-        </span>
+      <div className={s.scale} aria-hidden="true">
+        <span>{fmt(min)}</span>
+        <span>{fmt(max)}</span>
       </div>
     </div>
   );
@@ -416,7 +402,6 @@ function TrajectoryArt({ geo, progress, rocketId }: { geo: Geometry; progress: n
     }
     return best;
   });
-  const font = '"Helvetica Neue", Helvetica, Arial, sans-serif';
   return (
     <svg className={s.trajArt} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
       <defs>
@@ -466,18 +451,6 @@ function TrajectoryArt({ geo, progress, rocketId }: { geo: Geometry; progress: n
           <circle cx={n[0]} cy={n[1]} r={9} fill="#ffffff" opacity={0.35} filter="url(#node-halo)" />
           <circle cx={n[0]} cy={n[1]} r={7} fill="none" stroke="rgba(255,255,255,0.55)" strokeWidth={1} />
           <circle cx={n[0]} cy={n[1]} r={3.2} fill="#ffffff" />
-          <text
-            x={n[0] + (i === 1 ? 12 : -12)}
-            y={n[1] + (i === 1 ? 16 : -10)}
-            textAnchor={i === 1 ? "start" : "end"}
-            fontSize={10.5}
-            fill="#8a94a6"
-            fontFamily={font}
-            letterSpacing="0.08em"
-            style={{ fontVariantNumeric: "tabular-nums" }}
-          >
-            {`0${i + 1}`}
-          </text>
         </g>
       ))}
 
@@ -495,17 +468,13 @@ function TrajectoryArt({ geo, progress, rocketId }: { geo: Geometry; progress: n
 }
 
 function Block({
-  index,
   title,
-  locked,
   className,
   blockRef,
   at,
   children,
 }: {
-  index: string;
   title: string;
-  locked?: boolean;
   className: string;
   blockRef(el: HTMLElement | null): void;
   at?: Pt;
@@ -518,9 +487,7 @@ function Block({
       style={at ? { left: at[0], top: at[1] } : { visibility: "hidden" }}
     >
       <div className={s.blockHead}>
-        <span className={s.blockIndex}>{index}</span>
         <span className={s.blockTitle}>{title}</span>
-        {locked && <span className={s.lock}>READ-ONLY</span>}
       </div>
       {children}
     </section>
@@ -542,7 +509,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
   const app = useAppState();
   const open = props.open ?? app.vehicleModalOpen;
   const initial = props.initial !== undefined ? props.initial : app.launchVehicle;
-  const { setVehicleModalOpen, setLaunchVehicle, setEarliestLaunchUtc, setStayDays: setAppStayDays, earliestLaunchUtc: launchUtc, stayDays: appStayDays } = app;
+  const { setVehicleModalOpen, setLaunchVehicle, setEarliestLaunchUtc, setStayDays: setAppStayDays, setLongTermAnalysis, earliestLaunchUtc: launchUtc, stayDays: appStayDays } = app;
   const propClose = props.onClose;
   const propConfirm = props.onConfirm;
   const onClose = useCallback(() => (propClose ? propClose() : setVehicleModalOpen(false)), [propClose, setVehicleModalOpen]);
@@ -592,7 +559,9 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
 
   const go = useCallback((d: number) => setIdx((i) => (i + d + VEHICLES.length) % VEHICLES.length), []);
   const tl = timelineFromLaunch(`${launchDate}T${launchTime}:00Z`, stayDays);
-  const confirm = () => {
+  // Confirm: stay-window analysis. Long-term: same mission, but the map uses /mission/longterm.
+  const confirm = (longTerm = false) => {
+    setLongTermAnalysis(longTerm);
     // The mission inputs: the launch is the first opportunity at or after this instant.
     setEarliestLaunchUtc(tl.launchUtc);
     setAppStayDays(tl.days);
@@ -659,8 +628,10 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
             Mission setup
           </span>
           <span className={s.spacer} />
-          <button type="button" className={s.btnGhost} onClick={onClose}>
-            Close <span className={s.kbd}>ESC</span>
+          <button type="button" className={s.backBtn} onClick={onClose} aria-label="Back" title="Back">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M19 12H5M11 6l-6 6 6 6" />
+            </svg>
           </button>
         </header>
 
@@ -671,12 +642,6 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
             <div className={s.padChip}>
               <span className={s.label}>On pad</span>
               <span className={s.padChipName}>{vehicle.name}</span>
-            </div>
-            <div className={s.padFoot}>
-              <span className={s.label}>Close-up · true scale</span>
-              <span className={cx(s.label, s.mono)} style={{ textTransform: "none" }}>
-                H {vehicle.heightLabel ?? fmt(vehicle.heightM, 1)} m
-              </span>
             </div>
           </div>
 
@@ -708,7 +673,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
               <div className={s.traj} ref={trajRef}>
                 {geo && <TrajectoryArt geo={geo} progress={progress} rocketId={vehicle.id} />}
 
-                <Block index="01" title="Dimensions" className={s.pos1} blockRef={setBlock(0)} at={geo?.boxes[0]}>
+                <Block title="Dimensions" className={s.pos1} blockRef={setBlock(0)} at={geo?.boxes[0]}>
                   <dl className={s.rows}>
                     <div className={s.row}>
                       <dt>Height</dt>
@@ -727,7 +692,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                   </dl>
                 </Block>
 
-                <Block index="02" title="Mass and thrust" locked={!editable} className={s.pos2} blockRef={setBlock(1)} at={geo?.boxes[1]}>
+                <Block title="Mass and thrust" className={s.pos2} blockRef={setBlock(1)} at={geo?.boxes[1]}>
                   <dl className={s.rows}>
                     <div className={s.row}>
                       <dt>Lift-off mass</dt>
@@ -743,20 +708,24 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                         <span className={s.unit}>kN</span>
                       </dd>
                     </div>
-                    <div className={s.row}>
-                      <dt>Lift-off TWR</dt>
-                      <dd className={cx(!lifts && s.caution)}>
-                        {fmt(ratio, 2)}
-                        {!lifts && <span className={s.note}>insufficient thrust</span>}
-                      </dd>
+                    <div className={cx(s.row, s.rowHero)}>
+                      <dt>
+                        TWR
+                        <InfoHotspot label="What is TWR?" title="Thrust-to-weight ratio">
+                          <span>Lift-off thrust divided by the vehicle&apos;s weight on the pad.</span>
+                          <span>It must be above <b>1</b> to leave the ground; most launchers fly at 1.2–1.6.</span>
+                          {!lifts && <span><b>Insufficient thrust:</b> this vehicle cannot lift off.</span>}
+                        </InfoHotspot>
+                      </dt>
+                      <dd className={cx(!lifts && s.caution)}>{fmt(ratio, 2)}</dd>
                     </div>
                   </dl>
                 </Block>
 
-                <Block index="03" title="Mission parameters" className={s.pos3} blockRef={setBlock(2)} at={geo?.boxes[2]}>
+                <Block title="Mission parameters" className={s.pos3} blockRef={setBlock(2)} at={geo?.boxes[2]}>
                   <div className={s.control}>
-                    <div className={s.controlHead}>
-                      <span className={s.label}>Earliest launch date</span>
+                    <div className={cx(s.controlHead, s.controlHeadStack)}>
+                      <span className={s.label}>Launch date</span>
                       <LaunchCalendar
                         value={launchDate}
                         onChange={setLaunchDate}
@@ -769,7 +738,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                   </div>
                   <div className={s.control}>
                     <div className={s.controlHead}>
-                      <span className={s.label}>Earliest launch time</span>
+                      <span className={s.label}>Launch time</span>
                       <TimeField value={launchTime} onChange={setLaunchTime} />
                     </div>
                   </div>
@@ -780,22 +749,15 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                     {...STAY_LIMITS}
                     onChange={setStayDays}
                   />
-                  <p className={s.timeline}>
-                    <span>Launch {fmtStamp(tl.launchUtc)}</span>
-                    <span className={s.timelineSep}>→ {TRANSFER_LABEL} →</span>
-                    <span>Land {fmtStamp(tl.arrivalUtc)}</span>
-                    <span className={s.timelineSep}>→ {tl.days} d →</span>
-                    <span>Lift-off {fmtStamp(tl.liftoffUtc)}</span>
-                  </p>
                   <NumberControl
-                    label="Battery (no sunlight)"
+                    label="Battery"
                     unit="h"
                     value={mission.batteryH}
                     {...MISSION_LIMITS.batteryH}
                     onChange={setParam("batteryH")}
                   />
                   <NumberControl
-                    label="Max. landing slope"
+                    label="Max. slope"
                     unit="°"
                     value={mission.maxSlopeDeg}
                     decimals={1}
@@ -803,21 +765,21 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                     onChange={setParam("maxSlopeDeg")}
                   />
                   <NumberControl
-                    label="Landing precision (radius)"
+                    label="Precision"
                     unit="m"
                     value={mission.precisionM}
                     {...MISSION_LIMITS.precisionM}
                     onChange={setParam("precisionM")}
                   />
                   <NumberControl
-                    label="Max. comms outage (no Earth)"
+                    label="Comms outage"
                     unit="h"
                     value={mission.maxCommsOutageH}
                     {...MISSION_LIMITS.maxCommsOutageH}
                     onChange={setParam("maxCommsOutageH")}
                   />
                   <NumberControl
-                    label="Max. surface roughness"
+                    label="Roughness"
                     unit="m"
                     value={mission.maxRoughnessM}
                     decimals={2}
@@ -829,8 +791,15 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
             </div>
 
             <footer className={s.footer}>
-              <span className={s.footerHint}>{MULTI ? "← → change vehicle · " : ""}ESC close</span>
-              <button type="button" className={s.btnPrimary} onClick={confirm}>
+              <button
+                type="button"
+                className={s.btnSecondary}
+                onClick={() => confirm(true)}
+                title="Analyse the site over one lunar nodal cycle (18.6 years) instead of this stay; no launch"
+              >
+                Long-term analysis
+              </button>
+              <button type="button" className={s.btnPrimary} onClick={() => confirm(false)}>
                 Confirm mission
               </button>
             </footer>

@@ -8,7 +8,7 @@
  * procedurally generated CanvasTextures until W2/W4 real imagery is integrated.
  */
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Line, OrbitControls } from "@react-three/drei";
+import { Html, Line, OrbitControls } from "@react-three/drei";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as THREE from "three";
 import {
@@ -62,6 +62,8 @@ export interface SpaceSceneProps {
   onSelectPoint?: (p: LatLon) => void;
   /** Double-click on the Moon: stand on that point. */
   onStandOnPoint?: (p: LatLon) => void;
+  /** Sites being compared: a coloured ring on the Moon in each one's dock colour. */
+  compareMarkers?: readonly { latDeg: number; lonDeg: number; color: string }[];
   /** "moon" for real Moon view, "earth" for transfer orbit view, "arrival" for translucent landing view. */
   focus?: SpaceCameraFocus;
   /** Fixed Earth launch pad coordinates (defaults to Kennedy Space Center LC-39A). */
@@ -1267,6 +1269,169 @@ function CameraRig({
   );
 }
 
+/** On-screen size of the (exaggerated) spacecraft model for a given camera distance. */
+function rocketDisplayScale(cameraDistance: number): number {
+  return THREE.MathUtils.clamp(cameraDistance * 0.011, 0.065, 2.0);
+}
+
+/* ---------- touchdown smoke: regolith cloud kicked up when the lander touches the Moon ---------- */
+/** Progress at which the lander is considered on the surface. */
+const TOUCHDOWN_PROGRESS = 0.998;
+const SMOKE_COUNT = 320;
+/** Longest particle (max delay + max lifetime), s. */
+const SMOKE_DURATION_S = 5.0;
+
+const smokeVertex = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_vertex>
+attribute vec3 aDir;    // launch direction in lander-local space (+Y = local vertical)
+attribute vec4 aParams; // x: travel distance, y: delay (s), z: base size, w: lifetime (s)
+uniform float uTime;
+uniform float uPxScale;
+varying float vAlpha;
+varying float vShade;
+void main() {
+  float t = uTime - aParams.y;
+  float u = clamp(t / aParams.w, 0.0, 1.0);
+  // Thrown out fast, then slowing (ease-out), while the puff drifts up and swells.
+  float travel = aParams.x * (1.0 - pow(1.0 - u, 3.0));
+  vec3 p = aDir * travel + vec3(0.0, 0.05 + 0.35 * u * u, 0.0);
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  float sizeLocal = aParams.z * (0.45 + 2.4 * u);
+  gl_PointSize = clamp(sizeLocal * uPxScale / max(-mv.z, 1e-4), 0.0, 640.0);
+  float born = step(0.0, t);
+  vAlpha = born * smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.3, 1.0, u)) * 0.6;
+  vShade = fract(sin(dot(aDir.xz, vec2(12.9898, 78.233))) * 43758.5453);
+  #include <logdepthbuf_vertex>
+}
+`;
+
+const smokeFragment = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_fragment>
+varying float vAlpha;
+varying float vShade;
+void main() {
+  vec2 c = gl_PointCoord - 0.5;
+  float d = length(c) * 2.0;
+  if (d > 1.0) discard;
+  float soft = 1.0 - smoothstep(0.15, 1.0, d);
+  vec3 col = mix(vec3(0.52, 0.51, 0.49), vec3(0.78, 0.77, 0.74), vShade);
+  gl_FragColor = vec4(col, soft * soft * vAlpha);
+  #include <logdepthbuf_fragment>
+}
+`;
+
+interface LandingSmokeProps {
+  position: Vec3;
+  heading: Vec3;
+  progress: number;
+}
+
+/**
+ * Grey dust/smoke cloud that bursts out around the footpads at touchdown and clears in a few
+ * seconds. Fires each time the flight reaches the surface (progress crossing TOUCHDOWN_PROGRESS).
+ */
+function LandingSmoke({ position, heading, progress }: LandingSmokeProps) {
+  const groupRef = useRef<THREE.Group>(null);
+  const startRef = useRef<number | null>(null);
+  const pendingRef = useRef(false);
+  const prevProgressRef = useRef(progress);
+
+  useEffect(() => {
+    const prev = prevProgressRef.current;
+    if (progress >= TOUCHDOWN_PROGRESS && prev < TOUCHDOWN_PROGRESS) {
+      pendingRef.current = true; // start on the next frame, on the render clock
+    } else if (progress < TOUCHDOWN_PROGRESS - 0.01) {
+      pendingRef.current = false;
+      startRef.current = null;
+    }
+    prevProgressRef.current = progress;
+  }, [progress]);
+
+  const quaternion = useMemo(() => {
+    const dir = new THREE.Vector3(...heading);
+    if (dir.lengthSq() < 1e-8) dir.set(0, 1, 0);
+    else dir.normalize();
+    return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  }, [heading]);
+
+  const geometry = useMemo(() => {
+    const g = new THREE.BufferGeometry();
+    const pos = new Float32Array(SMOKE_COUNT * 3);
+    const dirs = new Float32Array(SMOKE_COUNT * 3);
+    const params = new Float32Array(SMOKE_COUNT * 4);
+    for (let i = 0; i < SMOKE_COUNT; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const ring = i < SMOKE_COUNT * 0.72;
+      // Ring: skims outward along the ground. Column: billows up under the engines.
+      const horiz = ring ? 1 : 0.25 + Math.random() * 0.35;
+      const up = ring ? 0.04 + Math.random() * 0.22 : 0.7 + Math.random() * 0.5;
+      const v = new THREE.Vector3(Math.cos(a) * horiz, up, Math.sin(a) * horiz).normalize();
+      dirs.set([v.x, v.y, v.z], i * 3);
+      params.set(
+        [
+          ring ? 1.0 + Math.random() * 2.2 : 0.4 + Math.random() * 0.9, // travel
+          Math.random() * (ring ? 0.35 : 0.8), // delay
+          ring ? 0.22 + Math.random() * 0.4 : 0.35 + Math.random() * 0.45, // size
+          2.4 + Math.random() * 1.8, // lifetime
+        ],
+        i * 4,
+      );
+    }
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setAttribute("aDir", new THREE.BufferAttribute(dirs, 3));
+    g.setAttribute("aParams", new THREE.BufferAttribute(params, 4));
+    return g;
+  }, []);
+
+  const material = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: smokeVertex,
+        fragmentShader: smokeFragment,
+        uniforms: { uTime: { value: 0 }, uPxScale: { value: 1 } },
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      }),
+    [],
+  );
+
+  useEffect(
+    () => () => {
+      geometry.dispose();
+      material.dispose();
+    },
+    [geometry, material],
+  );
+
+  useFrame(({ clock, camera, size, gl }) => {
+    const g = groupRef.current;
+    if (!g) return;
+    if (pendingRef.current) {
+      startRef.current = clock.elapsedTime;
+      pendingRef.current = false;
+    }
+    const start = startRef.current;
+    const elapsed = start === null ? Infinity : clock.elapsedTime - start;
+    g.visible = elapsed < SMOKE_DURATION_S;
+    if (!g.visible) return;
+    const scale = rocketDisplayScale(camera.position.distanceTo(g.position));
+    g.scale.setScalar(scale);
+    material.uniforms.uTime.value = elapsed;
+    material.uniforms.uPxScale.value =
+      size.height * gl.getPixelRatio() * 0.5 * camera.projectionMatrix.elements[5] * scale;
+  });
+
+  return (
+    <group ref={groupRef} position={position} quaternion={quaternion} visible={false}>
+      <points geometry={geometry} material={material} frustumCulled={false} renderOrder={5} />
+    </group>
+  );
+}
+
 interface RocketMarkerProps {
   position: Vec3;
   heading: Vec3;
@@ -1305,9 +1470,7 @@ function RocketMarker({ position, heading, isFlying, progress = 0 }: RocketMarke
   useFrame(({ clock }) => {
     const g = groupRef.current;
     if (g) {
-      const dist = camera.position.distanceTo(g.position);
-      const scale = THREE.MathUtils.clamp(dist * 0.011, 0.065, 2.0);
-      g.scale.setScalar(scale);
+      g.scale.setScalar(rocketDisplayScale(camera.position.distanceTo(g.position)));
     }
     if (plumeRef.current) {
       plumeRef.current.visible = plumeThrottle > 0.02;
@@ -1541,6 +1704,8 @@ interface RealisticBodiesProps {
   selectedPoint?: LatLon | null;
   onSelectPoint?: (p: LatLon) => void;
   onStandOnPoint?: (p: LatLon) => void;
+  /** Sites being compared: a coloured ring on the Moon in each one's dock colour. */
+  compareMarkers?: readonly { latDeg: number; lonDeg: number; color: string }[];
 }
 
 /** Inverse of moonFixedToGroup + latLonToMoonFixed: a point in the Moon group's local space -> lat/lon. */
@@ -1691,8 +1856,10 @@ function RealisticBodies({
   selectedPoint,
   onSelectPoint,
   onStandOnPoint,
+  compareMarkers,
 }: RealisticBodiesProps) {
   const { gl } = useThree();
+  const [hoverSiteId, setHoverSiteId] = useState<string | null>(null);
 
   const createMoonUniforms = () => ({
     uSunObj: { value: new THREE.Vector3(1, 0, 0) },
@@ -1971,32 +2138,76 @@ function RealisticBodies({
           const pos = moonFixedToGroup(latLonToMoonFixed(s.latDeg, s.lonDeg, isSelected ? 0 : 8000));
           return (
             <group key={s.id} position={pos}>
+              <mesh>
+                <sphereGeometry args={[isSelected ? 0.034 : 0.018, 14, 14]} />
+                <meshBasicMaterial color={isSelected ? "#ffffff" : "#fbbf24"} toneMapped={false} />
+              </mesh>
+              {/* invisible, larger hit target so the small dot stays easy to hover and click */}
               <mesh
                 onClick={(e: ThreeEvent<MouseEvent>) => {
                   e.stopPropagation();
                   onSelectSite?.(s.id);
                 }}
+                onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+                  e.stopPropagation();
+                  setHoverSiteId(s.id);
+                }}
+                onPointerOut={() => setHoverSiteId((h) => (h === s.id ? null : h))}
               >
-                <sphereGeometry args={[isSelected ? 0.058 : 0.032, 14, 14]} />
-                <meshBasicMaterial color={isSelected ? "#ffffff" : "#fbbf24"} toneMapped={false} />
+                <sphereGeometry args={[0.05, 10, 10]} />
+                <meshBasicMaterial transparent opacity={0} depthWrite={false} />
               </mesh>
+              {hoverSiteId === s.id && (
+                <Html position={[0, 0, 0]} style={{ pointerEvents: "none" }} zIndexRange={[20, 0]}>
+                  <div
+                    style={{
+                      transform: "translate(10px, -50%)",
+                      padding: "4px 8px",
+                      borderRadius: 6,
+                      background: "rgba(8, 11, 18, 0.88)",
+                      border: "1px solid rgba(255, 255, 255, 0.12)",
+                      color: "#e8edf3",
+                      fontSize: 11,
+                      lineHeight: 1.35,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <div style={{ fontWeight: 600 }}>{s.name}</div>
+                    <div style={{ opacity: 0.7 }}>
+                      {`${Math.abs(s.latDeg).toFixed(2)}°${s.latDeg >= 0 ? "N" : "S"} · ${Math.abs(s.lonDeg).toFixed(2)}°${s.lonDeg >= 0 ? "E" : "W"}`}
+                    </div>
+                  </div>
+                </Html>
+              )}
               {isSelected && (
                 <mesh>
-                  <sphereGeometry args={[0.115, 16, 16]} />
+                  <sphereGeometry args={[0.068, 16, 16]} />
                   <meshBasicMaterial color="#fbbf24" transparent opacity={0.38} depthWrite={false} toneMapped={false} />
                 </mesh>
               )}
             </group>
           );
         })}
+        {(compareMarkers ?? []).map((c) => (
+          <group key={`cmp-${c.latDeg},${c.lonDeg}`} position={moonFixedToGroup(latLonToMoonFixed(c.latDeg, c.lonDeg, 4000))}>
+            <mesh>
+              <sphereGeometry args={[0.03, 14, 14]} />
+              <meshBasicMaterial color={c.color} toneMapped={false} />
+            </mesh>
+            <mesh>
+              <sphereGeometry args={[0.06, 16, 16]} />
+              <meshBasicMaterial color={c.color} transparent opacity={0.35} depthWrite={false} toneMapped={false} />
+            </mesh>
+          </group>
+        ))}
         {selectedPoint && !sites.some((s) => s.id === selectedSiteId) && (
           <group position={moonFixedToGroup(latLonToMoonFixed(selectedPoint.latDeg, selectedPoint.lonDeg, 0))}>
             <mesh>
-              <sphereGeometry args={[0.058, 14, 14]} />
+              <sphereGeometry args={[0.034, 14, 14]} />
               <meshBasicMaterial color="#ffffff" toneMapped={false} />
             </mesh>
             <mesh>
-              <sphereGeometry args={[0.115, 16, 16]} />
+              <sphereGeometry args={[0.068, 16, 16]} />
               <meshBasicMaterial color="#38bdf8" transparent opacity={0.38} depthWrite={false} toneMapped={false} />
             </mesh>
           </group>
@@ -2046,6 +2257,7 @@ export function SpaceScene({
   activeLayer = "none",
   layerImageUrl = null,
   layerHighlights,
+  compareMarkers,
   showGrid = false,
   subSolar = null,
   subEarth = null,
@@ -2570,6 +2782,7 @@ export function SpaceScene({
         selectedPoint={selectedPoint}
         onSelectPoint={onSelectPoint}
         onStandOnPoint={onStandOnPoint}
+        compareMarkers={compareMarkers}
       />
 
       {/* Transfer Trajectory (velocity-proportional dashed path + zero-alloc gold traveled arc) */}
@@ -2585,6 +2798,9 @@ export function SpaceScene({
           progress={trajectoryProgress}
         />
       )}
+
+      {/* Touchdown smoke: dust cloud around the footpads when the lander reaches the surface */}
+      {shipPos && <LandingSmoke position={shipPos} heading={shipHeading} progress={trajectoryProgress} />}
 
       <CameraRig
         focus={focus}
