@@ -1,4 +1,5 @@
 import type { LatLon, Layer, MapImageLayer, Site } from "@lunar/contracts";
+import { RISK_SCALE_CSS } from "@lunar/contracts";
 import {
   computeSystemState,
   daysSinceJ2000,
@@ -566,7 +567,8 @@ export const RISK_LAYER_OPTIONS: RiskLayerMeta[] = [
     units: "illustrative 0 (lower) → 1 (higher)",
     legendLow: "0.0 Lower*",
     legendHigh: "1.0 Higher*",
-    gradientCss: "linear-gradient(90deg, #22c55e 0%, #eab308 50%, #ef4444 100%)",
+    // Risk scoring scale, reversed because this placeholder runs low risk (left) to high risk (right).
+    gradientCss: RISK_SCALE_CSS.replace("90deg", "270deg"),
     isPlaceholder: true,
     apiImageLayer: "viability",
     liveDescription:

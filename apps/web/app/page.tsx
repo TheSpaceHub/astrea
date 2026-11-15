@@ -7,6 +7,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { sites, spacecraftById } from "@lunar/catalog";
 import type { SpaceCameraFocus } from "@lunar/scene3d";
 import {
+  riskScaleRgba,
+  RISK_SCALE_CSS,
   bodiesTrack,
   bodiesTrackUtcs,
   moonAtUtcMs,
@@ -97,11 +99,10 @@ function formatLegendValue(v: number | null | undefined): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 
+/** Score colour on the risk scale (red → yellow → green), opaque so numbers stay readable. */
 function getScoreStroke(viability: number, suitable: boolean): string {
-  if (!suitable || viability <= 0) return "#fca5a5";
-  if (viability >= 70) return "#6ee7b7";
-  if (viability >= 40) return "#fcd34d";
-  return "#fca5a5";
+  const [r, g, b] = riskScaleRgba(suitable ? viability / 100 : 0);
+  return `rgb(${r}, ${g}, ${b})`;
 }
 
 /** Same gates + weighted margins as POST /risk (contracts/risk.ts). */
@@ -1410,7 +1411,10 @@ export default function HomePage() {
                     </div>
                   ) : (
                     <div className="legend-bar-wrap">
-                      <div className="legend-bar" style={{ background: LIVE_METRIC_GRADIENT_CSS }} />
+                      <div
+                        className="legend-bar"
+                        style={{ background: activeLayerMeta.id === "risk" ? RISK_SCALE_CSS : LIVE_METRIC_GRADIENT_CSS }}
+                      />
                       <div className="legend-labels">
                         <span>{formatLegendValue(liveLayerImage.min)}</span>
                         <span className="legend-units">{activeLayerMeta.liveUnits ?? liveLayerImage.description}</span>
@@ -2221,13 +2225,22 @@ function SelenographicRiskMap({
                   ? slopeNorm
                   : elevNorm;
 
-        const [hr, hg, hb] = sampleColorRamp(stops, val);
         const shade = albedoLuma && cellIdx < albedoLuma.length ? 0.58 + 0.62 * albedoLuma[cellIdx] : 1;
         const idx = cellIdx * 4;
-        data[idx] = Math.min(255, Math.round(hr * shade));
-        data[idx + 1] = Math.min(255, Math.round(hg * shade));
-        data[idx + 2] = Math.min(255, Math.round(hb * shade));
-        data[idx + 3] = 232;
+        if (layerId === "risk") {
+          // Risk scoring scale on viability (1 - risk): red transparent -> yellow -> green solid.
+          const [hr, hg, hb, alpha] = riskScaleRgba(1 - riskNorm);
+          data[idx] = hr;
+          data[idx + 1] = hg;
+          data[idx + 2] = hb;
+          data[idx + 3] = Math.round(alpha * 255);
+        } else {
+          const [hr, hg, hb] = sampleColorRamp(stops, val);
+          data[idx] = Math.min(255, Math.round(hr * shade));
+          data[idx + 1] = Math.min(255, Math.round(hg * shade));
+          data[idx + 2] = Math.min(255, Math.round(hb * shade));
+          data[idx + 3] = 232;
+        }
       }
     }
     ctx.putImageData(img, 0, 0);

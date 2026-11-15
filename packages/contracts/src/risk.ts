@@ -24,6 +24,37 @@ export const DEFAULT_LANDING_LIMITS = {
   defaultSurfaceStayHours: 336,
 } as const;
 
+/**
+ * Colour scale for risk scoring (viability 0 → 100): red and fully transparent at 0, yellow
+ * half-opaque at 50, green and solid at 100. Stops are [t, r, g, b, alpha 0-1].
+ */
+export const RISK_SCALE: readonly (readonly [number, number, number, number, number])[] = [
+  [0, 239, 68, 68, 0],
+  [0.5, 234, 179, 8, 0.6],
+  [1, 34, 197, 94, 1],
+];
+
+/** RGBA (0-255 colour, 0-1 alpha) on RISK_SCALE for viability as a fraction 0-1. */
+export function riskScaleRgba(v01: number): [number, number, number, number] {
+  const t = Math.max(0, Math.min(1, Number.isFinite(v01) ? v01 : 0));
+  for (let i = 0; i < RISK_SCALE.length - 1; i++) {
+    const a = RISK_SCALE[i];
+    const b = RISK_SCALE[i + 1];
+    if (t <= b[0]) {
+      const f = (t - a[0]) / (b[0] - a[0] || 1);
+      const mix = (k: number) => a[k] + (b[k] - a[k]) * f;
+      return [Math.round(mix(1)), Math.round(mix(2)), Math.round(mix(3)), mix(4)];
+    }
+  }
+  const z = RISK_SCALE[RISK_SCALE.length - 1];
+  return [z[1], z[2], z[3], z[4]];
+}
+
+/** The scale as a CSS gradient (left = 0, right = 100), for legends. */
+export const RISK_SCALE_CSS = `linear-gradient(90deg, ${RISK_SCALE.map(
+  ([t, r, g, b, a]) => `rgba(${r}, ${g}, ${b}, ${a}) ${t * 100}%`,
+).join(", ")})`;
+
 /** Exponents of the four margins in the product; they sum to 1. */
 export const RISK_WEIGHTS = {
   slope: 0.25,

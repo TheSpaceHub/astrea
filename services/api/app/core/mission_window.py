@@ -290,6 +290,26 @@ def _ramp_pal(reverse: bool) -> np.ndarray:
 _PALS = {False: _ramp_pal(False), True: _ramp_pal(True)}
 
 
+def _risk_pal() -> np.ndarray:
+    """Risk scoring scale (same as RISK_SCALE in packages/contracts/src/risk.ts): red and fully
+    transparent at 0, yellow half-opaque at the middle, green and solid at 1; plus the
+    transparent 'unknown' entry."""
+    stops = np.array([
+        [0.0, 239, 68, 68, 0.0],
+        [0.5, 234, 179, 8, 0.6],
+        [1.0, 34, 197, 94, 1.0],
+    ], dtype=np.float64)
+    x = np.linspace(0.0, 1.0, _RAMP_N)
+    pal = np.zeros((_RAMP_N + 1, 4), dtype=np.uint8)
+    for k in range(4):
+        col = np.interp(x, stops[:, 0], stops[:, k + 1])
+        pal[:_RAMP_N, k] = np.round(col * 255 if k == 3 else col).astype(np.uint8)
+    return pal
+
+
+_RISK_PAL = _risk_pal()
+
+
 def _metric_idx(v: np.ndarray, layer: str):
     """Colour ramp (dark = bad, yellow = good) as palette indices; transparent where the value is unknown."""
     fin = np.isfinite(v)
@@ -306,7 +326,8 @@ def _metric_idx(v: np.ndarray, layer: str):
         lo, hi = 0.0, float(np.nanpercentile(v[fin], 99)) or 1.0
     x = np.clip((v.astype(np.float32) - np.float32(lo)) / np.float32(max(hi - lo, 1e-9)), 0, 1)
     idx = np.where(fin, x * (_RAMP_N - 1) + 0.5, _RAMP_N).astype(np.uint8)
-    return idx, _PALS[rev], {"min": lo, "max": hi}
+    pal = _RISK_PAL if layer in RISK_LAYERS else _PALS[rev]
+    return idx, pal, {"min": lo, "max": hi}
 
 
 def _png_indexed(idx: np.ndarray, pal: np.ndarray) -> bytes:
