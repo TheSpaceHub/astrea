@@ -32,6 +32,8 @@ export interface ApiClient {
   missionSite(req: S.MissionSiteRequest): Promise<S.MissionSiteResponse>;
   /** Which cells meet the power/comms constraints during a window; image at mapImageUrl(res). */
   missionMap(req: S.MissionMapRequest): Promise<S.MissionMapResponse>;
+  /** The same map over one lunar nodal cycle (18.6 y), precomputed: long-term site selection. */
+  missionLongTerm(req: S.MissionLongTermRequest): Promise<S.MissionMapResponse>;
   /** Absolute URL of a mission map image (null in mock mode: there is no image). Pass a layer's url
    *  from res.images, or nothing for the main image. */
   mapImageUrl(res: S.MissionMapResponse, url?: string): string | null;
@@ -216,6 +218,7 @@ export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } =
       launchWindows: async () => S.LaunchWindowsResponse.parse(launchWindowsFixture),
       missionSite: async (req) => mockMissionSite(S.MissionSiteRequest.parse(req)),
       missionMap: async () => S.MissionMapResponse.parse(missionMapFixture),
+      missionLongTerm: async () => S.MissionMapResponse.parse(missionMapFixture),
       mapImageUrl: () => null,
       missionMapImageUrl,
       risk: async (req) => mockRisk(S.RiskEvaluateRequest.parse(req)),
@@ -264,6 +267,7 @@ export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } =
     launchWindows: (req) => post("/launch-windows", req, S.LaunchWindowsResponse),
     missionSite: (req) => post("/mission/site", req, S.MissionSiteResponse),
     missionMap: (req) => post("/mission/map", req, S.MissionMapResponse),
+    missionLongTerm: (req) => post("/mission/longterm", req, S.MissionMapResponse),
     mapImageUrl: (res, url) => `${baseUrl}${url ?? res.imageUrl}`,
     missionMapImageUrl,
     risk: liveRisk,
