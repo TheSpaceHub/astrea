@@ -7,7 +7,8 @@
   min-width: 0;
   min-height: calc(100vh - 50px);
   margin: 0 auto;
-  padding: clamp(28px, 5vw, 64px) clamp(18px, 5vw, 68px) 88px;
+  /* The fixed logo (154px wide, 32px in) sticks out of the 128px rail, so keep the content well clear of it. */
+  padding: clamp(48px, 7vw, 96px) clamp(18px, 8vw, 116px) 88px;
   overflow: auto;
   background:
     radial-gradient(ellipse at 88% 2%, rgba(251, 191, 36, 0.075), transparent 29rem),
