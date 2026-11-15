@@ -4,7 +4,8 @@ Thin adapter over pipeline/steps/14_mission_window.py (the solver, its cascade a
 so the API and the pipeline give identical answers. It needs data the API image does not carry:
 
     LUNAR_PIPELINE_DIR   the repo's pipeline/ folder (default: <repo>/pipeline when run in the repo)
-    MISSION_SKYLINES_DIR step 15 output (default: <pipeline>/out/horizons_prepared)
+    MISSION_REDUCED_DIR  step 15 --reduce output, used when present (default: <pipeline>/out/horizons_reduced)
+    MISSION_SKYLINES_DIR step 15 prepared output, the fallback (default: <pipeline>/out/horizons_prepared)
 
 and the pipeline's Python packages (numba, rasterio, scipy; numba-cuda for the GPU). Without them
 the endpoints answer 503 and the rest of the API is unaffected. /mission/site falls back to
@@ -103,17 +104,28 @@ def _prepared_dir() -> Path:
     return Path(os.environ.get("MISSION_SKYLINES_DIR", str(_pipeline_dir() / "out" / "horizons_prepared")))
 
 
-def _missing_bands(m, r0: int, r1: int) -> list[str]:
-    """Latitude ranges in rows [r0, r1) whose prepared skyline file is not on disk."""
-    S13, folder = m.S13, _prepared_dir()
+def _reduced_dir() -> Path:
+    return Path(os.environ.get("MISSION_REDUCED_DIR", str(_pipeline_dir() / "out" / "horizons_reduced")))
+
+
+def _missing_bands(m, store, r0: int, r1: int) -> list[str]:
+    """Latitude ranges in rows [r0, r1) whose skylines are not on disk for this store."""
+    S13 = m.S13
     out = []
     for a in range((r0 // S13.BAND_ROWS) * S13.BAND_ROWS, r1, S13.BAND_ROWS):
-        if not m.S15.az_path(folder, a).exists():
+        if not store.has_band(a):
             out.append(f"{90 - (a + S13.BAND_ROWS) / S13.PPD:g}..{90 - a / S13.PPD:g} deg")
     return out
 
 
 def _store(m, need_files: bool):
+    """Reduced skylines when present (kept on the GPU for maps), else step 15's prepared files."""
+    if "store" in _STATE:
+        return _STATE["store"]
+    red = _reduced_dir()
+    if any(red.glob("r*/values.npy")):
+        _STATE["store"] = m.Skylines("reduced", red)
+        return _STATE["store"]
     folder = _prepared_dir()
     if any(folder.glob("az_32ppd_r*.tif")):
         return m.Skylines("prepared", folder)
@@ -185,7 +197,7 @@ def _site(req) -> dict:
         col = int(((lon + 180) % 360) * S13.PPD) % S13.W
         clat, clon = S13.cell_latlon(np.array([row]), np.array([col]))
         hgt = float(m.TERRAIN()[row, col])
-        if store.mode == "live" or _missing_bands(m, row, row + 1):  # band not prepared (yet): compute this one
+        if store.mode == "live" or _missing_bands(m, store, row, row + 1):  # band not prepared (yet): compute this one
             store = m.Skylines("live")
             hor = S13.to_int16(S13.horizons_cpu(m.TERRAIN(), clat, clon, S13.N_AZ, S13.MAX_DIST_M, S13.CELL_M))
         else:
@@ -388,7 +400,7 @@ def _map_query(req) -> dict:
     r0, r1 = int((90 - lat1) * S13.PPD), min(S13.H, int(math.ceil((90 - lat0) * S13.PPD)))
     c0, c1 = int((lon0 + 180) * S13.PPD), min(S13.W, int(math.ceil((lon1 + 180) * S13.PPD)))
     H, W = r1 - r0, c1 - c0
-    missing = _missing_bands(m, r0, r1)
+    missing = _missing_bands(m, store, r0, r1)
     if missing:
         raise MissionDataUnavailable(f"skylines not prepared yet for latitudes {', '.join(missing)} (pipeline step 15)")
     c = req.constraints
