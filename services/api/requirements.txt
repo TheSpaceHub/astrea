@@ -5,3 +5,4 @@ numpy>=2.0
 scipy>=1.13
 skyfield>=1.49
 jplephem>=2.21
+numba>=0.60

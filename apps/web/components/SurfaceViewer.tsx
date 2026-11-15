@@ -77,10 +77,7 @@ function SurfaceViewer() {
   const [gyroActive, setGyroActive] = useState(false);
   const [gyroError, setGyroError] = useState<string | null>(null);
   const [hudVisible, setHudVisible] = useState(true);
-  const [isMobile, setIsMobile] = useState(false);
   const activeSourceRef = useRef<PoseSource | null>(null);
-  const autoGyroTriedRef = useRef(false);
-  const gyroAttemptIdRef = useRef(0);
   const [landing, setLanding] = useState<Landing>("none");
   const [surveyMesh, setSurveyMesh] = useState(false);
   const [skyGuides, setSkyGuides] = useState(true);
@@ -192,41 +189,28 @@ function SurfaceViewer() {
     if (pathname !== "/") router.push("/");
   }
 
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 760px), (max-height: 500px) and (pointer: coarse)");
-    const update = () => setIsMobile(mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
-
   function aimAtSkyTarget(targetSource: PoseSource | null) {
     if (!targetSource || !sample) return;
     const body = sample.sun.visible ? sample.sun : sample.earth;
     targetSource.lookAt?.(body.azDeg, Math.min(10, Math.max(-12, body.elDeg * 0.4 - 8)));
   }
 
-  async function disableGyroToPointer() {
-    gyroAttemptIdRef.current += 1;
-    activeSourceRef.current?.stop();
-    const pointer = createPointerSource(() => viewport.current, SURFACE_EYE_HEIGHT_M, 0, -3);
-    await pointer.start();
-    aimAtSkyTarget(pointer);
-    activeSourceRef.current = pointer;
-    setSource(pointer);
-    setGyroActive(false);
-  }
-
-  async function enableGyro(silent = false) {
-    const attemptId = ++gyroAttemptIdRef.current;
+  async function toggleGyro() {
     setGyroError(null);
+    if (gyroActive) {
+      activeSourceRef.current?.stop();
+      const pointer = createPointerSource(() => viewport.current, SURFACE_EYE_HEIGHT_M, 0, -3);
+      await pointer.start();
+      aimAtSkyTarget(pointer);
+      activeSourceRef.current = pointer;
+      setSource(pointer);
+      setGyroActive(false);
+      return;
+    }
+
     const gyro = createDeviceOrientationSource(SURFACE_EYE_HEIGHT_M);
     try {
       await gyro.start();
-      if (attemptId !== gyroAttemptIdRef.current) {
-        gyro.stop();
-        return;
-      }
       activeSourceRef.current?.stop();
       aimAtSkyTarget(gyro);
       activeSourceRef.current = gyro;
@@ -234,42 +218,9 @@ function SurfaceViewer() {
       setGyroActive(true);
     } catch (e) {
       gyro.stop();
-      if (!silent) {
-        setGyroError(e instanceof Error ? e.message : "Could not enable motion sensors.");
-      }
+      setGyroError(e instanceof Error ? e.message : "Could not enable motion sensors.");
     }
   }
-
-  async function toggleGyro() {
-    if (gyroActive) {
-      setGyroError(null);
-      await disableGyroToPointer();
-      return;
-    }
-    await enableGyro(false);
-  }
-
-  function enterFullMode() {
-    setSurfaceMode("full");
-    if (isMobile) {
-      autoGyroTriedRef.current = true;
-      void enableGyro(true);
-    }
-  }
-
-  // On mobile, request gyroscope by default as soon as full-screen first-person mode is entered,
-  // falling back silently to touch drag if unavailable or denied.
-  useEffect(() => {
-    if (mode !== "full") {
-      autoGyroTriedRef.current = false;
-      if (gyroActive) void disableGyroToPointer();
-      return;
-    }
-    if (isMobile && !gyroActive && !autoGyroTriedRef.current) {
-      autoGyroTriedRef.current = true;
-      void enableGyro(true);
-    }
-  }, [mode, isMobile, gyroActive]);
 
   const veil = landing === "waiting" ? styles.veilHold : landing === "dust" ? styles.veilClear : null;
   const full = mode === "full";
@@ -277,7 +228,7 @@ function SurfaceViewer() {
   return (
     <div
       className={`${styles.viewer} ${full ? styles.viewerFull : styles.viewerPip}`}
-      onDoubleClick={full ? undefined : enterFullMode}
+      onDoubleClick={full ? undefined : () => setSurfaceMode("full")}
       role="dialog"
       aria-label={`Surface view · ${site.name}`}
     >
@@ -306,7 +257,7 @@ function SurfaceViewer() {
               <strong>{site.name}</strong>
               <span>{fmtSigned(site.latDeg, 3)} lat · {fmtSigned(site.lonDeg, 3)} lon · eye {SURFACE_EYE_HEIGHT_M} m</span>
             </div>
-            <button type="button" className={styles.iconBtn} onClick={enterFullMode} title="Expand to full screen" aria-label="Expand to full screen">⤢</button>
+            <button type="button" className={styles.iconBtn} onClick={() => setSurfaceMode("full")} title="Expand to full screen" aria-label="Expand to full screen">⤢</button>
             <button type="button" className={styles.iconBtn} onClick={() => setSurfaceMode(null)} title="Close" aria-label="Close">×</button>
           </header>
           {sample && (
@@ -321,55 +272,49 @@ function SurfaceViewer() {
 
       {full && (
         <>
-          {!isMobile && hudVisible && eph && sample && (
+          {hudVisible && eph && sample && (
             <SurfaceTelemetry
               site={site} eph={eph} index={i} onJump={setTimeIndex}
               ephemerisSource={ephSource} terrainSource={terrain?.label ?? terrainError}
               surveyMesh={surveyMesh} onSurveyMesh={setSurveyMesh} skyGuides={skyGuides} onSkyGuides={setSkyGuides}
             />
           )}
-          {(isMobile || hudVisible) && (
+          {hudVisible && (
             <div className={styles.timebar}>
-              <TimeSlider index={i} count={n} utc={sample?.utc} compact={isMobile} onChange={setTimeIndex} />
+              <TimeSlider index={i} count={n} utc={sample?.utc} onChange={setTimeIndex} />
             </div>
           )}
           <div className={styles.fullActions}>
-            <button type="button" className={styles.exit} onClick={() => backToGlobe(null)} aria-label="Exit" title="Exit">
-              {isMobile ? "←" : "Exit"}
+            <button type="button" className={styles.exit} onClick={() => backToGlobe(null)}>Exit</button>
+            <button type="button" className={styles.exit} onClick={() => backToGlobe("pip")} title="Back to the floating preview">Minimise</button>
+            <button
+              type="button"
+              className={`${styles.exit} ${gyroActive ? styles.actionActive : ""}`}
+              onClick={toggleGyro}
+              aria-pressed={gyroActive}
+              title="Look around by moving your phone (gyroscope / gimbal)"
+            >
+              {gyroActive ? "Gyro: On" : "Gyro"}
             </button>
-            {!isMobile && (
-              <>
-                <button type="button" className={styles.exit} onClick={() => backToGlobe("pip")} title="Back to the floating preview">Minimise</button>
-                <button
-                  type="button"
-                  className={`${styles.exit} ${gyroActive ? styles.actionActive : ""}`}
-                  onClick={toggleGyro}
-                  aria-pressed={gyroActive}
-                  title="Look around by moving your phone (gyroscope / gimbal)"
-                >
-                  {gyroActive ? "Gyro: On" : "Gyro"}
-                </button>
-                {gyroActive && (
-                  <button
-                    type="button"
-                    className={styles.exit}
-                    onClick={() => aimAtSkyTarget(source)}
-                    title="Recenter view toward the Sun or Earth"
-                  >
-                    Recenter
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={`${styles.exit} ${!hudVisible ? styles.actionActive : ""}`}
-                  onClick={() => setHudVisible((v) => !v)}
-                  aria-pressed={!hudVisible}
-                  title="Toggle telemetry HUD"
-                >
-                  {hudVisible ? "Hide HUD" : "Show HUD"}
-                </button>
-              </>
+            {gyroActive && (
+              <button
+                type="button"
+                className={styles.exit}
+                onClick={() => aimAtSkyTarget(source)}
+                title="Recenter view toward the Sun or Earth"
+              >
+                Recenter
+              </button>
             )}
+            <button
+              type="button"
+              className={`${styles.exit} ${!hudVisible ? styles.actionActive : ""}`}
+              onClick={() => setHudVisible((v) => !v)}
+              aria-pressed={!hudVisible}
+              title="Toggle telemetry HUD"
+            >
+              {hudVisible ? "Hide HUD" : "Show HUD"}
+            </button>
           </div>
           {gyroError && (
             <div className={styles.gyroToast} role="status">

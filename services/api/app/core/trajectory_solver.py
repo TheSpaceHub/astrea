@@ -73,7 +73,7 @@ def solve_earth_to_moon(
         TrajectoryEvent(name="descent", tS=secs(r.pdi_t)),
         TrajectoryEvent(name="landing", tS=secs(r.landing_t)),
     ]
-    moon = np.asarray(targeting.Moon(r.launch_t).pos(secs(r.landing_t)))
+    moon = np.asarray(targeting.Moon.cached(r.launch_t).pos(secs(r.landing_t)))
     return TransferSolution(
         departure_utc=r.launch_t,
         arrival_utc=r.landing_t,

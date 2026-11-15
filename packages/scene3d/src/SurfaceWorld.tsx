@@ -10,12 +10,13 @@ import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } fr
 import { useFrame } from "@react-three/fiber";
 import { Html, Line, useTexture } from "@react-three/drei";
 import {
-  AdditiveBlending, BackSide, BufferGeometry, ClampToEdgeWrapping, Color, DataTexture, Float32BufferAttribute, Group,
+  BackSide, BufferGeometry, ClampToEdgeWrapping, Color, DataTexture, Float32BufferAttribute, Group,
   InstancedMesh, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, MeshStandardMaterial,
   NoColorSpace, NormalBlending, Object3D, PlaneGeometry, RGBAFormat, RepeatWrapping, SRGBColorSpace,
   ShaderMaterial, SphereGeometry, UnsignedByteType, Vector2, type Texture,
 } from "three";
 import { azElToEnu, enuToScene, type EphemerisSample, type Vec3 } from "@lunar/contracts";
+import { createSunSprite, SUN_CORE_FRACTION } from "./sunAppearance";
 
 /** Heights in metres relative to the site centre. Row 0 = north edge, column 0 = west edge. */
 export interface TerrainTile {
@@ -915,6 +916,8 @@ export function SurfaceWorld({
   const sunFade = sunFadeT * sunFadeT * (3 - 2 * sunFadeT);
   const earthUp = sample ? sample.earth.elDeg > 0 : true;
   const sunRadius = SKY_M * 0.00465;
+  const sunSprite = useMemo(() => createSunSprite(), []);
+  useEffect(() => () => sunSprite.material.dispose(), [sunSprite]);
   return (
     <>
       <color attach="background" args={["#000000"]} />
@@ -934,14 +937,7 @@ export function SurfaceWorld({
         </Suspense>
       )}
       {sunUp && <AstronautShadow sunAzDeg={sunAzDeg} />}
-      <mesh position={sun}>
-        <sphereGeometry args={[sunRadius, 48, 32]} />
-        <meshBasicMaterial color="#fff9ed" toneMapped={false} />
-      </mesh>
-      <mesh position={sun} scale={3.6}>
-        <sphereGeometry args={[sunRadius, 32, 24]} />
-        <meshBasicMaterial color="#ffc46b" transparent opacity={0.06} depthWrite={false} blending={AdditiveBlending} />
-      </mesh>
+      <primitive object={sunSprite} position={sun} scale={(2 * sunRadius) / SUN_CORE_FRACTION} />
       <Suspense fallback={null}>
         <Earth position={earth} />
       </Suspense>

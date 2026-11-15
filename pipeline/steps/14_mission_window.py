@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import functools
 import importlib.util
 import math
 import sys
@@ -94,7 +95,45 @@ NO_LIMIT = 1e30
 R_OBS_MAX_KM = 1737.4 + 11.0  # observers anywhere on the surface, up to the highest summit
 
 
+def _pmul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Products of polynomials (ascending coefficients along the last axis), batched over the others."""
+    out = np.zeros(a.shape[:-1] + (a.shape[-1] + b.shape[-1] - 1,))
+    for i in range(a.shape[-1]):
+        out[..., i:i + b.shape[-1]] += a[..., i:i + 1] * b
+    return out
+
+
 def _rate_bounds(coef: np.ndarray) -> tuple[float, float, float]:
+    """The bounds of _rate_bounds_loop (same polynomials, same inequalities), computed for all spline
+    pieces at once instead of one piece at a time."""
+    h = KNOT_MIN
+    Ro = R_OBS_MAX_KM
+    hp = h ** np.arange(8)
+    up = lambda c: np.abs(c) @ hp[:c.shape[-1]]
+    lo = lambda c: c[..., 0] - np.abs(c[..., 1:]) @ hp[1:c.shape[-1]]
+    P = coef[:, :, ::-1]                              # (piece, xyz, ascending [d, c, b, a])
+    V = P[:, :, 1:] * np.arange(1, 4)                 # derivative
+    PP = _pmul(P, P)
+    VV = _pmul(V, V)
+    R2 = PP.sum(1)
+    V2 = VV.sum(1)
+    PV = _pmul(P, V).sum(1)
+    RHO2 = PP[:, 0] + PP[:, 1]
+    CROSS = _pmul(P[:, 0], V[:, 1]) - _pmul(P[:, 1], V[:, 0])
+    vmax = np.sqrt(up(V2))
+    rmin = np.sqrt(lo(R2)) - Ro
+    rmax = np.sqrt(up(R2)) + Ro
+    rhomin = np.sqrt(lo(RHO2)) - Ro
+    if (rmin <= 0).any() or (rhomin <= 0).any():
+        raise ValueError("rate bound undefined (body too close to the Moon's axis or surface)")
+    om = float((vmax / rmin).max())
+    la = float(((up(V[:, 2]) * rmax ** 2 + (up(P[:, 2]) + Ro) * (up(PV) + Ro * vmax)) / (rmin ** 2 * rhomin)).max())
+    lr = float(((up(CROSS) + Ro * vmax) / (rhomin * rmin)).max())
+    f = np.degrees(1.0) * (1 + 1e-9)
+    return om * f, lr * f, la * f
+
+
+def _rate_bounds_loop(coef: np.ndarray) -> tuple[float, float, float]:
     """Proven upper bounds (deg/min) on how fast a body's direction, seen from any surface point, can
     move: overall (omega), and the rates of its Moon-fixed longitude (times cos latitude) and
     latitude, used by the per-latitude elevation bound. Each 6 h spline piece is a polynomial in u
@@ -141,17 +180,24 @@ class Track:
         sp = CubicSpline(t, pos_km, axis=0)
         self.coef = np.ascontiguousarray(np.transpose(sp.c, (1, 2, 0)))  # (piece, xyz, [u^3, u^2, u, 1])
         self.omega, self.lon_rate, self.lat_rate = _rate_bounds(self.coef)
-        # sampled maximum, kept only to show how tight the proven bound is
-        tt = np.arange(0, t[-1], 30.0)
-        d, v = sp(tt), sp(tt, 1)
+        self._sp, self._t_end = sp, t[-1]
+
+    @property
+    def sampled_omega(self) -> float:
+        """Sampled maximum of the angular rate, only to show how tight the proven bound is (on demand)."""
+        tt = np.arange(0, self._t_end, 30.0)
+        d, v = self._sp(tt), self._sp(tt, 1)
         r = np.linalg.norm(d, axis=1)
-        self.sampled_omega = float(np.degrees((np.linalg.norm(v - d * ((d * v).sum(1) / r ** 2)[:, None], axis=1) / r).max()))
+        return float(np.degrees((np.linalg.norm(v - d * ((d * v).sum(1) / r ** 2)[:, None], axis=1) / r).max()))
 
     def args(self):
         return self.coef, self.omega, self.lon_rate, self.lat_rate
 
 
+@functools.lru_cache(maxsize=8)
 def body_tracks(start: datetime, end: datetime):
+    """Sun and Earth tracks for a window. Cached per (start, end): repeated queries for the same
+    window (every click on the map) skip DE440 and the spline fit. Tracks are read-only."""
     pad = timedelta(days=1)
     t0 = start - pad
     years = ((end + pad) - t0).total_seconds() / (365.25 * 86400)
@@ -424,7 +470,9 @@ def _gpu():
 def _dev_coef(g, coef):
     key = id(coef)
     if key not in g["coef"]:
-        g["coef"][key] = (coef, g["cuda"].to_device(np.ascontiguousarray(coef, dtype=np.float32)))
+        while len(g["coef"]) >= 32:  # bounded: one entry per body per window seen (tracks are cached)
+            g["coef"].pop(next(iter(g["coef"])))
+        g["coef"][key] =(coef, g["cuda"].to_device(np.ascontiguousarray(coef, dtype=np.float32)))
     return g["coef"][key][1]
 
 
