@@ -76,30 +76,20 @@
 .headerSub { font: 11px/1 var(--mono); color: var(--dim); }
 .spacer { flex: 1; }
 
-.btnGhost {
+.backBtn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 26px;
-  padding: 0 10px;
+  justify-content: center;
+  width: 32px;
+  height: 28px;
+  padding: 0;
   background: transparent;
   border: 1px solid var(--rule);
   border-radius: 2px;
-  color: var(--muted);
-  font: 600 12px/1 var(--sans);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  color: var(--text);
   cursor: pointer;
 }
-.btnGhost:hover { color: var(--text); border-color: var(--rule-strong); }
-.kbd {
-  font: 500 11px/1 var(--mono);
-  color: var(--dim);
-  border: 1px solid var(--rule);
-  padding: 2px 4px;
-  border-radius: 2px;
-  letter-spacing: 0;
-}
+.backBtn:hover { border-color: var(--rule-strong); background: rgba(255, 255, 255, 0.06); }
 
 /* ---- Split ---------------------------------------------------------------- */
 
@@ -145,7 +135,7 @@
   right: 12px;
   bottom: 12px;
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   pointer-events: none;
 }
 
@@ -210,7 +200,7 @@
   cursor: pointer;
 }
 .arrow:hover { border-color: var(--rule-strong); background: rgba(255, 255, 255, 0.04); }
-.arrow:focus-visible, .btnPrimary:focus-visible, .btnGhost:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
+.arrow:focus-visible, .btnPrimary:focus-visible, .backBtn:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
 .position {
   min-width: 52px;
   text-align: center;
@@ -306,13 +296,6 @@
   text-transform: uppercase;
   color: var(--text);
 }
-.lock {
-  margin-left: auto;
-  font: 600 10.5px/1 var(--mono);
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-  color: var(--dim);
-}
 .rows {
   margin: 0;
   padding: 7px 12px 9px;
@@ -388,18 +371,6 @@
 .timeColon { font: 500 13px/1 var(--mono); color: var(--muted); }
 
 /* Launch → landing → lift-off summary under the stay controls */
-.timeline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 6px;
-  margin: 0;
-  padding: 7px 12px 9px;
-  border-top: 1px solid var(--rule);
-  font: 500 12.5px/1.45 var(--mono);
-  color: var(--text);
-}
-.timelineSep { color: var(--dim); }
 .slider {
   -webkit-appearance: none;
   appearance: none;
@@ -451,8 +422,8 @@
   border-top: 1px solid var(--rule);
   background: rgba(5, 7, 10, 0.75);
   backdrop-filter: blur(3px);
+  justify-content: flex-end;
 }
-.footerHint { flex: 1; font: 500 12.5px/1 var(--mono); color: var(--dim); }
 .btnPrimary {
   height: 36px;
   padding: 0 22px;
@@ -557,7 +528,7 @@
     padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
   }
   .btnPrimary { width: 100%; height: 42px; }
-  .kbd, .headerSub, .footerHint { display: none; }
+  .headerSub { display: none; }
   .name { font-size: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {

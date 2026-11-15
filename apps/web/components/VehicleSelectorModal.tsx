@@ -37,14 +37,6 @@ import s from "./VehicleSelectorModal.module.css";
 
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
 
-/** "Mar 04 2027 · 03:00:36Z" from an ISO UTC instant (seconds only when non-zero). */
-const fmtStamp = (utc: string) => {
-  const d = new Date(utc);
-  const day = d.toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric", timeZone: "UTC" }).replace(",", "");
-  const hms = utc.slice(11, 19);
-  return `${day} · ${hms.endsWith(":00") ? hms.slice(0, 5) : hms}Z`;
-};
-
 /** Launch time in UTC: hour and minute fields, arrow keys step, wraps at the ends. */
 function TimeField({ value, onChange }: { value: string; onChange(v: string): void }) {
   const [hh, mm] = value.split(":").map((x) => parseInt(x, 10) || 0);
@@ -483,14 +475,12 @@ function TrajectoryArt({ geo, progress, rocketId }: { geo: Geometry; progress: n
 
 function Block({
   title,
-  locked,
   className,
   blockRef,
   at,
   children,
 }: {
   title: string;
-  locked?: boolean;
   className: string;
   blockRef(el: HTMLElement | null): void;
   at?: Pt;
@@ -504,7 +494,6 @@ function Block({
     >
       <div className={s.blockHead}>
         <span className={s.blockTitle}>{title}</span>
-        {locked && <span className={s.lock}>READ-ONLY</span>}
       </div>
       {children}
     </section>
@@ -643,8 +632,10 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
             Mission setup
           </span>
           <span className={s.spacer} />
-          <button type="button" className={s.btnGhost} onClick={onClose}>
-            Close <span className={s.kbd}>ESC</span>
+          <button type="button" className={s.backBtn} onClick={onClose} aria-label="Back" title="Back">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M19 12H5M11 6l-6 6 6 6" />
+            </svg>
           </button>
         </header>
 
@@ -657,7 +648,6 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
               <span className={s.padChipName}>{vehicle.name}</span>
             </div>
             <div className={s.padFoot}>
-              <span className={s.label}>Close-up · true scale</span>
               <span className={cx(s.label, s.mono)} style={{ textTransform: "none" }}>
                 H {vehicle.heightLabel ?? fmt(vehicle.heightM, 1)} m
               </span>
@@ -711,7 +701,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                   </dl>
                 </Block>
 
-                <Block title="Mass and thrust" locked={!editable} className={s.pos2} blockRef={setBlock(1)} at={geo?.boxes[1]}>
+                <Block title="Mass and thrust" className={s.pos2} blockRef={setBlock(1)} at={geo?.boxes[1]}>
                   <dl className={s.rows}>
                     <div className={s.row}>
                       <dt>Lift-off mass</dt>
@@ -764,13 +754,6 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                     {...STAY_LIMITS}
                     onChange={setStayDays}
                   />
-                  <p className={s.timeline}>
-                    <span>Launch {fmtStamp(tl.launchUtc)}</span>
-                    <span className={s.timelineSep}>→ {TRANSFER_LABEL} →</span>
-                    <span>Land {fmtStamp(tl.arrivalUtc)}</span>
-                    <span className={s.timelineSep}>→ {tl.days} d →</span>
-                    <span>Lift-off {fmtStamp(tl.liftoffUtc)}</span>
-                  </p>
                   <NumberControl
                     label="Battery (no sunlight)"
                     unit="h"
@@ -813,7 +796,6 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
             </div>
 
             <footer className={s.footer}>
-              <span className={s.footerHint}>{MULTI ? "← → change vehicle · " : ""}ESC close</span>
               <button type="button" className={s.btnPrimary} onClick={confirm}>
                 Confirm mission
               </button>
