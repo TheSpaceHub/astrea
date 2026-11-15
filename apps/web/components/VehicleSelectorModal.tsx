@@ -515,7 +515,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
   const app = useAppState();
   const open = props.open ?? app.vehicleModalOpen;
   const initial = props.initial !== undefined ? props.initial : app.launchVehicle;
-  const { setVehicleModalOpen, setLaunchVehicle, setEarliestLaunchUtc, setStayDays: setAppStayDays, earliestLaunchUtc: launchUtc, stayDays: appStayDays } = app;
+  const { setVehicleModalOpen, setLaunchVehicle, setEarliestLaunchUtc, setStayDays: setAppStayDays, setLongTermAnalysis, earliestLaunchUtc: launchUtc, stayDays: appStayDays } = app;
   const propClose = props.onClose;
   const propConfirm = props.onConfirm;
   const onClose = useCallback(() => (propClose ? propClose() : setVehicleModalOpen(false)), [propClose, setVehicleModalOpen]);
@@ -565,7 +565,9 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
 
   const go = useCallback((d: number) => setIdx((i) => (i + d + VEHICLES.length) % VEHICLES.length), []);
   const tl = timelineFromLaunch(`${launchDate}T${launchTime}:00Z`, stayDays);
-  const confirm = () => {
+  // Confirm: stay-window analysis. Long-term: same mission, but the map uses /mission/longterm.
+  const confirm = (longTerm = false) => {
+    setLongTermAnalysis(longTerm);
     // The mission inputs: the launch is the first opportunity at or after this instant.
     setEarliestLaunchUtc(tl.launchUtc);
     setAppStayDays(tl.days);
@@ -646,11 +648,6 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
             <div className={s.padChip}>
               <span className={s.label}>On pad</span>
               <span className={s.padChipName}>{vehicle.name}</span>
-            </div>
-            <div className={s.padFoot}>
-              <span className={cx(s.label, s.mono)} style={{ textTransform: "none" }}>
-                H {vehicle.heightLabel ?? fmt(vehicle.heightM, 1)} m
-              </span>
             </div>
           </div>
 
@@ -796,7 +793,15 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
             </div>
 
             <footer className={s.footer}>
-              <button type="button" className={s.btnPrimary} onClick={confirm}>
+              <button
+                type="button"
+                className={s.btnSecondary}
+                onClick={() => confirm(true)}
+                title="Analyse the site over one lunar nodal cycle (18.6 years) instead of this stay; no launch"
+              >
+                Long-term analysis
+              </button>
+              <button type="button" className={s.btnPrimary} onClick={() => confirm(false)}>
                 Confirm mission
               </button>
             </footer>

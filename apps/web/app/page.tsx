@@ -60,7 +60,7 @@ const SHORT_LAYER_LABELS: Record<Layer["id"], string> = {
   illumination: "Solar",
   earth_visibility: "Earth",
   slope: "Slope",
-  roughness: "Rough",
+  roughness: "Roughness",
   elevation: "Elevation",
 };
 
@@ -283,11 +283,11 @@ export default function HomePage() {
     setViewUtc,
     setSurfaceMode,
     showRiskOverlay3D,
-    setShowRiskOverlay3D,
     homeResetCount,
     launchRequest,
     trajectoryShown,
     setTrajectoryShown,
+    longTermAnalysis,
   } = useAppState();
 
   // Heavy per-window queries wait for the trajectory, so they run once on the real landing time
@@ -703,14 +703,20 @@ export default function HomePage() {
     };
   }, [site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, surfaceStayHours, stayExceedsMissionWindow, activePreset?.id, landingLimits, scoreMission, riskRetryNonce, timelineReady]);
 
-  // One whole-Moon /mission/map per stay window + craft limits: its `images` cover every live layer,
-  // so switching layer chips never triggers another (~40 s) server job.
+  // One whole-Moon map per mission: its `images` cover every live layer, so switching layer chips
+  // never triggers another server job. It is requested when the site opens and again on every
+  // mission confirm (each confirm stores a new launchVehicle object). Long-term analysis asks
+  // /mission/longterm (one 18.6-year nodal cycle) instead of /mission/map for the stay window.
+  const [mapConfirmCount, setMapConfirmCount] = useState(0);
+  useEffect(() => {
+    if (launchVehicle) setMapConfirmCount((n) => n + 1);
+  }, [launchVehicle]);
   const missionMapKey = [
-    stayMetrics.arrivalUtc,
-    missionWindowDays,
+    longTermAnalysis ? "longterm" : `${stayMetrics.arrivalUtc}|${missionWindowDays}`,
     landingLimits.batteryAutonomyHours,
     landingLimits.maxCommsOutageHours,
     landingLimits.maxLandingSlopeDeg,
+    mapConfirmCount,
   ].join("|");
   const [loadedMissionMapKey, setLoadedMissionMapKey] = useState<string | null>(null);
   const [failedMissionMapKey, setFailedMissionMapKey] = useState<string | null>(null);
@@ -718,7 +724,7 @@ export default function HomePage() {
   const mapInFlightRef = useRef<string | null>(null);
   const latestMapKeyRef = useRef(missionMapKey);
   latestMapKeyRef.current = missionMapKey;
-  const wantMissionMap = !api.mock && (panelTab === "risk" || showRiskOverlay3D);
+  const wantMissionMap = !api.mock;
   const missionMapIsCurrent = missionMap !== null && loadedMissionMapKey === missionMapKey;
   // The server shares one GPU: a map running alongside /mission/site made the site score take ~3 min.
   const mapWaitingForScore = wantMissionMap && !missionMapIsCurrent && liveRiskPending;
@@ -731,9 +737,7 @@ export default function HomePage() {
     if (mapInFlightRef.current !== null) return;
 
     const requestKey = missionMapKey;
-    const req = {
-      startUtc: stayMetrics.arrivalUtc,
-      days: missionWindowDays,
+    const common = {
       layer: "pass",
       top: 20,
       maxImageWidth: 2048,
@@ -743,14 +747,17 @@ export default function HomePage() {
         maxSlopeDeg: landingLimits.maxLandingSlopeDeg,
       },
     } as const;
+    const request = () =>
+      longTermAnalysis
+        ? api.missionLongTerm(common)
+        : api.missionMap({ ...common, startUtc: stayMetrics.arrivalUtc, days: missionWindowDays });
     const isBusy429 = (err: unknown) => /429|another map is being computed/i.test(String(err));
     const finish = () => {
       mapInFlightRef.current = null;
       setMapInFlightKey(null);
     };
     const load = (attempt: number) => {
-      api
-        .missionMap(req)
+      request()
         .then((m) => {
           setMissionMap(m);
           setLoadedMissionMapKey(requestKey);
@@ -798,12 +805,12 @@ export default function HomePage() {
   const riskScoring = !api.mock && liveRiskPending && !apiRisk;
   const riskUnavailable = !api.mock && !liveRiskPending && !apiRisk;
   const riskHeadline = riskScoring
-    ? "Scoring…"
+    ? ""
     : riskUnavailable
       ? "No live score"
       : displayedRisk.suitable
         ? `${Math.round(displayedRisk.viability)} / 100`
-        : `NO-GO · ${displayedRisk.failedGates.join(", ") || "gates"}`;
+        : "";
 
   /**
    * Sites list and pins: the selected site matches Landing Viability; the others use their saved
@@ -1017,24 +1024,6 @@ export default function HomePage() {
 
             <button
               type="button"
-              className={`hud-text-btn ${is3DHeatmapActive ? "active" : ""}`}
-              onClick={() => {
-                if (panelTab === "risk") {
-                  setPanelTab("sites");
-                  setShowRiskOverlay3D(false);
-                } else {
-                  setShowRiskOverlay3D(!showRiskOverlay3D);
-                }
-              }}
-              aria-pressed={is3DHeatmapActive}
-              title="Show or hide the risk heatmap on the 3D Moon"
-            >
-              <HudIcon name="globe" />
-              Moon heatmap
-            </button>
-
-            <button
-              type="button"
               className="hud-icon-btn"
               onClick={() => setPanelOpen(false)}
               aria-label="Close panel"
@@ -1049,23 +1038,13 @@ export default function HomePage() {
               <section className="hud-section" aria-label="Selected site summary">
                 <div className="hud-site-head">
                   <h2 title={site.name}>{site.name}</h2>
-                  {apiRisk && !apiRisk.placeholder ? null : riskScoring ? (
-                    <HudStatus
-                      kind="busy"
-                      label="Scoring…"
-                      title="Querying /mission/site (~30–60 s). Values shown are a local placeholder until it returns."
-                    />
-                  ) : (
+                  {apiRisk && !apiRisk.placeholder ? null : riskScoring ? null : (
                     <HudStatus
                       kind="est"
                       label="Estimate"
                       title={apiRisk?.notes ?? "Landing viability from craft gates + margins (slope / roughness / power / comms)."}
                     />
                   )}
-                </div>
-                <div className="hud-site-meta">
-                  <span>{SITE_CATEGORY_LABELS[site.category]}</span>
-                  <span className="hud-mono">{formatLatLon(site.latDeg, site.lonDeg)}</span>
                 </div>
 
                 <LandingRiskPieChart risk={displayedRisk} />
@@ -1220,9 +1199,7 @@ export default function HomePage() {
                 <div className="hud-title-row">
                   <h3 className="hud-title">
                     Map layer
-                    {liveLayerImage ? null : activeLayerIsLive && missionMapBusy ? (
-                      <HudStatus kind="busy" label="Loading…" title={activeLayerMeta.liveDescription} />
-                    ) : !activeLayerIsLive && activeLayerMeta.isPlaceholder ? (
+                    {!liveLayerImage && !activeLayerIsLive && activeLayerMeta.isPlaceholder ? (
                       <HudStatus kind="est" label="Estimate" title={activeLayerMeta.description} />
                     ) : null}
                   </h3>
@@ -1251,18 +1228,6 @@ export default function HomePage() {
                   </p>
                 )}
 
-                <label className="hud-toggle" title="Paint this layer on the 3D Moon behind the panel">
-                  <span className="hud-toggle-text">
-                    Show heatmap on the 3D Moon
-                    <small>{showRiskOverlay3D ? "Stays on after you leave Layers" : "Only while Layers is open"}</small>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={showRiskOverlay3D}
-                    onChange={() => setShowRiskOverlay3D(!showRiskOverlay3D)}
-                  />
-                  <span className="hud-toggle-track" aria-hidden="true" />
-                </label>
 
                 {liveLayerImage && missionMap ? (
                   <LiveLayerMap
@@ -1300,18 +1265,11 @@ export default function HomePage() {
                               : undefined
                       }
                     >
-                      <HudStatus
-                        kind={missionMapError && !missionMapBusy && !mapWaitingForScore ? "error" : "busy"}
-                        label={
-                          mapWaitingForScore
-                            ? "Queued"
-                            : missionMapBusy
-                              ? "Computing · ~40 s"
-                              : missionMapError
-                                ? "Map unavailable"
-                                : "Waiting"
-                        }
-                      />
+                      {missionMapError && !missionMapBusy && !mapWaitingForScore ? (
+                        <HudStatus kind="error" label="Map unavailable" />
+                      ) : (
+                        <span className="hud-spinner" role="status" aria-label="Loading map" />
+                      )}
                     </div>
                     <div className="risk-map-footer">
                       <span className="risk-map-footer-site">{site.name}</span>
@@ -1744,9 +1702,6 @@ function LandingRiskPieChart({ risk }: { risk: LandingRiskResult }) {
             <strong className="pie-val">{slice.failed ? "FAIL" : Math.round(slice.value)}</strong>
           </div>
         ))}
-        {!risk.suitable && (
-          <div className="hud-nogo">No-go: failed {risk.failedGates.join(", ") || "gates"}</div>
-        )}
       </div>
     </div>
   );
@@ -2300,9 +2255,7 @@ function SelenographicRiskMap({
             className="risk-map-footer-score"
             style={{ color: getScoreStroke(activeEntry.risk.viability, activeEntry.risk.suitable) }}
           >
-            {activeEntry.risk.suitable
-              ? `${Math.round(activeEntry.risk.viability)} / 100`
-              : `NO-GO · ${activeEntry.risk.failedGates.join(", ") || "gates"}`}
+            {activeEntry.risk.suitable ? `${Math.round(activeEntry.risk.viability)} / 100` : ""}
           </span>
         </div>
       )}

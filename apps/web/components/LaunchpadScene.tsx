@@ -1,7 +1,7 @@
 "use client";
 /**
  * Side elevation of a launch complex at true scale (metres), with the selected vehicle
- * on the mount. Pure SVG: works offline, no external images.
+ * on the mount. Pure SVG plus one small Moon photo (public/moon/moon-disc.png).
  *
  * Coordinate system: x in metres (vehicle centreline at x = 100), y in metres downwards,
  * natural ground at y = GROUND, launch-mount deck at y = DECK.
@@ -249,25 +249,27 @@ export interface LaunchpadSceneProps {
   ambience?: "night" | "day" | "ksc-night";
 }
 
-/** Moon disc with maria, terminator shading and halo. Radius in view units. */
+/** Moon disc: the full-Moon photo (downscaled, public/moon/moon-disc.png) with a soft halo. Radius in view units. */
+const MOON_IMAGE = "/moon/moon-disc.png";
+/** The disc fills this fraction of the photo's width (the rest is black sky). */
+const MOON_IMAGE_DISC = 0.936;
 function MoonDisc({ p, cx, cy, r }: { p: string; cx: number; cy: number; r: number }) {
-  const maria: [number, number, number, number][] = [
-    [-0.28, -0.3, 0.26, 0.2], [0.05, -0.38, 0.2, 0.15], [0.22, -0.08, 0.24, 0.2],
-    [-0.12, 0.05, 0.3, 0.22], [-0.38, 0.22, 0.18, 0.14], [0.12, 0.34, 0.16, 0.11],
-  ];
+  const size = (2 * r) / MOON_IMAGE_DISC;
   return (
     <g>
       <circle cx={cx} cy={cy} r={r * 5} fill={`url(#${p}-moonhalo)`} />
-      <circle cx={cx} cy={cy} r={r} fill={`url(#${p}-moonbody)`} />
-      <g opacity={0.32} fill="#8b8f99">
-        {maria.map(([u, v, rx, ry], i) => (
-          <ellipse key={i} cx={cx + u * r} cy={cy + v * r} rx={rx * r} ry={ry * r} transform={`rotate(${i * 23} ${cx + u * r} ${cy + v * r})`} />
-        ))}
-      </g>
-      {/* Tycho-like bright crater with rays */}
-      <circle cx={cx - 0.05 * r} cy={cy + 0.6 * r} r={0.05 * r} fill="#ffffff" opacity={0.7} />
-      {/* Soft terminator on the left limb */}
-      <circle cx={cx} cy={cy} r={r} fill={`url(#${p}-moonshade)`} />
+      <clipPath id={`${p}-moonclip`}>
+        <circle cx={cx} cy={cy} r={r * 0.99} />
+      </clipPath>
+      <image
+        href={MOON_IMAGE}
+        x={cx - size / 2}
+        y={cy - size / 2}
+        width={size}
+        height={size}
+        clipPath={`url(#${p}-moonclip)`}
+        preserveAspectRatio="xMidYMid meet"
+      />
     </g>
   );
 }
@@ -330,15 +332,6 @@ function KscBackdrop({ p, VB, k, night }: { p: string; VB: { x: number; y: numbe
           <stop offset="0" stopColor="#dfe8f5" stopOpacity="0.38" />
           <stop offset="0.3" stopColor="#9fb4d4" stopOpacity="0.12" />
           <stop offset="1" stopColor="#9fb4d4" stopOpacity="0" />
-        </radialGradient>
-        <radialGradient id={`${p}-moonbody`} cx="0.42" cy="0.4" r="0.62">
-          <stop offset="0" stopColor="#fbfaf4" />
-          <stop offset="0.7" stopColor="#e4e2da" />
-          <stop offset="1" stopColor="#c9c7c0" />
-        </radialGradient>
-        <radialGradient id={`${p}-moonshade`} cx="0.85" cy="0.5" r="0.95">
-          <stop offset="0.62" stopColor="#03050b" stopOpacity="0" />
-          <stop offset="1" stopColor="#03050b" stopOpacity="0.55" />
         </radialGradient>
         <linearGradient id={`${p}-moonpath`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#e7eef8" stopOpacity="0.55" />
@@ -603,7 +596,8 @@ export function LaunchpadScene({ rocketId, className, style, lang = "es", framin
       <rect x={CX - ext.bodyDiameterM / 2} y={DECK + 0.4} width={ext.bodyDiameterM} height={1.6} fill="#08090a" />
 
       {/* Tower, mast and service arms (behind the vehicle) */}
-      <Tower x0={towerX0} w={pad.towerW} h={pad.towerH} deck={DECK} bay={pad.towerH < 40 ? 3.1 : 6} />
+      {/* The tower stands on the hardstand (not on the mount deck); its top stays at DECK - towerH. */}
+      <Tower x0={towerX0} w={pad.towerW} h={pad.towerH + (HARDSTAND - DECK)} deck={HARDSTAND} bay={pad.towerH < 40 ? 3.1 : 6} />
       <rect x={towerX0 + pad.towerW / 2 - 0.35} y={mastTop} width={0.7} height={DECK - pad.towerH - mastTop} fill={STEEL} />
 
       {/* Ambient occlusion where the vehicle meets the mount */}
@@ -625,7 +619,7 @@ export function LaunchpadScene({ rocketId, className, style, lang = "es", framin
       <FloodlightPole x={CX - 54} h={24} />
       <FloodlightPole x={CX + 66} h={24} />
 
-      {/* Engineering overlay: height ruler (true metres above the deck) and vehicle height */}
+      {/* Engineering overlay: height ruler (true metres above the deck) */}
       <g
         fontFamily='Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
         fontSize={3.1 * k}
@@ -653,19 +647,6 @@ export function LaunchpadScene({ rocketId, className, style, lang = "es", framin
             </g>
           );
         })}
-        <line
-          x1={rulerX + 16 * k}
-          y1={DECK - H}
-          x2={CX - ext.halfWidthM - 1.5 * k}
-          y2={DECK - H}
-          stroke={day ? "#ffffff" : "#3B82F6"}
-          strokeOpacity={day ? 0.9 : 0.75}
-          strokeDasharray="3 3"
-          {...HAIR}
-        />
-        <text x={CX - ext.halfWidthM - 2 * k} y={DECK - H - 1.4 * k} fill="#F0F4F8" textAnchor="end">
-          H {lang === "en" ? H.toFixed(1) : H.toFixed(1).replace(".", ",")} m
-        </text>
       </g>
     </svg>
     </div>

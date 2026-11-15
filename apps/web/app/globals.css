@@ -143,6 +143,15 @@ nav.side-nav.floating .nav-main-text {
   border-color: var(--border-active);
 }
 
+/* LAUNCH during long-term analysis: greyed out, no hover. */
+.nav-main-btn.disabled,
+.nav-main-btn.disabled:hover {
+  opacity: 0.35;
+  cursor: not-allowed;
+  background: var(--glass-surface);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
 .nav-main-btn.active {
   background: #f4f6fb;
   border-color: #f4f6fb;
@@ -183,7 +192,7 @@ nav.side-nav.floating .nav-main-text {
 
 /* Keep it centred in the space left of the open side panel. */
 .time-bar-wrap.with-panel {
-  right: 336px;
+  right: 396px;
 }
 
 .time-bar {
@@ -322,7 +331,7 @@ main:has(> .stage) {
   top: 0;
   right: 0;
   bottom: 0;
-  width: 320px;
+  width: 380px;
   height: 100vh;
   max-height: none;
   padding-top: var(--nav-h);
@@ -870,47 +879,10 @@ main:has(> .stage) {
   height: 12px;
 }
 
-.hud-text-btn {
-  height: 26px;
-  padding: 0 9px 0 7px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  border: 1px solid var(--hud-line);
-  border-radius: 2px;
-  background: var(--hud-ctl);
-  color: var(--hud-muted);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
-}
 
-.hud-text-btn:hover {
-  color: var(--hud-text);
-  border-color: var(--hud-line-strong);
-  background: var(--hud-ctl-hover);
-}
 
-.hud-text-btn.active {
-  color: var(--hud-accent);
-  border-color: var(--hud-accent-line);
-  background: var(--hud-accent-bg);
-}
 
-.hud-text-btn.sm {
-  height: 22px;
-  padding: 0 7px 0 6px;
-  font-size: 10.5px;
-}
 
-.hud-text-btn .hud-icon {
-  width: 12px;
-  height: 12px;
-}
 
 .hud-reopen-btn {
   width: 28px;
@@ -972,9 +944,6 @@ main:has(> .stage) {
   color: var(--hud-text);
 }
 
-.hud-mono {
-  font-family: var(--font-num);
-}
 
 /* Data status: plain coloured text (live / loading / estimate / error) */
 .hud-status {
@@ -1044,21 +1013,7 @@ main:has(> .stage) {
   text-overflow: ellipsis;
 }
 
-.hud-site-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: -6px;
-  font-size: 11px;
-  color: var(--hud-muted);
-}
 
-.hud-nogo {
-  margin-top: 2px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--hud-bad);
-}
 
 /* Key / value rows */
 .hud-kv {
@@ -1239,90 +1194,22 @@ main:has(> .stage) {
 
 /* Layers: 3D switch, icon segment, map placeholder, legend keys */
 /* Labelled on/off switch */
-.hud-toggle {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 10px;
-  border: 1px solid var(--hud-line);
-  border-radius: 2px;
-  background: var(--hud-ctl);
-  cursor: pointer;
-}
 
-.hud-toggle:hover {
-  border-color: var(--hud-line-strong);
-}
 
-.hud-toggle-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--hud-text);
-}
 
-.hud-toggle-text small {
-  font-size: 10.5px;
-  font-weight: 400;
-  color: var(--hud-dim);
-}
 
-.hud-toggle input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
 
-.hud-toggle-track {
-  position: relative;
-  width: 28px;
-  height: 16px;
-  flex-shrink: 0;
-  border: 1px solid var(--hud-line-strong);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.05);
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
 
-.hud-toggle-track::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--hud-muted);
-  transition: transform 0.15s ease, background 0.15s ease;
-}
 
-.hud-toggle input:checked + .hud-toggle-track {
-  background: var(--hud-accent-bg);
-  border-color: var(--hud-accent-line);
-}
 
-.hud-toggle input:checked + .hud-toggle-track::after {
-  transform: translateX(12px);
-  background: var(--hud-accent);
-}
 
-.hud-toggle input:focus-visible + .hud-toggle-track {
-  outline: 1px solid var(--hud-accent);
-  outline-offset: 2px;
-}
 
+/* Layer tabs: equal widths with a visible gap; the panel is wide enough for "Roughness". */
 .hud-seg {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: 1px;
-  background: var(--hud-line);
-  border: 1px solid var(--hud-line);
+  gap: 6px;
 }
 
 .hud-seg button {
@@ -1334,7 +1221,7 @@ main:has(> .stage) {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  border: 0;
+  border: 1px solid var(--hud-line);
   border-radius: 0;
   background: var(--hud-cell);
   color: var(--hud-muted);
@@ -1488,8 +1375,6 @@ main:has(> .stage) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hud-toggle-track,
-  .hud-toggle-track::after,
   .hud-factor-bar i {
     transition: none;
   }
@@ -2973,5 +2858,21 @@ nav.side-nav.floating + main .panel { padding-top: calc(var(--nav-h) + 14px); }
     bottom: auto;
     width: auto;
     margin: 0 10px 10px;
+  }
+}
+
+/* Map loading spinner (Layers tab, where the live map will appear). */
+.hud-spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--hud-line);
+  border-top-color: var(--hud-accent);
+  animation: hud-spin 0.9s linear infinite;
+}
+
+@keyframes hud-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
