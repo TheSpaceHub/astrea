@@ -67,7 +67,13 @@
   "ispS": 320,
   "maxThrustN": 45000,
   "notes": "Invented round numbers so the UI has something to show. Not a real vehicle.",
-  "verified": false
+  "verified": false,
+  "batteryAutonomyHours": 72,
+  "maxCommsOutageHours": 6,
+  "maxLandingSlopeDeg": 15,
+  "maxRoughnessM": 0.5,
+  "landingAccuracyM": 100,
+  "defaultSurfaceStayHours": 336
  },
  {
   "id": "placeholder-small-lander",
@@ -76,6 +82,12 @@
   "propellantMassKg": 1200,
   "ispS": 310,
   "notes": "Invented round numbers. Not a real vehicle.",
-  "verified": false
+  "verified": false,
+  "batteryAutonomyHours": 48,
+  "maxCommsOutageHours": 6,
+  "maxLandingSlopeDeg": 12,
+  "maxRoughnessM": 0.3,
+  "landingAccuracyM": 50,
+  "defaultSurfaceStayHours": 168
  }
 ]
