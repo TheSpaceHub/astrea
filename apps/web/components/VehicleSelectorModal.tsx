@@ -541,7 +541,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
   const app = useAppState();
   const open = props.open ?? app.vehicleModalOpen;
   const initial = props.initial !== undefined ? props.initial : app.launchVehicle;
-  const { setVehicleModalOpen, setLaunchVehicle, setStayDates, setLaunchUtc, launchUtc, stayStartDate, stayEndDate } = app;
+  const { setVehicleModalOpen, setLaunchVehicle, setEarliestLaunchUtc, setStayDays: setAppStayDays, earliestLaunchUtc: launchUtc, stayDays: appStayDays } = app;
   const propClose = props.onClose;
   const propConfirm = props.onConfirm;
   const onClose = useCallback(() => (propClose ? propClose() : setVehicleModalOpen(false)), [propClose, setVehicleModalOpen]);
@@ -561,7 +561,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
   const [mission, setMission] = useState<MissionParams>(MISSION_DEFAULT);
   const [launchDate, setLaunchDate] = useState(() => launchUtc.slice(0, 10));
   const [launchTime, setLaunchTime] = useState(() => launchUtc.slice(11, 16));
-  const [stayDays, setStayDays] = useState(() => stayDaysOf(stayStartDate, stayEndDate));
+  const [stayDays, setStayDays] = useState(() => appStayDays);
   const dialogRef = useRef<HTMLDivElement>(null);
   const trajRef = useRef<HTMLDivElement>(null);
   const blockRefs = useRef<(HTMLElement | null)[]>([]);
@@ -575,7 +575,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
     setMission(sanitizeMission(initial?.mission));
     setLaunchDate(launchUtc.slice(0, 10));
     setLaunchTime(launchUtc.slice(11, 16));
-    setStayDays(stayDaysOf(stayStartDate, stayEndDate));
+    setStayDays(appStayDays);
     dialogRef.current?.focus();
     // Re-seed only when the dialog opens, not while the user edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -592,8 +592,9 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
   const go = useCallback((d: number) => setIdx((i) => (i + d + VEHICLES.length) % VEHICLES.length), []);
   const tl = timelineFromLaunch(`${launchDate}T${launchTime}:00Z`, stayDays);
   const confirm = () => {
-    setStayDates(tl.startDate, tl.endDate);
-    setLaunchUtc(tl.launchUtc);
+    // The mission inputs: the launch is the first opportunity at or after this instant.
+    setEarliestLaunchUtc(tl.launchUtc);
+    setAppStayDays(tl.days);
     // Fields the home and /plan pages read (TWR, lunar payload, slope for the site ranking).
     const arch = architectureById(vehicle.id);
     const lm = arch ? lunarMargin(arch, massT) : null;
@@ -754,7 +755,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                 <Block index="03" title="Mission parameters" className={s.pos3} blockRef={setBlock(2)} at={geo?.boxes[2]}>
                   <div className={s.control}>
                     <div className={s.controlHead}>
-                      <span className={s.label}>Launch date</span>
+                      <span className={s.label}>Earliest launch date</span>
                       <LaunchCalendar
                         value={launchDate}
                         onChange={setLaunchDate}
@@ -767,7 +768,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                   </div>
                   <div className={s.control}>
                     <div className={s.controlHead}>
-                      <span className={s.label}>Launch time</span>
+                      <span className={s.label}>Earliest launch time</span>
                       <TimeField value={launchTime} onChange={setLaunchTime} />
                     </div>
                   </div>

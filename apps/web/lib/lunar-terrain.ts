@@ -423,7 +423,7 @@ export async function loadSiteTerrain(site: Site): Promise<SiteTerrain> {
     };
   }
 
-  if (site.id !== "esqueleton-point") {
+  if (site.id !== "esqueleton-point" && site.id !== "custom") { // free points have no prepared tile
     const prepared = await tryLoadPreparedSite(site);
     if (prepared) return prepared;
   }
