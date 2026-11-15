@@ -627,7 +627,7 @@ export function LaunchpadScene({ rocketId, className, style, lang = "es", framin
 
       {/* Engineering overlay: height ruler (true metres above the deck) and vehicle height */}
       <g
-        fontFamily={day ? '"Helvetica Neue", Helvetica, Arial, sans-serif' : "'JetBrains Mono','Roboto Mono',ui-monospace,monospace"}
+        fontFamily='Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
         fontSize={3.1 * k}
         fill={day ? "#ffffff" : "#8A94A6"}
         style={day ? { fontVariantNumeric: "tabular-nums", paintOrder: "stroke", stroke: "rgba(20,40,70,0.35)", strokeWidth: 0.6 * k } : undefined}

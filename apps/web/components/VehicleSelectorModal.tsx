@@ -416,7 +416,6 @@ function TrajectoryArt({ geo, progress, rocketId }: { geo: Geometry; progress: n
     }
     return best;
   });
-  const font = '"Helvetica Neue", Helvetica, Arial, sans-serif';
   return (
     <svg className={s.trajArt} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
       <defs>
@@ -466,18 +465,6 @@ function TrajectoryArt({ geo, progress, rocketId }: { geo: Geometry; progress: n
           <circle cx={n[0]} cy={n[1]} r={9} fill="#ffffff" opacity={0.35} filter="url(#node-halo)" />
           <circle cx={n[0]} cy={n[1]} r={7} fill="none" stroke="rgba(255,255,255,0.55)" strokeWidth={1} />
           <circle cx={n[0]} cy={n[1]} r={3.2} fill="#ffffff" />
-          <text
-            x={n[0] + (i === 1 ? 12 : -12)}
-            y={n[1] + (i === 1 ? 16 : -10)}
-            textAnchor={i === 1 ? "start" : "end"}
-            fontSize={10.5}
-            fill="#8a94a6"
-            fontFamily={font}
-            letterSpacing="0.08em"
-            style={{ fontVariantNumeric: "tabular-nums" }}
-          >
-            {`0${i + 1}`}
-          </text>
         </g>
       ))}
 
@@ -495,7 +482,6 @@ function TrajectoryArt({ geo, progress, rocketId }: { geo: Geometry; progress: n
 }
 
 function Block({
-  index,
   title,
   locked,
   className,
@@ -503,7 +489,6 @@ function Block({
   at,
   children,
 }: {
-  index: string;
   title: string;
   locked?: boolean;
   className: string;
@@ -518,7 +503,6 @@ function Block({
       style={at ? { left: at[0], top: at[1] } : { visibility: "hidden" }}
     >
       <div className={s.blockHead}>
-        <span className={s.blockIndex}>{index}</span>
         <span className={s.blockTitle}>{title}</span>
         {locked && <span className={s.lock}>READ-ONLY</span>}
       </div>
@@ -708,7 +692,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
               <div className={s.traj} ref={trajRef}>
                 {geo && <TrajectoryArt geo={geo} progress={progress} rocketId={vehicle.id} />}
 
-                <Block index="01" title="Dimensions" className={s.pos1} blockRef={setBlock(0)} at={geo?.boxes[0]}>
+                <Block title="Dimensions" className={s.pos1} blockRef={setBlock(0)} at={geo?.boxes[0]}>
                   <dl className={s.rows}>
                     <div className={s.row}>
                       <dt>Height</dt>
@@ -727,7 +711,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                   </dl>
                 </Block>
 
-                <Block index="02" title="Mass and thrust" locked={!editable} className={s.pos2} blockRef={setBlock(1)} at={geo?.boxes[1]}>
+                <Block title="Mass and thrust" locked={!editable} className={s.pos2} blockRef={setBlock(1)} at={geo?.boxes[1]}>
                   <dl className={s.rows}>
                     <div className={s.row}>
                       <dt>Lift-off mass</dt>
@@ -753,9 +737,9 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                   </dl>
                 </Block>
 
-                <Block index="03" title="Mission parameters" className={s.pos3} blockRef={setBlock(2)} at={geo?.boxes[2]}>
+                <Block title="Mission parameters" className={s.pos3} blockRef={setBlock(2)} at={geo?.boxes[2]}>
                   <div className={s.control}>
-                    <div className={s.controlHead}>
+                    <div className={cx(s.controlHead, s.controlHeadStack)}>
                       <span className={s.label}>Earliest launch date</span>
                       <LaunchCalendar
                         value={launchDate}

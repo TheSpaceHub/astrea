@@ -392,6 +392,59 @@
   font-size: 0.91em;
 }
 
+/* Plain-language intro + "Read more" disclosure around the in-depth explanation */
+.page :global(.learn-topic-content p.learn-plain) {
+  max-width: 720px;
+  margin: 0 0 18px;
+  color: rgba(238, 241, 247, 0.9);
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.page :global(.learn-more) { margin: 0; }
+
+.page :global(.learn-more-summary) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  list-style: none;
+  color: #f0d78b;
+  background: rgba(251, 191, 36, 0.07);
+  border: 1px solid rgba(251, 191, 36, 0.25);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+.page :global(.learn-more-summary::-webkit-details-marker) { display: none; }
+.page :global(.learn-more-summary::marker) { content: ""; }
+.page :global(.learn-more-summary:hover) { background: rgba(251, 191, 36, 0.13); border-color: rgba(251, 191, 36, 0.45); }
+.page :global(.learn-more-summary:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.page :global(.learn-more-open) { display: none; }
+.page :global(.learn-more[open] .learn-more-open) { display: inline; }
+.page :global(.learn-more[open] .learn-more-closed) { display: none; }
+
+.page :global(.learn-more-chevron) {
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 180ms ease;
+}
+.page :global(.learn-more[open] .learn-more-chevron) { transform: rotate(225deg) translate(-1px, -1px); }
+
+.page :global(.learn-more-body) {
+  margin-top: 20px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.075);
+}
+.page :global(.learn-more-body > :first-child) { margin-top: 18px; }
+
 .page :global(.learn-formula) {
   margin: 11px 0 17px;
   padding: 14px 16px;
@@ -464,11 +517,14 @@
   .page :global(.learn-topic-content) { padding: 18px 14px 27px; }
   .page :global(.learn-topic-content p),
   .page :global(.learn-topic-content li) { font-size: 12.5px; }
+  .page :global(.learn-topic-content p.learn-plain) { font-size: 14px; }
   .page :global(.learn-formula) { padding: 11px; }
   .page :global(.learn-formula code) { font-size: 10.5px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .page :global(.learn-topic),
+  .page :global(.learn-more-summary),
+  .page :global(.learn-more-chevron),
   .page :global(.learn-topic-toggle) { transition: none; }
 }
