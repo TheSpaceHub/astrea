@@ -81,14 +81,12 @@ function SurfaceViewer() {
   const [source, setSource] = useState<PoseSource | null>(null);
   const [gyroActive, setGyroActive] = useState(false);
   const [gyroError, setGyroError] = useState<string | null>(null);
-  const [hudVisible, setHudVisible] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const activeSourceRef = useRef<PoseSource | null>(null);
   const autoGyroTriedRef = useRef(false);
   const gyroAttemptIdRef = useRef(0);
   const [landing, setLanding] = useState<Landing>("none");
-  const [surveyMesh, setSurveyMesh] = useState(false);
   const [skyGuides, setSkyGuides] = useState(true);
   const arrivalApplied = useRef(false);
   const step = clampStepMinutes(startUtc, endUtc, BASE_STEP_MIN);
@@ -213,19 +211,17 @@ function SurfaceViewer() {
     setLanding("dust");
   }, [landing, terrain, sample, source]);
 
-  // Esc: full screen -> preview -> closed.
+  // Esc closes the viewer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (mode === "full") setSurfaceMode("pip");
-      else setSurfaceMode(null);
+      if (e.key === "Escape") setSurfaceMode(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mode, setSurfaceMode]);
+  }, [setSurfaceMode]);
 
-  function backToGlobe(nextMode: "pip" | null) {
-    setSurfaceMode(nextMode);
+  function backToGlobe() {
+    setSurfaceMode(null);
     if (pathname !== "/") router.push("/");
   }
 
@@ -326,7 +322,7 @@ function SurfaceViewer() {
             </Suspense>
             <SurfaceWorld
               sample={sample} samples={samples} siteId={site.id} siteLatDeg={site.latDeg} siteLonDeg={site.lonDeg}
-              terrain={terrain} surveyMesh={surveyMesh} skyGuides={skyGuides}
+              terrain={terrain} surveyMesh={false} skyGuides={skyGuides}
             />
             {landing === "dust" && <TouchdownDust durationS={DUST_S} eyeHeightM={SURFACE_EYE_HEIGHT_M} />}
           </FirstPersonView>
@@ -358,21 +354,23 @@ function SurfaceViewer() {
 
       {full && (
         <>
-          {!isMobile && hudVisible && eph && sample && (
+          {!isMobile && eph && sample && (
             <SurfaceTelemetry
               site={site} eph={eph} index={i} onJump={setTimeIndex}
               ephemerisSource={ephSource} terrainSource={terrain?.label ?? terrainError}
-              surveyMesh={surveyMesh} onSurveyMesh={setSurveyMesh} skyGuides={skyGuides} onSkyGuides={setSkyGuides}
+              skyGuides={skyGuides} onSkyGuides={setSkyGuides}
             />
           )}
-          {(isMobile || hudVisible) && (
+          {(
             <div className={styles.timebar}>
               <TimeSlider index={i} count={n} utc={sample?.utc} compact={isMobile} onChange={setTimeIndex} />
             </div>
           )}
           <div className={`${styles.fullActions} ${isMobile ? styles.fullActionsMobile : ""}`}>
-            <button type="button" className={styles.exit} onClick={() => backToGlobe(null)} aria-label="Exit" title="Exit">
-              {isMobile ? "←" : "Exit"}
+            <button type="button" className={styles.exit} onClick={backToGlobe} aria-label="Back" title="Back">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M19 12H5M11 6l-6 6 6 6" />
+              </svg>
             </button>
             {isMobile && (
               <button
@@ -388,39 +386,6 @@ function SurfaceViewer() {
                   <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
                 </svg>
               </button>
-            )}
-            {!isMobile && (
-              <>
-                <button type="button" className={styles.exit} onClick={() => backToGlobe("pip")} title="Back to the floating preview">Minimise</button>
-                <button
-                  type="button"
-                  className={`${styles.exit} ${gyroActive ? styles.actionActive : ""}`}
-                  onClick={toggleGyro}
-                  aria-pressed={gyroActive}
-                  title="Look around by moving your phone (gyroscope / gimbal)"
-                >
-                  {gyroActive ? "Gyro: On" : "Gyro"}
-                </button>
-                {gyroActive && (
-                  <button
-                    type="button"
-                    className={styles.exit}
-                    onClick={() => aimAtSkyTarget(source)}
-                    title="Recenter view toward the Sun or Earth"
-                  >
-                    Recenter
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={`${styles.exit} ${!hudVisible ? styles.actionActive : ""}`}
-                  onClick={() => setHudVisible((v) => !v)}
-                  aria-pressed={!hudVisible}
-                  title="Toggle telemetry HUD"
-                >
-                  {hudVisible ? "Hide HUD" : "Show HUD"}
-                </button>
-              </>
             )}
           </div>
           {isMobile && settingsOpen && (

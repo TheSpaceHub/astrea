@@ -490,7 +490,9 @@ export default function HomePage() {
   // scrub instant moves (globe lighting from skyAt, no API); releasing or pausing commits it as
   // the view time, which is when /bodies is asked again.
   const viewStartMs = Date.parse(timeline.launchUtc);
-  const viewEndMs = Math.max(viewStartMs + 3_600_000, Date.parse(stayMetrics.surfaceEndUtc));
+  const viewEndMs = longTermAnalysis
+    ? viewStartMs + 28 * 86_400_000
+    : Math.max(viewStartMs + 3_600_000, Date.parse(stayMetrics.surfaceEndUtc));
   const [scrubUtc, setScrubUtc] = useState<string | null>(null);
   const [viewPlaying, setViewPlaying] = useState(false);
   const scrubMsRef = useRef<number | null>(null);
@@ -499,6 +501,50 @@ export default function HomePage() {
   const scrubSky = useMemo(() => (scrubUtc ? skyAt(scrubUtc) : null), [scrubUtc]);
   const globeSky = scrubSky ?? viewSky;
   const isoAt = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+  // Dense samples over the whole slider span, so scrubbing moves the Sun, Earth and Moon smoothly
+  // (interpolated locally; no request per frame), with or without a trajectory.
+  const [viewTrackRes, setViewTrackRes] = useState<BodiesResponse | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const stepMin = Math.max(60, Math.ceil((viewEndMs - viewStartMs) / 60_000 / 600));
+    api
+      .bodies({ utc: bodiesTrackUtcs(isoAt(viewStartMs), isoAt(viewEndMs), stepMin) })
+      .then((r) => {
+        if (alive) setViewTrackRes(r);
+      })
+      .catch(() => {
+        if (alive) setViewTrackRes(null);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewStartMs, viewEndMs]);
+  const viewTrack = useMemo(() => bodiesTrack(viewTrackRes), [viewTrackRes]);
+  const shownBodies = useMemo<BodiesResponse | null>(() => {
+    if (!viewTrack) return null;
+    const t = Date.parse(shownViewUtc);
+    const { tMs, samples } = viewTrack;
+    const n = samples.length;
+    if (t < tMs[0] || t > tMs[n - 1]) return null;
+    const moon = moonAtUtcMs(viewTrack, t);
+    let i = 0;
+    while (i < n - 2 && tMs[i + 1] <= t) i++;
+    const j = Math.min(n - 1, i + 1);
+    const u = tMs[j] > tMs[i] ? (t - tMs[i]) / (tMs[j] - tMs[i]) : 0;
+    const a = samples[i].sunPosKm;
+    const b = samples[j].sunPosKm;
+    return {
+      frame: "ECI_J2000",
+      samples: [{
+        utc: shownViewUtc,
+        moonPosKm: moon.moonPosKm,
+        sunPosKm: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u],
+        moonQuat: moon.moonQuat,
+      }],
+    };
+  }, [viewTrack, shownViewUtc]);
 
   function moveScrub(ms: number) {
     scrubMsRef.current = ms;
@@ -966,7 +1012,7 @@ export default function HomePage() {
     <div className="fullbleed-shell">
       <div className="stage fullbleed-stage">
         <SpaceScene
-          bodies={launched ? bodies : (viewBodies ?? bodies)}
+          bodies={launched && !afterLanding ? bodies : (shownBodies ?? viewBodies ?? bodies)}
           moonTrack={moonTrack}
           timeIndex={0}
           trajectory={shownTraj}

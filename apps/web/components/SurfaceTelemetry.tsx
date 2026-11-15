@@ -13,8 +13,6 @@ export interface SurfaceTelemetryProps {
   onJump(index: number): void;
   ephemerisSource: string;
   terrainSource: string | null;
-  surveyMesh: boolean;
-  onSurveyMesh(v: boolean): void;
   skyGuides: boolean;
   onSkyGuides(v: boolean): void;
 }
@@ -71,11 +69,11 @@ export function SurfaceTelemetry(props: SurfaceTelemetryProps) {
   return (
     <aside className={styles.panel} aria-label="Surface telemetry">
       <header className={styles.panelHead}>
-        <span className={styles.eyebrow}>Surface telemetry</span>
-        <strong className={styles.siteName}>{site.name}</strong>
-        <span className={styles.coords}>
-          {fmtSigned(site.latDeg, 3).replace("°", "° LAT")} · {fmtSigned(site.lonDeg, 3).replace("°", "° LON")}
-        </span>
+        <strong className={styles.siteName}>
+          {site.id === "custom"
+            ? `${fmtSigned(site.latDeg, 3).replace("°", "° LAT")} · ${fmtSigned(site.lonDeg, 3).replace("°", "° LON")}`
+            : site.name}
+        </strong>
         <span className={styles.coords}>{fmtUtc(parseUtcMs(sample.utc))}</span>
       </header>
 
@@ -96,7 +94,7 @@ export function SurfaceTelemetry(props: SurfaceTelemetryProps) {
         <div>
           <dt>Solar angle</dt>
           <dd>{fmtSigned(sample.sun.elDeg)}</dd>
-          <span className={styles.note}>Azimuth {sample.sun.azDeg.toFixed(1)}° · {sunUp ? "above horizon" : "below horizon"}</span>
+          <span className={styles.note}>Azimuth {sample.sun.azDeg.toFixed(1)}°</span>
         </div>
         <div>
           <dt>Sunlight duration</dt>
@@ -108,21 +106,12 @@ export function SurfaceTelemetry(props: SurfaceTelemetryProps) {
           <dt>Earth visibility window</dt>
           <dd>{earthWindow}</dd>
           <span className={styles.note}>{earthWindowNote}</span>
-          <span className={styles.note}>
-            Earth {fmtSigned(sample.earth.elDeg)} · az {sample.earth.azDeg.toFixed(1)}° · {Math.round(eph.summary.earthVisibleFraction * 100)}% of the window
-          </span>
         </div>
       </dl>
 
       <div className={styles.toggles}>
-        <button type="button" aria-pressed={props.surveyMesh} onClick={() => props.onSurveyMesh(!props.surveyMesh)}>Survey mesh</button>
         <button type="button" aria-pressed={props.skyGuides} onClick={() => props.onSkyGuides(!props.skyGuides)}>Sky guides</button>
       </div>
-
-      <footer className={styles.sources}>
-        <span>Ephemeris · {props.ephemerisSource}</span>
-        <span>Terrain · {props.terrainSource ?? "loading…"}</span>
-      </footer>
     </aside>
   );
 }
