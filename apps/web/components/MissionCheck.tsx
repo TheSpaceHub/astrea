@@ -11,6 +11,7 @@
 import { useEffect, useState } from "react";
 import { MISSION_WINDOW_MAX_DAYS, type LatLon, type MissionSiteResponse } from "@lunar/contracts";
 import { api } from "@/lib/api";
+import { InfoHotspot, StatusDot } from "@/components/InfoHotspot";
 import { useAppState } from "@/lib/app-state";
 import { MISSION_DEFAULT, footprintPoints, maxSlopeInFootprint, worstLight, type LightStats } from "@/lib/mission";
 import s from "./MissionCheck.module.css";
@@ -146,13 +147,14 @@ export function MissionCheck({ site, siteName, startUtc, endUtc }: MissionCheckP
       <div className="hud-title-row">
         <h3 className="hud-title">
           Landing check
-          <span className="hud-title-meta" title={siteName}>
-            {fmtDate(startUtc)}→{fmtDate(endUtc)}
-          </span>
+          <InfoHotspot label="How the landing check works" title="Landing check">
+            <span className="info-tip-row"><span>Stay</span><span>{fmtDate(startUtc)} → {fmtDate(endUtc)}</span></span>
+            {siteName && <span className="info-tip-row"><span>Site</span><span>{siteName}</span></span>}
+            <span>{footHint}</span>
+          </InfoHotspot>
+          {error && <StatusDot kind="error" title="Ephemeris API unreachable" />}
         </h3>
       </div>
-
-      {error && <p className="hud-error" title={error}>{error}</p>}
 
       {!loading && (
         <div className={s.metrics}>
@@ -200,11 +202,6 @@ export function MissionCheck({ site, siteName, startUtc, endUtc }: MissionCheckP
         </div>
       )}
 
-      <p className={s.foot} title={footHint}>
-        <span>Footprint ±{fmtPrecision(mission.precisionM)}</span>
-        <span>{points} {points > 1 ? "points" : "point"}</span>
-        {api.mock && <span>mock data</span>}
-      </p>
     </section>
   );
 }

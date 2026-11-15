@@ -17,8 +17,9 @@
 .card::before {
   content: "";
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: 14px auto 14px 0;
   width: 2px;
+  border-radius: 999px;
   background: var(--verdict, transparent);
   transition: background 0.3s ease;
 }
@@ -29,9 +30,9 @@
 .badge {
   display: inline-flex;
   align-items: center;
-  height: 18px;
-  padding: 0 7px;
-  border-radius: 2px;
+  height: 20px;
+  padding: 0 9px;
+  border-radius: 999px;
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -63,11 +64,14 @@
 }
 .metricLabel {
   font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--muted);
 }
 .metricVal {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
   color: var(--text);
   white-space: nowrap;
 }
@@ -79,13 +83,15 @@
 }
 .track {
   position: relative;
-  height: 2px;
+  height: 4px;
+  border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
   overflow: visible;
 }
 .fill {
   position: absolute;
   inset: 0 auto 0 0;
+  border-radius: inherit;
   background: var(--lvl, var(--muted));
   transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease;
 }
@@ -127,6 +133,7 @@
 .findingDot {
   width: 5px;
   height: 5px;
+  border-radius: 999px;
   background: var(--lvl);
 }
 

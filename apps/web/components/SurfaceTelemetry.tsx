@@ -5,6 +5,7 @@ import type { CommsRouteResponse, EphemerisResponse, Site } from "@lunar/contrac
 import { fmtDuration, fmtSigned, fmtUtc, nextTransition, runAt } from "@/lib/surface-telemetry";
 import { parseUtcMs } from "@/lib/time-range";
 import styles from "@/app/explore/explore.module.css";
+import { InfoHotspot } from "@/components/InfoHotspot";
 
 export interface SurfaceTelemetryProps {
   site: Site;
@@ -127,22 +128,24 @@ export function SurfaceTelemetry(props: SurfaceTelemetryProps) {
   return (
     <aside className={styles.panel} aria-label="Surface telemetry">
       <header className={styles.panelHead}>
-        <strong className={styles.siteName}>
-          {site.id === "custom"
-            ? `${fmtSigned(site.latDeg, 3).replace("°", "° LAT")} · ${fmtSigned(site.lonDeg, 3).replace("°", "° LON")}`
-            : site.name}
-        </strong>
+        <div className={styles.panelTitleRow}>
+          <strong className={styles.siteName}>
+            {site.id === "custom"
+              ? `${fmtSigned(site.latDeg, 3).replace("°", "° LAT")} · ${fmtSigned(site.lonDeg, 3).replace("°", "° LON")}`
+              : site.name}
+          </strong>
+        </div>
         <span className={styles.coords}>{fmtUtc(parseUtcMs(sample.utc))}</span>
       </header>
 
       <EventCard
-        label="Time before sunset" value={sunsetValue} note={sunsetNote}
+        label="Until sunset" value={sunsetValue} note={sunsetNote}
         open={open === "sunset"} onToggle={() => setOpen(open === "sunset" ? null : "sunset")}
         jumpLabel={sunNext ? (sunUp ? "Jump to sunset \u2192" : "Jump to sunrise \u2192") : null}
         onJump={() => sunNext && onJump(sunNext.index)}
       />
       <EventCard
-        label="Time before earthset" value={earthsetValue} note={earthsetNote}
+        label="Until earthset" value={earthsetValue} note={earthsetNote}
         open={open === "earthset"} onToggle={() => setOpen(open === "earthset" ? null : "earthset")}
         jumpLabel={earthNext && !earthAlways ? (earthUp ? "Jump to earthset \u2192" : "Jump to earthrise \u2192") : null}
         onJump={() => earthNext && onJump(earthNext.index)}
@@ -150,20 +153,36 @@ export function SurfaceTelemetry(props: SurfaceTelemetryProps) {
 
       <dl className={styles.readouts}>
         <div>
-          <dt>Solar angle</dt>
+          <dt>
+            Solar angle
+            <InfoHotspot icon="+" label="Sun position">
+              <span className="info-tip-row"><span>Azimuth</span><span>{sample.sun.azDeg.toFixed(1)}°</span></span>
+              <span>{sunUp ? "Sun above the horizon" : "Sun below the horizon"}</span>
+            </InfoHotspot>
+          </dt>
           <dd>{fmtSigned(sample.sun.elDeg)}</dd>
-          <span className={styles.note}>Azimuth {sample.sun.azDeg.toFixed(1)}°</span>
         </div>
         <div>
-          <dt>Sunlight duration</dt>
+          <dt>
+            Sunlight
+            <InfoHotspot icon="+" label="Sunlight details">
+              {sunlightNote && <span>{sunlightNote}</span>}
+              <span className="info-tip-row"><span>Sunlit</span><span>{Math.round(eph.summary.sunlitFraction * 100)}% of the window</span></span>
+            </InfoHotspot>
+          </dt>
           <dd>{sunlight}</dd>
-          <span className={styles.note}>{sunlightNote}</span>
-          <span className={styles.note}>Sunlit {Math.round(eph.summary.sunlitFraction * 100)}% of the window</span>
         </div>
         <div>
-          <dt>Earth visibility window</dt>
+          <dt>
+            Earth window
+            <InfoHotspot icon="+" label="Earth visibility details">
+              {earthWindowNote && <span>{earthWindowNote}</span>}
+              <span className="info-tip-row"><span>Elevation</span><span>{fmtSigned(sample.earth.elDeg)}</span></span>
+              <span className="info-tip-row"><span>Azimuth</span><span>{sample.earth.azDeg.toFixed(1)}°</span></span>
+              <span className="info-tip-row"><span>In view</span><span>{Math.round(eph.summary.earthVisibleFraction * 100)}% of the window</span></span>
+            </InfoHotspot>
+          </dt>
           <dd>{earthWindow}</dd>
-          <span className={styles.note}>{earthWindowNote}</span>
         </div>
         <CommsReadout
           comms={props.comms} loading={props.commsLoading} error={props.commsError}

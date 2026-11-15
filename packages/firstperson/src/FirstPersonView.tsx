@@ -32,7 +32,7 @@ export function FirstPersonView({ source, children }: { source: PoseSource; chil
   return (
     <Canvas
       camera={{ fov: 54, near: 0.15, far: 140000, position: [0, 2.2, 0] }}
-      dpr={[1, 1.5]}
+      dpr={[1, 2]}
       shadows
       gl={{ antialias: true, powerPreference: "high-performance" }}
       onCreated={({ gl }) => {
