@@ -16,6 +16,36 @@ from .models import (BodiesRequest, BodiesResponse, EphemerisRequest, EphemerisR
                      RiskEvaluateRequest, RiskEvaluateResponse, RiskMapRequest, RiskMapResponse)
 
 app = FastAPI(title="Lunar planner API", version="0.1.0")
+
+
+def _warm_up() -> None:
+    """Pay each worker's one-time costs at startup instead of on the first user request: compiled
+    trajectory code (loaded from numba's cache), the ephemeris engine, and the mission solver with
+    its terrain map. Failures only mean the first request pays them."""
+    import numpy as np
+    from .core import dop853, skyfield_eph
+    try:
+        knots = np.arange(3.0) * 600.0
+        pc = np.zeros((4, 2, 3))
+        pc[3, :, 0] = 384400.0
+        r = dop853.solve(0.0, np.array([6678.0, 0, 0, 0, 7.7, 0]), 60.0, 1e-11, 1e-7, knots, pc, np.zeros((3, 2, 3)),
+                         398600.4418, 4902.800066, True)
+        r.sol(30.0), r.sol(np.array([30.0]))
+        skyfield_eph._engine()
+    except Exception:
+        pass
+    try:
+        m = mission_window._step14()
+        m.TERRAIN()
+    except Exception:
+        pass
+
+
+@app.on_event("startup")
+def _start_warm_up() -> None:
+    import threading
+    threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),

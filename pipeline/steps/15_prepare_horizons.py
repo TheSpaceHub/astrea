@@ -17,7 +17,11 @@ Run once when the step 13 files arrive (resumable; files already prepared are sk
    one (180, 11520, 360) int16 array per band (48 GB for the Moon), memory-mapped by step 14. A
    cell's 360 values are contiguous, so reading an undecided cell is one small read with no
    decompression, and the OS keeps the hot parts in RAM between queries.
-4. Landable fraction (--landable, needs the step 10 slope maps, independent of the skylines):
+4. Reduced skylines (--reduce, from the cache): per cell only the azimuth bins the Sun or Earth can
+   ever need (see "reduced skylines" below), as up to MAX_ARCS runs, in out/horizons_reduced/r<row>/
+   (lo, hi, narcs, arcs, offsets, values .npy). Step 14 keeps them on the GPU and rebuilds full
+   360-value rows there; results are the same as with the full skylines.
+5. Landable fraction (--landable, needs the step 10 slope maps, independent of the skylines):
    out/terrain/landable_fraction_32ppd.tif, one uint8 band per slope limit in SLOPE_LIMITS: the
    percentage of the cell's 59/60 m slope pixels at or below that limit (255 = no data). A cell
    with 0 % has no landable patch at that limit and is skipped by step 14 (--max-slope).
@@ -25,6 +29,7 @@ Run once when the step 13 files arrive (resumable; files already prepared are sk
 Run (pipeline venv):
     python steps/15_prepare_horizons.py                 # skylines -> by-azimuth + summaries
     python steps/15_prepare_horizons.py --landable      # slope limits map (once)
+    python steps/15_prepare_horizons.py --reduce        # reduced skylines from the cache
     python steps/15_prepare_horizons.py --src out/horizons_test --dst out/horizons_test_prepared
 """
 from __future__ import annotations
@@ -41,6 +46,7 @@ from pathlib import Path
 
 import numpy as np
 import rasterio
+from numba import njit, prange
 from rasterio.windows import Window
 
 PIPELINE = Path(__file__).resolve().parents[1]
@@ -167,6 +173,361 @@ def build_cache(src: Path, cache: Path) -> None:
         part.replace(out)
         print(f"  {out.name}: {out.stat().st_size / 1e9:.2f} GB ({time.monotonic() - t0:.0f} s)", flush=True)
     print(f"cache ready in {cache} ({sum(p.stat().st_size for p in cache.glob('sky_r*.npy')) / 1e9:.1f} GB)")
+
+
+# ---------------------------------------------------------------- reduced skylines (--reduce)
+# Step 14 compares the Sun's / Earth's centre with the skyline, linearly interpolated between the 360
+# stored azimuths, and a crossing can only happen where the body's elevation is inside the cell's
+# skyline range [lo, hi]. Bin i enters the interpolation only for azimuths in [i - 1, i + 1], so it
+# is needed only if the body can be there with elevation in [lo - m, hi + m]. Where the body can
+# be is bounded without any time stepping, from the body's unit direction d seen from the cell
+# (east/north/up frame, latitude phi, longitude L, azimuth A, elevation e):
+#   Sun:   Moon-fixed d_z = cos(phi) cos(e) cos(A) + sin(phi) sin(e)  must reach [-sin dmax, sin dmax]
+#   Earth: d_x = cos(e) (-sin A sin L - cos A sin(phi) cos L) + sin(e) cos(phi) cos L  must reach cos(rho_max)
+# (dmax: largest |declination| of the Sun in the Moon-fixed frame, rho_max: largest angle between
+# the Earth and +x, both over the API's ephemeris coverage, plus parallax and spline overshoot).
+# Both are exact maxima/minima over the (A, e) box (cos e >= 0 makes them separable), so the test
+# is exact, not sampled. Unneeded bins are rebuilt by linear interpolation between the stored
+# neighbours: the values stay within [lo, hi], so wherever the body can be outside the band the
+# sign of (elevation - skyline) is unchanged, and so is every crossing.
+REDUCED_DIR = PIPELINE / "out" / "horizons_reduced"
+MAX_ARCS = 4                 # stored azimuth runs per cell; more are joined across their smallest gaps
+REDUCE_EL_MARGIN = 0.02      # deg, m above
+REDUCE_AZ_PAD = 0.01         # deg, around each bin's [i - 1, i + 1] azimuth interval
+OBS_R_KM = 1748.4            # highest observer radius (parallax)
+KNOT_OVERSHOOT_DEG = 0.02    # between ephemeris samples / spline knots
+COVERAGE_YEARS = (1850, 2150)  # services/api/app/core/kernels.py COVERAGE_START/END
+NODATA = -32768             # = S13.HORIZON_NODATA (constants for compiled code)
+SCALE = 0.01                # = S13.HORIZON_SCALE
+REDUCED_FILES = ("lo", "hi", "narcs", "arcs", "offsets", "values")
+
+
+def reduced_band_dir(folder: Path, row0: int) -> Path:
+    return folder / f"r{row0:04d}"
+
+
+def reduced_band_done(folder: Path, row0: int) -> bool:
+    return (reduced_band_dir(folder, row0) / "values.npy").exists()
+
+
+def body_limits(folder: Path = REDUCED_DIR) -> dict:
+    """sin(dmax) for the Sun and cos(rho_max) for the Earth (see above), from DE440 over the API's
+    coverage at 6 h steps; cached in <folder>/limits.json."""
+    import json
+    path = folder / "limits.json"
+    if path.exists():
+        return json.loads(path.read_text())
+    from datetime import datetime, timezone
+    spec = importlib.util.spec_from_file_location("step12", PIPELINE / "steps" / "12_visibility.py")
+    s12 = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault("step12", s12)
+    spec.loader.exec_module(s12)
+    dec = rho = 0.0
+    dmin_s = dmin_e = math.inf
+    y0, y1 = COVERAGE_YEARS
+    for y in range(y0, y1, 25):
+        years = min(25.0, y1 - y - 1e-3)
+        sun, earth, _ = s12.body_vectors(datetime(y, 1, 1, tzinfo=timezone.utc), years, 360.0)
+        rs, re_ = np.linalg.norm(sun, axis=1), np.linalg.norm(earth, axis=1)
+        dec = max(dec, float(np.degrees(np.arcsin(np.abs(sun[:, 2]) / rs)).max()))
+        rho = max(rho, float(np.degrees(np.arccos(np.clip(earth[:, 0] / re_, -1, 1))).max()))
+        dmin_s, dmin_e = min(dmin_s, float(rs.min())), min(dmin_e, float(re_.min()))
+    par_s = math.degrees(math.asin(OBS_R_KM / dmin_s))
+    par_e = math.degrees(math.asin(OBS_R_KM / dmin_e))
+    d_lim = dec + par_s + KNOT_OVERSHOOT_DEG
+    r_lim = rho + par_e + KNOT_OVERSHOOT_DEG
+    out = {"sun_dec_max_deg": dec, "sun_parallax_deg": par_s, "sun_limit_deg": d_lim,
+           "earth_rho_max_deg": rho, "earth_parallax_deg": par_e, "earth_limit_deg": r_lim,
+           "sin_sun_limit": math.sin(math.radians(d_lim)), "cos_earth_limit": math.cos(math.radians(r_lim)),
+           "coverage_years": list(COVERAGE_YEARS), "el_margin_deg": REDUCE_EL_MARGIN, "az_pad_deg": REDUCE_AZ_PAD}
+    folder.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out, indent=1))
+    return out
+
+
+def _bin_tables():
+    """Per azimuth bin i: cos/sin of the ends of [i - 1 - pad, i + 1 + pad] and whether it contains 0 / 180 deg."""
+    i = np.arange(S13.N_AZ, dtype=np.float64)
+    a0 = np.radians(i - 1 - REDUCE_AZ_PAD)
+    a1 = np.radians(i + 1 + REDUCE_AZ_PAD)
+    has0 = (i <= 1 + REDUCE_AZ_PAD) | (i >= 359 - REDUCE_AZ_PAD)
+    has180 = np.abs(i - 180) <= 1 + REDUCE_AZ_PAD
+    return np.cos(a0), np.sin(a0), np.cos(a1), np.sin(a1), has0, has180, a0, a1
+
+
+@njit(cache=True)
+def _smax(a, b, s0, c0, s1, c1):
+    """max of a sin e + b cos e over [e0, e1] (inside [-90, 90] deg), from sin/cos at the ends."""
+    v = max(a * s0 + b * c0, a * s1 + b * c1)
+    if a * c0 - b * s0 > 0 and a * c1 - b * s1 < 0:  # rising at e0, falling at e1: the peak is inside
+        v = math.sqrt(a * a + b * b)
+    return v
+
+
+@njit(cache=True)
+def _smin(a, b, s0, c0, s1, c1):
+    v = min(a * s0 + b * c0, a * s1 + b * c1)
+    if a * c0 - b * s0 < 0 and a * c1 - b * s1 > 0:
+        v = -math.sqrt(a * a + b * b)
+    return v
+
+
+@njit(cache=True)
+def _needed_cell(lat, lon, lo_deg, hi_deg, sin_dlim, cos_rlim, cA0, sA0, cA1, sA1, has0, has180, a0, a1, out):
+    phi = math.radians(lat)
+    L = math.radians(lon)
+    sp, cp, sL, cL = math.sin(phi), math.cos(phi), math.sin(L), math.cos(L)
+    e0 = math.radians(max(lo_deg - REDUCE_EL_MARGIN, -90.0))
+    e1 = math.radians(min(hi_deg + REDUCE_EL_MARGIN, 90.0))
+    s0, c0, s1, c1 = math.sin(e0), math.cos(e0), math.sin(e1), math.cos(e1)
+    kx = -sp * cL          # Earth: K(A) = kx cos A + ky sin A = M cos(A - g)
+    ky = -sL
+    M = math.sqrt(kx * kx + ky * ky)
+    g = math.atan2(ky, kx)
+    for i in range(out.shape[0]):
+        kmax = 1.0 if has0[i] else max(cA0[i], cA1[i])
+        kmin = -1.0 if has180[i] else min(cA0[i], cA1[i])
+        need = (_smax(sp, cp * kmax, s0, c0, s1, c1) >= -sin_dlim) and (_smin(sp, cp * kmin, s0, c0, s1, c1) <= sin_dlim)
+        if not need:
+            K = max(kx * cA0[i] + ky * sA0[i], kx * cA1[i] + ky * sA1[i])
+            for gg in (g - 2 * math.pi, g, g + 2 * math.pi):
+                if a0[i] <= gg <= a1[i]:
+                    K = M
+            need = _smax(cp * cL, K, s0, c0, s1, c1) >= cos_rlim
+        out[i] = need
+
+
+@njit(cache=True)
+def _arcs_of(mask, arcs):
+    """Circular runs of True in mask -> arcs[k] = (start, length) in circular order, at most MAX_ARCS
+    (the runs across the smallest gaps are joined, which only stores more bins). Returns their number."""
+    n = mask.shape[0]
+    z = -1
+    for i in range(n):
+        if not mask[i]:
+            z = i
+            break
+    if z < 0:
+        arcs[0, 0] = 0
+        arcs[0, 1] = n
+        return 1
+    st = np.empty(n // 2 + 1, dtype=np.int64)
+    ln = np.empty(n // 2 + 1, dtype=np.int64)
+    r = 0
+    inrun = False
+    for j in range(z + 1, z + n + 1):  # starts after a False bin, ends on it: no run crosses the scan's ends
+        v = mask[j % n]
+        if v and not inrun:
+            st[r] = j % n
+            ln[r] = 0
+            inrun = True
+        if v:
+            ln[r] += 1
+        elif inrun:
+            r += 1
+            inrun = False
+    while r > MAX_ARCS:
+        best = 0
+        bg = n + 1
+        for k in range(r):
+            k2 = (k + 1) % r
+            gap = (st[k2] - (st[k] + ln[k])) % n
+            if gap < bg:
+                bg = gap
+                best = k
+        k2 = (best + 1) % r
+        ln[best] = (st[k2] - st[best]) % n + ln[k2]  # run best now reaches the end of run k2
+        for k in range(k2, r - 1):                    # drop run k2, keeping circular order
+            st[k] = st[k + 1]
+            ln[k] = ln[k + 1]
+        r -= 1
+    for k in range(r):
+        arcs[k, 0] = st[k]
+        arcs[k, 1] = ln[k]
+    return r
+
+
+@njit(parallel=True, cache=True)
+def _reduce_band(sky, lat, lon, sin_dlim, cos_rlim, tabs_c0, tabs_s0, tabs_c1, tabs_s1, has0, has180, a0, a1,
+                 lo, hi, narcs, arcs, counts):
+    n = sky.shape[0]
+    for p in prange(n):
+        h = sky[p]
+        mn = h[0]
+        mx = h[0]
+        nod = False
+        for i in range(h.shape[0]):
+            v = h[i]
+            if v == NODATA:
+                nod = True
+            mn = min(mn, v)
+            mx = max(mx, v)
+        if nod:
+            lo[p] = NODATA
+            hi[p] = NODATA
+            allnod = True
+            for i in range(h.shape[0]):
+                if h[i] != NODATA:
+                    allnod = False
+            if allnod:
+                narcs[p] = 0
+                counts[p] = 0
+            else:  # partly unknown skyline: keep it whole, exactly as stored
+                narcs[p] = 1
+                arcs[p, 0, 0] = 0
+                arcs[p, 0, 1] = h.shape[0]
+                counts[p] = h.shape[0]
+            continue
+        lo[p] = mn
+        hi[p] = mx
+        mask = np.zeros(h.shape[0], dtype=np.bool_)
+        _needed_cell(lat[p], lon[p], mn * SCALE, mx * SCALE, sin_dlim, cos_rlim,
+                     tabs_c0, tabs_s0, tabs_c1, tabs_s1, has0, has180, a0, a1, mask)
+        k = _arcs_of(mask, arcs[p])
+        narcs[p] = k
+        c = 0
+        for j in range(k):
+            c += arcs[p, j, 1]
+        counts[p] = c
+
+
+@njit(parallel=True, cache=True)
+def _gather_band(sky, narcs, arcs, offsets, values):
+    for p in prange(sky.shape[0]):
+        o = offsets[p]
+        for k in range(narcs[p]):
+            s = arcs[p, k, 0]
+            for j in range(arcs[p, k, 1]):
+                values[o] = sky[p, (s + j) % sky.shape[1]]
+                o += 1
+
+
+def _expand_py(lo, narcs, arcs, values, off, out):
+    """One cell's 360 skyline values from its stored arcs: stored bins as stored, the bins between
+    two arcs linearly interpolated between the arcs' end values (circularly), no arcs -> lo
+    everywhere. Plain Python on scalars, compiled for the CPU here and for the GPU by step 14."""
+    n = out.shape[0]
+    if narcs == 0:
+        for i in range(n):
+            out[i] = lo
+        return
+    p = off
+    for k in range(narcs):
+        s = arcs[k, 0]
+        for j in range(arcs[k, 1]):
+            out[(s + j) % n] = values[p]
+            p += 1
+    for k in range(narcs):
+        s = arcs[k, 0]
+        e = (s + arcs[k, 1] - 1) % n
+        k2 = k + 1
+        if k2 == narcs:
+            k2 = 0
+        s2 = arcs[k2, 0]
+        gap = (s2 - e + n) % n
+        if gap == 0:
+            gap = n  # one arc: from its end round to its own start
+        va = float(out[e])
+        vb = float(out[s2])
+        for j in range(1, gap):
+            out[(e + j) % n] = math.floor(va + (vb - va) * j / gap + 0.5)
+
+
+expand_cell = njit(cache=True)(_expand_py)
+
+
+@njit(parallel=True, cache=True)
+def expand_cells(idx, lo, narcs, arcs, offsets, values, out):
+    """out[q] = full skyline of band cell idx[q]."""
+    for q in prange(idx.shape[0]):
+        c = idx[q]
+        expand_cell(lo[c], narcs[c], arcs[c], values, offsets[c], out[q])
+
+
+def load_reduced_band(folder: Path, row0: int, mmap: bool = True) -> dict:
+    d = reduced_band_dir(folder, row0)
+    return {k: np.load(d / f"{k}.npy", mmap_mode="r" if mmap else None) for k in REDUCED_FILES}
+
+
+def reduce_band(src_npy: Path, folder: Path, row0: int, lim: dict) -> dict:
+    """Reduce one band of the uncompressed cache (rows, W, 360) -> <folder>/r<row0>/ (verified)."""
+    out_dir = reduced_band_dir(folder, row0)
+    if reduced_band_done(folder, row0):
+        return {"row0": row0, "skipped": True}
+    t0 = time.monotonic()
+    sky3 = np.load(src_npy)  # (rows, W, 360), ~1.5 GB
+    rows, W, naz = sky3.shape
+    sky = sky3.reshape(rows * W, naz)
+    t_read = time.monotonic() - t0
+    rr = np.repeat(np.arange(row0, row0 + rows), W)
+    cc = np.tile(np.arange(W), rows)
+    lat, lon = S13.cell_latlon(rr, cc)
+    n = rows * W
+    lo = np.empty(n, np.int16)
+    hi = np.empty(n, np.int16)
+    narcs = np.empty(n, np.uint8)
+    arcs = np.zeros((n, MAX_ARCS, 2), np.uint16)
+    counts = np.empty(n, np.int64)
+    tabs = _bin_tables()
+    _reduce_band(sky, lat, lon, lim["sin_sun_limit"], lim["cos_earth_limit"], *tabs, lo, hi, narcs, arcs, counts)
+    offsets = np.zeros(n + 1, np.int64)
+    np.cumsum(counts, out=offsets[1:])
+    if offsets[-1] >= 2 ** 32:
+        raise SystemExit("band too large for uint32 offsets")
+    values = np.empty(int(offsets[-1]), np.int16)
+    _gather_band(sky, narcs, arcs, offsets, values)
+    offsets = offsets.astype(np.uint32)
+    # verify: every cell's stored bins are its own values, lo/hi are its min/max (or no data), and the
+    # rebuilt skyline equals the original on the needed bins and stays within [lo, hi] elsewhere
+    rng = np.random.default_rng(row0)
+    chk = np.unique(np.concatenate([rng.integers(0, n, 20000), np.nonzero(lo == S13.HORIZON_NODATA)[0][:200]]))
+    full = np.empty((chk.size, naz), np.int16)
+    expand_cells(chk.astype(np.int64), lo, narcs, arcs, offsets, values, full)
+    tabs_ = _bin_tables()
+    mask = np.zeros(naz, np.bool_)
+    for q, c in enumerate(chk):
+        h = sky[c]
+        if (h == S13.HORIZON_NODATA).any():
+            ok = lo[c] == S13.HORIZON_NODATA and np.array_equal(full[q], h)
+        else:
+            _needed_cell(lat[c], lon[c], h.min() * S13.HORIZON_SCALE, h.max() * S13.HORIZON_SCALE,
+                         lim["sin_sun_limit"], lim["cos_earth_limit"], *tabs_, mask)
+            ok = (lo[c] == h.min() and hi[c] == h.max() and np.array_equal(full[q][mask], h[mask])
+                  and full[q].min() >= h.min() and full[q].max() <= h.max())
+        if not ok:
+            raise SystemExit(f"reduced band r{row0:04d}: verification failed at cell {c}")
+    tmp = out_dir.with_name(out_dir.name + ".partial")
+    tmp.mkdir(parents=True, exist_ok=True)
+    for k, v in (("lo", lo), ("hi", hi), ("narcs", narcs), ("arcs", arcs), ("offsets", offsets)):
+        np.save(tmp / f"{k}.npy", v)
+    np.save(tmp / "values.npy", values)  # written last: its presence marks a complete band
+    if out_dir.exists():
+        import shutil
+        shutil.rmtree(out_dir)
+    tmp.replace(out_dir)
+    valid = lo != S13.HORIZON_NODATA
+    return {"row0": row0, "seconds": round(time.monotonic() - t0, 1), "read_s": round(t_read, 1),
+            "mean_bins": float(counts[valid].mean()) if valid.any() else 0.0,
+            "mb": round(sum(f.stat().st_size for f in out_dir.iterdir()) / 1e6)}
+
+
+def build_reduced(cache: Path, folder: Path) -> None:
+    files = sorted(cache.glob("sky_r*.npy"))
+    if not files:
+        raise SystemExit(f"no uncompressed skylines (sky_r*.npy) in {cache}: run --cache first")
+    lim = body_limits(folder)
+    print(f"limits: Sun |dec| <= {lim['sun_limit_deg']:.4f} deg, Earth off +x <= {lim['earth_limit_deg']:.4f} deg "
+          f"({lim['coverage_years'][0]}-{lim['coverage_years'][1]}, DE440, with parallax and overshoot)", flush=True)
+    t0 = time.monotonic()
+    for f in files:
+        info = reduce_band(f, folder, int(f.stem.split("_r")[-1]), lim)
+        if info.get("skipped"):
+            print(f"  r{info['row0']:04d}: done already", flush=True)
+        else:
+            print(f"  r{info['row0']:04d}: {info['mean_bins']:.1f} of 360 bins stored on average, {info['mb']} MB, "
+                  f"{info['seconds']} s (read {info['read_s']} s), verified ({time.monotonic() - t0:.0f} s)", flush=True)
+    total = sum(p.stat().st_size for p in folder.rglob("*.npy"))
+    print(f"reduced skylines in {folder}: {total / 1e9:.2f} GB")
 
 
 def _block_plane_rms(z: np.ndarray, f: int) -> np.ndarray:
@@ -346,6 +707,8 @@ def main():
     ap.add_argument("--cache", action="store_true", help="build the uncompressed skyline cache from --src, then exit")
     ap.add_argument("--surface", action="store_true", help="build the 1 km slope + roughness map, then exit")
     ap.add_argument("--cache-dir", default=str(CACHE_DIR))
+    ap.add_argument("--reduce", action="store_true", help="build the reduced skylines from the --cache-dir files, then exit")
+    ap.add_argument("--reduced-dir", default=str(REDUCED_DIR))
     a = ap.parse_args()
     if a.landable:
         build_landable()
@@ -355,6 +718,9 @@ def main():
         return
     if a.cache:
         build_cache(Path(a.src), Path(a.cache_dir))
+        return
+    if a.reduce:
+        build_reduced(Path(a.cache_dir), Path(a.reduced_dir))
         return
     src, dst = Path(a.src), Path(a.dst)
     dst.mkdir(parents=True, exist_ok=True)
