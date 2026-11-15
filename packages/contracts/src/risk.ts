@@ -7,7 +7,8 @@
  * Layer rasters use the same sense: 0 = unsuitable, 100 = best.
  * `risk = 100 - viability` is provided for red=bad overlays.
  */
-import type { Spacecraft } from "./schemas";
+// Type-only imports keep this file runnable with plain `node` (scripts/score-site.mts).
+import type { LatLon, MissionSiteRequest, MissionSiteResponse, Spacecraft } from "./schemas";
 
 export const DEFAULT_COMMS_OUTAGE_HOURS = 6;
 
@@ -238,6 +239,121 @@ export function measurementsFromMissionSite(
     roughnessWorstM,
     maxDarkGapHours: site.sun.longestHiddenHours,
     maxNoEarthGapHours: site.earth.longestHiddenHours,
+  };
+}
+
+/** Earth → Moon transfer, launch to landing: 3 d 3 h 0 min 36 s (team value, apps/web/lib/mission.ts). */
+export const DEFAULT_TRANSFER_HOURS = 3 * 24 + 3 + 36 / 3600;
+/** Longest window /mission/site accepts, days. */
+const MISSION_SITE_MAX_DAYS = 400;
+/**
+ * /mission/site answers for the 1 km grid cell holding the point, so footprint points closer
+ * than half a cell repeat the centre; below this radius only the centre is queried.
+ */
+export const FOOTPRINT_MIN_RADIUS_M = 500;
+
+/** Everything the user picks for a landing score. */
+export interface LandingScoreInput {
+  site: LatLon;
+  /** Launch instant (ISO UTC); landing = launch + transferHours. Sets where the Sun and Earth are. */
+  launchUtc: string;
+  transferHours?: number;
+  /** Days on the surface; sets the window over which dark and comms gaps are measured. */
+  surfaceDays: number;
+  batteryAutonomyHours: number;
+  maxCommsOutageHours: number;
+  maxLandingSlopeDeg: number;
+  maxRoughnessM: number;
+  /** Landing precision (footprint radius), metres. */
+  landingAccuracyM: number;
+}
+
+export interface LandingScore {
+  arrivalUtc: string;
+  /** Days actually scored (capped at the API's 400 d window). */
+  scoredDays: number;
+  limits: LandingRiskLimits;
+  /** Points queried: the site, plus N/E/S/W at the precision radius when it spans cells. */
+  footprint: LatLon[];
+  /** One /mission/site answer per footprint point, centre first. */
+  samples: MissionSiteResponse[];
+  /** Worst value of each factor over the footprint. */
+  measurements: RiskFactorMeasurement;
+  result: LandingRiskResult;
+}
+
+const isoUtc = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+/** Point at `distM` metres from `p` along `bearingDeg` (clockwise from north), on the sphere. */
+function destinationOnMoon(p: LatLon, bearingDeg: number, distM: number): LatLon {
+  const d2r = Math.PI / 180;
+  const d = distM / R_MOON_M;
+  const lat1 = p.latDeg * d2r;
+  const lon1 = p.lonDeg * d2r;
+  const b = bearingDeg * d2r;
+  const lat2 = Math.asin(Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(b));
+  const lon2 = lon1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(lat1), Math.cos(d) - Math.sin(lat1) * Math.sin(lat2));
+  const lonDeg = ((((lon2 / d2r + 180) % 360) + 360) % 360) - 180;
+  return { latDeg: lat2 / d2r, lonDeg };
+}
+
+export function landingFootprint(site: LatLon, radiusM: number): LatLon[] {
+  if (radiusM < FOOTPRINT_MIN_RADIUS_M) return [site];
+  return [site, ...[0, 90, 180, 270].map((b) => destinationOnMoon(site, b, radiusM))];
+}
+
+/**
+ * Score a landing from the user's choices: launch time → landing instant, surface days → the
+ * window, precision → footprint points (worst case wins), craft limits → gates and margins.
+ * `missionSite` is the /mission/site call (ApiClient.missionSite or a plain fetch).
+ */
+export async function scoreLanding(
+  input: LandingScoreInput,
+  missionSite: (req: MissionSiteRequest) => Promise<MissionSiteResponse>,
+): Promise<LandingScore> {
+  const limits: LandingRiskLimits = {
+    batteryAutonomyHours: input.batteryAutonomyHours,
+    maxCommsOutageHours: input.maxCommsOutageHours,
+    maxLandingSlopeDeg: input.maxLandingSlopeDeg,
+    maxRoughnessM: input.maxRoughnessM,
+    landingAccuracyM: input.landingAccuracyM,
+  };
+  const arrivalMs = Date.parse(input.launchUtc) + (input.transferHours ?? DEFAULT_TRANSFER_HOURS) * 3_600_000;
+  if (!Number.isFinite(arrivalMs)) throw new Error(`invalid launchUtc: ${input.launchUtc}`);
+  const arrivalUtc = isoUtc(arrivalMs);
+  const scoredDays = Math.min(MISSION_SITE_MAX_DAYS, Math.max(1 / 24, input.surfaceDays));
+  const footprint = landingFootprint(input.site, input.landingAccuracyM);
+
+  const samples = await Promise.all(
+    footprint.map((p) =>
+      missionSite({
+        site: p,
+        startUtc: arrivalUtc,
+        days: scoredDays,
+        constraints: {
+          maxDarkHours: limits.batteryAutonomyHours,
+          maxBlackoutHours: limits.maxCommsOutageHours,
+          maxSlopeDeg: limits.maxLandingSlopeDeg,
+        },
+      }),
+    ),
+  );
+  const each = samples.map((s) => measurementsFromMissionSite(s, limits));
+  const worst = (k: keyof RiskFactorMeasurement) => Math.max(...each.map((m) => m[k]));
+  const measurements: RiskFactorMeasurement = {
+    slopeWorstDeg: worst("slopeWorstDeg"),
+    roughnessWorstM: worst("roughnessWorstM"),
+    maxDarkGapHours: worst("maxDarkGapHours"),
+    maxNoEarthGapHours: worst("maxNoEarthGapHours"),
+  };
+  return {
+    arrivalUtc,
+    scoredDays,
+    limits,
+    footprint,
+    samples,
+    measurements,
+    result: evaluateLandingRisk(limits, measurements),
   };
 }
 

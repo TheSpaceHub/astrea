@@ -37,6 +37,7 @@ import {
   moonVertex,
 } from "./moon-centric/shaders";
 import { moonTextureUrls } from "./moon-centric/system";
+import { createSunSprite, SUN_CORE_FRACTION } from "./sunAppearance";
 import { GalaxySkybox } from "./GalaxySkybox";
 
 export type SpaceCameraFocus = "earth" | "moon" | "arrival";
@@ -821,28 +822,6 @@ function drawLayerDecorations(ctx: CanvasRenderingContext2D, w: number, h: numbe
     ctx.arc(sx, sy, 5, 0, Math.PI * 2);
     ctx.stroke();
   }
-}
-
-/** Soft radial glow texture for the Sun corona & beacons. */
-function createGlowTexture(): THREE.CanvasTexture | null {
-  if (typeof document === "undefined") return null;
-  const size = 256;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  const half = size / 2;
-  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
-  grad.addColorStop(0, "rgba(255, 252, 232, 1)");
-  grad.addColorStop(0.18, "rgba(255, 230, 160, 0.85)");
-  grad.addColorStop(0.45, "rgba(255, 180, 90, 0.25)");
-  grad.addColorStop(1, "rgba(255, 140, 40, 0)");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
 }
 
 /** Smooth orbital radius blending between departure radius `ra` and arrival radius `rb` over central angle `omega`. */
@@ -1723,11 +1702,11 @@ function RealisticBodies({
     uEarthShadowRadius: { value: EARTH_SHADOW_RADIUS_KM * k },
     uCamObj: { value: new THREE.Vector3(0, 0, 10) },
     uEarthIllum: { value: 0.5 },
-    uEarthshine: { value: 0.07 },
+    uEarthshine: { value: 0.0 },
     uEclipses: { value: 1 },
     uGrid: { value: showGrid ? 1 : 0 },
     uExposure: { value: 0.76 },
-    uAmbient: { value: 0.02 },
+    uAmbient: { value: 0.0 },
     uOpacity: { value: 1.0 },
     uColorMap: { value: null as THREE.Texture | null },
     uHasColor: { value: 0 },
@@ -1897,7 +1876,7 @@ function RealisticBodies({
     mu.uEarthIllum.value = 0.5 * (1 + THREE.MathUtils.clamp(vSunHat.dot(vMoonHat), -1, 1));
     mu.uGrid.value = showGrid ? 1 : 0;
     mu.uExposure.value = 0.85;
-    mu.uAmbient.value = 0.05;
+    mu.uAmbient.value = 0.0;
     mu.uOpacity.value = 1.0;
 
     // Translucent arrival Moon using the same LROC/LOLA Moon shader
@@ -2087,11 +2066,11 @@ export function SpaceScene({
     [sample],
   );
 
-  // Place visible Sun beacon along exact ECI sun direction at an unclipped celestial distance
+  // The Sun is drawn at its true ECI position (~150 000 units, inside the 550 000 skybox and the
+  // 1e7 far plane), so its size and direction are right from any camera position.
   const sunVisualPos: Vec3 = useMemo(() => {
     const v = new THREE.Vector3(...sunDirRaw);
-    if (v.lengthSq() < 1e-6) return [3200, 200, 0];
-    v.normalize().multiplyScalar(3200);
+    if (v.lengthSq() < 1e-6) return [149_597, 0, 0];
     return [v.x, v.y, v.z];
   }, [sunDirRaw]);
 
@@ -2433,8 +2412,12 @@ export function SpaceScene({
     return eciToScene(earthSiteEciKm(launchSite.latDeg, launchSite.lonDeg, earthEpochUtc));
   }, [trajectory, launchSite.latDeg, launchSite.lonDeg, earthEpochUtc]);
 
-  // Procedural corona texture + LOLA 4K slope grid for physical heatmap layers
-  const glowTex = useMemo(() => createGlowTexture(), []);
+  // Shared procedural Sun + LOLA 4K slope grid for physical heatmap layers
+  const sunSprite = useMemo(() => {
+    const s = createSunSprite();
+    s.scale.setScalar((2 * SUN_RADIUS_KM * k) / SUN_CORE_FRACTION);
+    return s;
+  }, []);
   const [slopeGrid, setSlopeGrid] = useState<Float32Array | null>(null);
   const layerTex = useMemo(
     () => createLunarLayerTexture(activeLayer, sites, { slopeGrid, subSolar, subEarth }),
@@ -2473,10 +2456,13 @@ export function SpaceScene({
   }, []);
 
   useEffect(() => {
-    return () => {
-      glowTex?.dispose();
-    };
-  }, [glowTex]);
+    sunSprite.position.set(sunVisualPos[0], sunVisualPos[1], sunVisualPos[2]);
+  }, [sunSprite, sunVisualPos]);
+
+  useEffect(() => {
+    // The Sun texture is shared and cached across scenes; only the material is ours.
+    return () => sunSprite.material.dispose();
+  }, [sunSprite]);
 
   useEffect(() => {
     return () => {
@@ -2526,9 +2512,9 @@ export function SpaceScene({
 
   const arrivalFade = useMemo(() => {
     const clamped = THREE.MathUtils.clamp(trajectoryProgress, 0, 1);
-    if (clamped >= 0.95) return 0;
-    if (clamped <= 0.80) return 1;
-    return 1 - THREE.MathUtils.smoothstep(clamped, 0.80, 0.95);
+    if (clamped >= 0.72) return 0;
+    if (clamped <= 0.58) return 1;
+    return 1 - THREE.MathUtils.smoothstep(clamped, 0.58, 0.72);
   }, [trajectoryProgress]);
 
   const trajectoryKey = `${trajectory?.departureUtc ?? ""}:${Boolean(arrivalMoonPos)}`;
@@ -2555,22 +2541,8 @@ export function SpaceScene({
       <hemisphereLight args={["#b6c8e0", "#080b12", 0.18]} />
       <directionalLight position={sunDirRaw} intensity={3.4} color="#fff8eb" />
 
-      {/* Visible Sun with glowing corona along exact ECI sun vector */}
-      <group position={sunVisualPos}>
-        <mesh>
-          <sphereGeometry args={[88, 32, 32]} />
-          <meshBasicMaterial color="#fffbe8" toneMapped={false} />
-        </mesh>
-        <mesh>
-          <sphereGeometry args={[145, 24, 24]} />
-          <meshBasicMaterial color="#ffd480" transparent opacity={0.22} depthWrite={false} toneMapped={false} />
-        </mesh>
-        {glowTex && (
-          <sprite scale={[780, 780, 1]}>
-            <spriteMaterial map={glowTex} transparent opacity={0.85} depthWrite={false} blending={THREE.AdditiveBlending} />
-          </sprite>
-        )}
-      </group>
+      {/* Shared procedural Sun (photosphere + glare) at its true position and size */}
+      <primitive object={sunSprite} />
 
       {/* Moon Orbital Path around Earth */}
       {orbitPoints.length > 1 && (

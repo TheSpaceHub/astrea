@@ -10,11 +10,11 @@ export function createPointerSource(
 ): PoseSource {
   let yaw = -initialAzDeg * Math.PI / 180;
   let pitch = Math.max(-1.5, Math.min(1.5, initialElDeg * Math.PI / 180));
-  let down = false;
+  let activePointerId: number | null = null;
   let lastX = 0, lastY = 0;
   const q = new Quaternion();
   const move = (e: PointerEvent) => {
-    if (!down) return;
+    if (activePointerId === null || e.pointerId !== activePointerId) return;
     const dx = e.clientX - lastX;
     const dy = e.clientY - lastY;
     lastX = e.clientX;
@@ -24,11 +24,14 @@ export function createPointerSource(
   };
   const onDown = (e: PointerEvent) => {
     if (e.target instanceof Element && e.target.closest("button")) return;
-    down = true;
+    if (activePointerId !== null) return;
+    activePointerId = e.pointerId;
     lastX = e.clientX;
     lastY = e.clientY;
   };
-  const onUp = () => (down = false);
+  const onUp = (e: PointerEvent) => {
+    if (e.pointerId === activePointerId) activePointerId = null;
+  };
   return {
     kind: "pointer",
     tracksPosition: false,
@@ -44,7 +47,7 @@ export function createPointerSource(
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
       window.removeEventListener("pointermove", move);
-      down = false;
+      activePointerId = null;
     },
     read(): Pose {
       q.setFromEuler(new Euler(pitch, yaw, 0, "YXZ"));

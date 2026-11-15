@@ -1075,6 +1075,11 @@ main:has(> .stage) {
   font-variant-numeric: tabular-nums;
 }
 
+/* Placeholder score (no live /mission/site answer yet for this mission): dimmed. */
+.pro-score-val.estimate {
+  opacity: 0.55;
+}
+
 .pro-score-track {
   width: 34px;
   height: 3px;
@@ -1420,6 +1425,7 @@ main:has(> .stage) {
 }
 
 .risk-map-footer-site {
+  color: #f1f5f9;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -1427,6 +1433,7 @@ main:has(> .stage) {
 }
 
 .risk-map-footer-score {
+  color: #f1f5f9;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
