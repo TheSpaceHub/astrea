@@ -224,7 +224,6 @@ class MissionMapRequest(Model):
     top: int = Field(20, ge=0, le=200)
     spacingKm: float = Field(10, gt=0)
     maxImageWidth: int = Field(2048, ge=64, le=11520)
-    exact: bool = False  # solve every cell fully: one map per condition, all metrics, and a data file (slower)
 
 
 class MapLegend(Model):
@@ -249,8 +248,6 @@ class MapCells(Model):
     total: int
     passing: int
     excludedBySlope: int
-    decidedWithoutSkylines: int
-    fullySolved: int
 
 
 class TopSite(Model):
@@ -265,14 +262,13 @@ class MissionMapResponse(Model):
     startUtc: str
     endUtc: str
     layer: MapLayer
-    exact: bool = False
     region: MapRegion  # exact bounds of the image (equirectangular, north up)
     imageUrl: str      # relative to the API base URL
     imageWidth: int
     imageHeight: int
     legend: MapLegend
-    images: list[MapImage] = []      # every layer computed: pass, one per condition (exact), metrics
-    dataUrl: Optional[str] = None    # exact: GeoTIFF of the numbers per pixel (float32 bands, named)
+    images: list[MapImage]  # always: overall pass, one yes/no map per given condition, the four metrics
+    dataUrl: str            # GeoTIFF of the numbers per pixel (float32 bands, named)
     cells: MapCells
     backend: str
     seconds: float

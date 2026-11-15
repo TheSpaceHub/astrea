@@ -279,7 +279,6 @@ export const MissionMapRequest = z.object({
   top: z.number().int().min(0).max(200).default(20),
   spacingKm: z.number().gt(0).default(10),
   maxImageWidth: z.number().int().min(64).max(11520).default(2048),
-  exact: z.boolean().default(false), // solve every cell fully: one map per condition, all metrics, a data file
 });
 export const MapImage = z.object({
   layer: MapLayer,
@@ -301,7 +300,6 @@ export const MissionMapResponse = z.object({
   startUtc: Utc,
   endUtc: Utc,
   layer: MapLayer,
-  exact: z.boolean().default(false),
   region: MapRegion, // exact bounds of the image (equirectangular, north up)
   imageUrl: z.string(), // relative to the API base URL
   imageWidth: z.number().int(),
@@ -313,14 +311,12 @@ export const MissionMapResponse = z.object({
     note: z.string().nullish(),
     colors: z.record(z.string(), z.string()).nullish(),
   }),
-  images: z.array(MapImage).default([]), // every layer computed: pass, one per condition (exact), metrics
-  dataUrl: z.string().nullish(), // exact: GeoTIFF of the numbers per pixel (float32 bands, named)
+  images: z.array(MapImage), // always: overall pass, one yes/no map per given condition, the four metrics
+  dataUrl: z.string(), // GeoTIFF of the numbers per pixel (float32 bands, named)
   cells: z.object({
     total: z.number().int(),
     passing: z.number().int(),
     excludedBySlope: z.number().int(),
-    decidedWithoutSkylines: z.number().int(),
-    fullySolved: z.number().int(),
   }),
   backend: z.string(),
   seconds: z.number(),

@@ -98,8 +98,10 @@ def post_mission_site(req: MissionSiteRequest) -> MissionSiteResponse:
 
 @app.post("/mission/map", response_model=MissionMapResponse)
 def post_mission_map(req: MissionMapRequest) -> MissionMapResponse:
-    """Which 1 km cells meet the power/comms constraints during the window, as a PNG layer (GET
-    imageUrl) plus the best sites. Whole Moon by default; needs the prepared skylines (steps 13, 15)."""
+    """Which 1 km cells meet the power/comms constraints during the window. Every cell is solved
+    exactly; `images` always holds the overall pass map, one yes/no map per given condition and the
+    four metric maps (sun lit fraction, longest darkness, earth visible fraction, longest blackout),
+    and `dataUrl` a GeoTIFF of the numbers. Whole Moon by default; needs the prepared skylines."""
     _check_window(req.startUtc, req.days)
     r = req.region
     if r and (r.latMinDeg >= r.latMaxDeg or r.lonMinDeg >= r.lonMaxDeg):
@@ -120,7 +122,7 @@ def get_mission_map_data(data_id: str) -> Response:
 def get_mission_map_image(image_id: str) -> Response:
     data = mission_window.image(image_id)
     if data is None:
-        raise HTTPException(404, "map image expired or unknown (images are kept for the last 32 maps)")
+        raise HTTPException(404, "map image expired or unknown (images are kept for about the last 40 map requests)")
     return Response(content=data, media_type="image/png")
 
 
