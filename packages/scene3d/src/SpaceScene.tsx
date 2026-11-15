@@ -859,29 +859,6 @@ function drawLayerDecorations(ctx: CanvasRenderingContext2D, w: number, h: numbe
   ctx.setLineDash([]);
 }
 
-/**
- * Close a one-month ring whose two ends do not quite meet: both ends move halfway toward each other.
- * Points with index fraction in [pinFrom, pinTo] stay exactly where they are (the flight's stretch,
- * so the ring keeps lying on the Moon's trail); the shift grows as a cubic toward each end.
- * Without a pinned stretch the middle point is the only fixed one, as before.
- */
-function closeLoopBothEnds(points: Vec3[], pinFrom = 0.5, pinTo = 0.5): Vec3[] {
-  const n = points.length;
-  if (n < 2) return points;
-  const a = points[0];
-  const b = points[n - 1];
-  const half: Vec3 = [(b[0] - a[0]) / 2, (b[1] - a[1]) / 2, (b[2] - a[2]) / 2];
-  return points.map((p, i) => {
-    const s = i / (n - 1);
-    const w =
-      s < pinFrom ? Math.pow((pinFrom - s) / pinFrom, 3) : s > pinTo ? -Math.pow((s - pinTo) / (1 - pinTo), 3) : 0;
-    return [p[0] + half[0] * w, p[1] + half[1] * w, p[2] + half[2] * w];
-  });
-}
-
-/** The orbit ring is exact (not bent to close the loop) between these index fractions: 0.1 .. 0.9. */
-const RING_EXACT_FROM = 0.1;
-
 /** Segments of the Moon's trail over the flight; the orbit ring samples the same instants. */
 const MOON_TRAIL_SEGS = 96;
 
@@ -2545,8 +2522,8 @@ export function SpaceScene({
     const startMs = (Number.isFinite(centerMs) ? centerMs : depMs) - SIDEREAL_MS / 2;
     const endMs = startMs + SIDEREAL_MS;
     const segs = 280;
-    // During the flight the ring is sampled at exactly the trail's instants and is not moved by the
-    // loop closing, so the Moon's trail lies on it instead of cutting slightly different chords.
+    // During the flight the ring is sampled at exactly the trail's instants, so the Moon's trail lies
+    // on it instead of cutting slightly different chords.
     const arrMs = trajectory ? Date.parse(trajectory.arrivalUtc) : NaN;
     const splice = isDynamicSolver && depMs > startMs && arrMs < endMs && arrMs > depMs;
     const times: number[] = [];
@@ -2558,24 +2535,16 @@ export function SpaceScene({
       }
       times.push(t);
     }
-    const ring: Vec3[] = [];
-    let pinFrom = -1;
-    let pinTo = -1;
+    // The ring is the Moon's exact path: never bent to close the loop (its ends are ~10 000 km apart
+    // after a sidereal month), so the Moon drawn at moonAt(t) lies on it at every instant. The join
+    // sits half a month from the mission, where the Moon is not shown.
+    const pts: Vec3[] = [];
     for (const t of times) {
       const m = moonAt(t);
-      if (!m) continue;
-      if (splice && t >= depMs && pinFrom < 0) pinFrom = ring.length;
-      if (splice && t <= arrMs) pinTo = ring.length;
-      ring.push(eciToScene(m.moonPosKm));
+      if (m) pts.push(eciToScene(m.moonPosKm));
     }
-    // The Moon is drawn at moonAt(view time) and is never shifted, so the ring must stay exact
-    // wherever the Moon can be: the middle 80 % (about ±11 days around the mission, covering launch
-    // to the end of the stay) and the flight. Only the outer ~3 days at each end bend to close the loop.
-    const last = Math.max(1, ring.length - 1);
-    const flightPinned = pinFrom > 0 && pinTo > pinFrom && pinTo < last;
-    const from = Math.min(RING_EXACT_FROM, flightPinned ? pinFrom / last : 1);
-    const to = Math.max(1 - RING_EXACT_FROM, flightPinned ? pinTo / last : 0);
-    const pts = ring.length > 1 ? closeLoopBothEnds(ring, from, to) : ring;
+    // One straight segment across that break, so the ring still reads as closed.
+    if (pts.length > 2) pts.push(pts[0]);
     const a = new THREE.Vector3(...(pts[0] ?? [384.4, 0, 0]));
     const b = new THREE.Vector3(...(pts[Math.floor(pts.length / 4)] ?? [0, 0, 384.4]));
     const n = new THREE.Vector3().crossVectors(a, b);
