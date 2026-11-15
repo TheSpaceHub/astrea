@@ -1561,21 +1561,6 @@ export default function HomePage() {
             <button type="button" className="dock-home-btn" onClick={() => setViewTimeNow(timeline.landingUtc)} title={`Landing ${timeline.landingUtc}`}>
               Landing
             </button>
-            <button
-              type="button"
-              className={`dock-home-btn compare-btn ${compare.length >= COMPARE_MAX && !inCompare ? "full" : ""}`}
-              onClick={addToCompare}
-              aria-pressed={inCompare}
-              title={
-                inCompare
-                  ? "This site is already in the comparison"
-                  : compare.length >= COMPARE_MAX
-                    ? `Up to ${COMPARE_MAX} sites; remove one to add another`
-                    : `Add ${site.name} to the comparison`
-              }
-            >
-              {inCompare ? "Comparing" : "Compare"}
-            </button>
           </div>
 
           {shownTraj && (
@@ -1690,6 +1675,21 @@ export default function HomePage() {
             </div>
           )}
         </div>
+        <button
+          type="button"
+          className={`compare-btn ${compare.length >= COMPARE_MAX && !inCompare ? "full" : ""}`}
+          onClick={addToCompare}
+          aria-pressed={inCompare}
+          title={
+            inCompare
+              ? "This site is already in the comparison"
+              : compare.length >= COMPARE_MAX
+                ? `Up to ${COMPARE_MAX} sites; remove one to add another`
+                : `Add ${site.name} to the comparison`
+          }
+        >
+          {inCompare ? "Comparing" : "Compare"}
+        </button>
       </div>
 
       <div className={`compare-wrap ${panelOpen ? "with-panel" : ""}`}>
