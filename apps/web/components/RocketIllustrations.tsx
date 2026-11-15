@@ -8,10 +8,9 @@
  * correct relative scale.
  *
  * - <RocketGraphic>      bare <g> in metres, for embedding in another SVG (launch pad).
- * - <RocketIllustration> standalone transparent <svg>, cropped to the vehicle.
  * - <RocketDefs>         the metallic materials; render once per <svg>.
  */
-import { useId, type CSSProperties, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { RocketId } from "@/data/rocketsData";
 
 /* ------------------------------------------------------------------------------------ */
@@ -697,38 +696,4 @@ export function RocketGraphic({ id, p }: { id: RocketId; p: string }) {
 /** Hook returning a CSS-safe, per-instance id prefix for gradients and clip paths. */
 export function useSvgPrefix(tag = "rk") {
   return `${tag}${safeId(useId())}`;
-}
-
-interface RocketIllustrationProps {
-  id: RocketId;
-  className?: string;
-  style?: CSSProperties;
-  /** Extra margin around the vehicle, metres. */
-  padM?: number;
-  /** Extra vertical room (metres) so several vehicles can share a common height. */
-  frameHeightM?: number;
-  title?: string;
-}
-
-/** Standalone transparent SVG of one vehicle, bottom-aligned. */
-export function RocketIllustration({ id, className, style, padM, frameHeightM, title }: RocketIllustrationProps) {
-  const p = useSvgPrefix();
-  const ext = ROCKET_EXTENT[id];
-  const pad = padM ?? ext.heightM * 0.01;
-  const frameH = Math.max(frameHeightM ?? ext.heightM, ext.heightM);
-  const vb = `${-ext.halfWidthM - pad} ${ext.heightM - frameH - pad} ${2 * (ext.halfWidthM + pad)} ${frameH + 2 * pad}`;
-  return (
-    <svg
-      viewBox={vb}
-      className={className}
-      style={style}
-      preserveAspectRatio="xMidYMax meet"
-      role="img"
-      aria-label={title ?? id}
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <RocketDefs p={p} />
-      <RocketGraphic id={id} p={p} />
-    </svg>
-  );
 }

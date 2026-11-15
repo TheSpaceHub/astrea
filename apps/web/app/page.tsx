@@ -16,7 +16,6 @@ import {
   placeholderMeasurements,
   RISK_WEIGHTS,
   type BodiesResponse,
-  type EphemerisResponse,
   type LandingRiskLimits,
   type LandingRiskResult,
   type LatLon,
@@ -281,7 +280,6 @@ export default function HomePage() {
     homeResetCount,
     resetToHome,
     launchRequest,
-    advanced,
   } = useAppState();
 
   // Heavy per-window queries wait for the trajectory, so they run once on the real landing time
@@ -339,7 +337,6 @@ export default function HomePage() {
   const vehicleMaxSlope = launchVehicle?.lunar?.maxSlopeDeg ?? null;
 
   const [bodies, setBodies] = useState<BodiesResponse | null>(null);
-  const [eph, setEph] = useState<EphemerisResponse | null>(null);
 
   const [panelTab, setPanelTab] = useState<PanelTab>("sites");
   const [panelOpen, setPanelOpen] = useState(true);
@@ -445,26 +442,6 @@ export default function HomePage() {
       alive = false;
     };
   }, [traj?.departureUtc, traj?.arrivalUtc]);
-
-  useEffect(() => {
-    let alive = true;
-    setEph(null);
-    if (!timelineReady) return;
-    api
-      .ephemeris({
-        site: { latDeg: site.latDeg, lonDeg: site.lonDeg },
-        startUtc: stayMetrics.arrivalUtc,
-        endUtc: stayMetrics.surfaceEndUtc,
-        stepMinutes: 720,
-      })
-      .then((r) => {
-        if (alive) setEph(r);
-      })
-      .catch(console.warn);
-    return () => {
-      alive = false;
-    };
-  }, [site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, stayMetrics.surfaceEndUtc, timelineReady]);
 
   // A new trajectory (inputs or vehicle changed) resets the flight animation.
   useEffect(() => {
@@ -765,7 +742,6 @@ export default function HomePage() {
     : RISK_LAYER_OPTIONS;
   const activeLayerMeta =
     layerOptions.find((l) => l.id === activeLayerId) ?? layerOptions[0];
-  const nowSample = eph?.samples[0];
   const is3DHeatmapActive = showRiskOverlay3D || panelTab === "risk";
   const layerIsLive = (meta: RiskLayerMeta) => !api.mock && Boolean(meta.apiImageLayer);
   const activeLayerIsLive = layerIsLive(activeLayerMeta);
@@ -913,7 +889,6 @@ export default function HomePage() {
           activeLayer={globeLayer}
           layerImageUrl={globeLayerImageUrl}
           layerHighlights={globeHighlights}
-          showGrid={advanced}
           subSolar={launched ? stayMetrics.subSolar : viewSky.subSolar}
           subEarth={launched ? stayMetrics.subEarth : viewSky.subEarth}
         />
@@ -1066,16 +1041,6 @@ export default function HomePage() {
                   </span>
                 </div>
 
-                {advanced && (
-                  <div className="mission-kv-row kv-advanced">
-                    <span className="kv-label">Libration</span>
-                    <span className="kv-val">
-                      Sub-Earth {formatLatLon(stayMetrics.subEarth.latDeg, stayMetrics.subEarth.lonDeg)} ·{" "}
-                      {stayMetrics.earthMoonDistKm.toLocaleString("en-US")} km
-                    </span>
-                  </div>
-                )}
-
                 <div className="mission-kv-row">
                   <span className="kv-label">Launch</span>
                   <span className="kv-val">
@@ -1099,21 +1064,6 @@ export default function HomePage() {
                     <span className="kv-val">
                       {liveTelemetry.velocityKmS.toFixed(2)} km/s · {liveTelemetry.accelMS2.toFixed(1)} m/s² · Fuel{" "}
                       {liveTelemetry.fuelPct.toFixed(0)}%
-                    </span>
-                  </div>
-                )}
-
-                {advanced && (nowSample || traj) && (
-                  <div className="mission-kv-row kv-advanced">
-                    <span className="kv-label">Telemetry</span>
-                    <span className="kv-val">
-                      {nowSample
-                        ? `Sun ${nowSample.sun.elDeg.toFixed(0)}° · Earth ${nowSample.earth.elDeg.toFixed(0)}°`
-                        : ""}
-                      {nowSample && traj ? " · " : ""}
-                      {traj
-                        ? `${traj.solver} · ${(traj.propellantUsedKg / 1000).toFixed(1)} t prop`
-                        : ""}
                     </span>
                   </div>
                 )}

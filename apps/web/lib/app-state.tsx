@@ -140,9 +140,6 @@ function readStoredVehicle(): LaunchVehicleConfig | null {
 }
 
 interface AppState {
-  advanced: boolean;
-  setAdvanced(v: boolean): void;
-
   // ---- mission inputs (the only things the user sets about the mission) ----
   /** Selected point on the Moon (free coordinates). */
   point: LatLon;
@@ -204,7 +201,6 @@ interface AppState {
 const Ctx = createContext<AppState | null>(null);
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
-  const [advanced, setAdvanced] = useState(false);
   const [inputs, setInputs] = useState<MissionInputs>(DEFAULT_INPUTS);
   const [spacecraftId, setSpacecraftId] = useState("starship-hls");
   const [hasSelectedVehicle, setHasSelectedVehicle] = useState(false);
@@ -360,8 +356,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      advanced,
-      setAdvanced,
       point: inputs.point,
       selectPoint,
       setSiteId,
@@ -407,7 +401,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       resetView,
     }),
     [
-      advanced,
       inputs,
       selectPoint,
       setSiteId,

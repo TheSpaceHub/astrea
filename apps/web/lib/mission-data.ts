@@ -1,4 +1,4 @@
-import type { LatLon, Layer, MapImageLayer, Site, Spacecraft } from "@lunar/contracts";
+import type { LatLon, Layer, MapImageLayer, Site } from "@lunar/contracts";
 import {
   computeSystemState,
   daysSinceJ2000,

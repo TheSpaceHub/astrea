@@ -27,7 +27,7 @@ import { architectureById, lunarMargin } from "@/data/lunarArchitectures";
 import { VEHICLES, fmt, twr, vehicleById, type Vehicle } from "@/data/vehicles";
 import { useAppState, type LaunchVehicleConfig } from "@/lib/app-state";
 import {
-  MISSION_DEFAULT, MISSION_LIMITS, STAY_LIMITS, TRANSFER_LABEL, sanitizeMission, stayDaysOf, timelineFromLaunch,
+  MISSION_DEFAULT, MISSION_LIMITS, STAY_LIMITS, TRANSFER_LABEL, sanitizeMission, timelineFromLaunch,
   type MissionParams,
 } from "@/lib/mission";
 import { LaunchCalendar } from "./LaunchCalendar";

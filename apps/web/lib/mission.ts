@@ -73,12 +73,6 @@ export function timelineFromLaunch(launchUtc: string, days: number): MissionTime
   };
 }
 
-/** Days on the Moon encoded by the stay dates (inclusive, as computeStayWindowMetrics counts them). */
-export function stayDaysOf(startDate: string, endDate: string): number {
-  const days = Math.round((Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / DAY_MS) + 1;
-  return clamp(Number.isFinite(days) ? days : STAY_LIMITS.min, STAY_LIMITS.min, STAY_LIMITS.max);
-}
-
 /** PLACEHOLDER defaults for a crewed lander; the user changes them in the vehicle selector. */
 export const MISSION_DEFAULT: MissionParams = {
   batteryH: 24,
