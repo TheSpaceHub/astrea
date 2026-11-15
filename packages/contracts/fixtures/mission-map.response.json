@@ -2,14 +2,13 @@
  "startUtc": "2027-03-05T00:00:00Z",
  "endUtc": "2027-03-09T00:00:00Z",
  "layer": "pass",
- "exact": true,
  "region": {
   "latMinDeg": -90.0,
   "latMaxDeg": -85.0,
   "lonMinDeg": -180.0,
   "lonMaxDeg": 180.0
  },
- "imageUrl": "/mission/map/76e44b4f81ad4222b468c4fe39f7f299.png",
+ "imageUrl": "/mission/map/c1cf9cf156ea4fe6be213d6c3041285f.png",
  "imageWidth": 1024,
  "imageHeight": 160,
  "legend": {
@@ -26,7 +25,7 @@
  "images": [
   {
    "layer": "pass",
-   "url": "/mission/map/76e44b4f81ad4222b468c4fe39f7f299.png",
+   "url": "/mission/map/c1cf9cf156ea4fe6be213d6c3041285f.png",
    "description": "all constraints met",
    "min": null,
    "max": null,
@@ -39,7 +38,7 @@
   },
   {
    "layer": "passSun",
-   "url": "/mission/map/0f8c2758c6ae4f55bfd5472c89d5468b.png",
+   "url": "/mission/map/d0ee02e4c108475daf64234cf794b492.png",
    "description": "Sun visible at least minSunFraction of the window",
    "min": null,
    "max": null,
@@ -51,7 +50,7 @@
   },
   {
    "layer": "passDark",
-   "url": "/mission/map/c37b3ad23f7f4948b47b2ce3a96f3efe.png",
+   "url": "/mission/map/f8870122d8224971822915681dc9d96e.png",
    "description": "longest darkness at most maxDarkHours",
    "min": null,
    "max": null,
@@ -63,7 +62,7 @@
   },
   {
    "layer": "passEarth",
-   "url": "/mission/map/b9bd68a0bcbd406bbe7a5f5a1156dcc0.png",
+   "url": "/mission/map/d52d4053f46047849bf49766df0d35d4.png",
    "description": "Earth visible at least minEarthFraction of the window",
    "min": null,
    "max": null,
@@ -75,7 +74,7 @@
   },
   {
    "layer": "passSlope",
-   "url": "/mission/map/18b8e17c9908429d90648a8d19d1854d.png",
+   "url": "/mission/map/753bbc9e97d2490398428079414781b8.png",
    "description": "at least one 59/60 m pixel at or below maxSlopeDeg in the cell",
    "min": null,
    "max": null,
@@ -87,7 +86,7 @@
   },
   {
    "layer": "sunLitFraction",
-   "url": "/mission/map/b896bdd7c86242fbbbb28f84e4a8849d.png",
+   "url": "/mission/map/2be39214f17f4acc80c20be9f545321f.png",
    "description": "fraction of the window with the Sun's centre above the skyline",
    "min": 0.0,
    "max": 1.0,
@@ -96,7 +95,7 @@
   },
   {
    "layer": "sunLongestDarkHours",
-   "url": "/mission/map/e8086d78a3144488bd80732d152cf8bb.png",
+   "url": "/mission/map/a5a552d268bb4350b0463ce8d90d5f6e.png",
    "description": "longest continuous darkness, hours",
    "min": 0.0,
    "max": 96.0,
@@ -105,7 +104,7 @@
   },
   {
    "layer": "earthVisibleFraction",
-   "url": "/mission/map/1abd9c0c95bc4db8981fd61e39be753e.png",
+   "url": "/mission/map/3c3164f0785f4baca7adb3a47b95d570.png",
    "description": "fraction of the window with Earth's centre above the skyline",
    "min": 0.0,
    "max": 1.0,
@@ -114,7 +113,7 @@
   },
   {
    "layer": "earthLongestBlackoutHours",
-   "url": "/mission/map/7476febebeb048dab5aca6e236484cf5.png",
+   "url": "/mission/map/04d33d399a8a46f983d394750de871ab.png",
    "description": "longest continuous comms blackout, hours",
    "min": 0.0,
    "max": 96.0,
@@ -122,16 +121,14 @@
    "colors": null
   }
  ],
- "dataUrl": "/mission/data/669215c8691c43a69fc5581d0dec6372.tif",
+ "dataUrl": "/mission/data/8800541dba00428994dbc08edfebe60c.tif",
  "cells": {
   "total": 1843200,
   "passing": 6930,
-  "excludedBySlope": 217654,
-  "decidedWithoutSkylines": 0,
-  "fullySolved": 1843200
+  "excludedBySlope": 217654
  },
  "backend": "cpu",
- "seconds": 2.96,
+ "seconds": 2.86,
  "topSites": [
   {
    "site": {
@@ -180,8 +177,8 @@
    },
    "sunLitFraction": 1.0,
    "sunLongestDarkHours": 0.0,
-   "earthVisibleFraction": 0.9347612261772156,
-   "earthLongestBlackoutHours": 6.262923717498779
+   "earthVisibleFraction": 0.9347620606422424,
+   "earthLongestBlackoutHours": 6.262844085693359
   }
  ]
 }

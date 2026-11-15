@@ -229,6 +229,8 @@ export const LaunchWindowsResponse = z.object({
 });
 
 /* ---------- POST /mission/site and /mission/map : power (Sun) and comms (Earth) during a window ---------- */
+/** Backend mission windows are capped; longer lunar stays must be scored in chunks. */
+export const MISSION_WINDOW_MAX_DAYS = 400;
 export const MissionConstraints = z.object({
   minSunFraction: z.number().min(0).max(1).nullish(),
   maxDarkHours: z.number().min(0).nullish(),
@@ -239,7 +241,7 @@ export const MissionConstraints = z.object({
 export const MissionSiteRequest = z.object({
   site: LatLon,
   startUtc: Utc,
-  days: z.number().gt(0).max(400),
+  days: z.number().gt(0).max(MISSION_WINDOW_MAX_DAYS),
   constraints: MissionConstraints.nullish(),
 });
 export const RiseSet = z.object({ utc: Utc, kind: z.enum(["rise", "set"]) });
@@ -272,17 +274,19 @@ export const MapLayer = z.enum([
 ]);
 export const MissionMapRequest = z.object({
   startUtc: Utc,
-  days: z.number().gt(0).max(400),
+  days: z.number().gt(0).max(MISSION_WINDOW_MAX_DAYS),
   constraints: MissionConstraints.nullish(),
   region: MapRegion.nullish(), // default: the whole Moon
   layer: MapLayer.default("pass"),
   top: z.number().int().min(0).max(200).default(20),
   spacingKm: z.number().gt(0).default(10),
   maxImageWidth: z.number().int().min(64).max(11520).default(2048),
-  exact: z.boolean().default(false), // solve every cell fully: one map per condition, all metrics, a data file
 });
+/** Layers that can appear in MissionMapResponse.images: the request layers plus time-independent terrain maps. */
+export const MapImageLayer = z.enum([...MapLayer.options, "slopeMeanDeg", "slopeMaxDeg", "roughnessM"]);
 export const MapImage = z.object({
-  layer: MapLayer,
+  layer: z.string(), // a MapImageLayer; kept open so new server layers don't break parsing
+
   url: z.string(), // relative to the API base URL
   description: z.string(),
   min: z.number().nullish(),
@@ -301,7 +305,6 @@ export const MissionMapResponse = z.object({
   startUtc: Utc,
   endUtc: Utc,
   layer: MapLayer,
-  exact: z.boolean().default(false),
   region: MapRegion, // exact bounds of the image (equirectangular, north up)
   imageUrl: z.string(), // relative to the API base URL
   imageWidth: z.number().int(),
@@ -313,14 +316,12 @@ export const MissionMapResponse = z.object({
     note: z.string().nullish(),
     colors: z.record(z.string(), z.string()).nullish(),
   }),
-  images: z.array(MapImage).default([]), // every layer computed: pass, one per condition (exact), metrics
-  dataUrl: z.string().nullish(), // exact: GeoTIFF of the numbers per pixel (float32 bands, named)
+  images: z.array(MapImage), // always: overall pass, one yes/no map per given condition, the four metrics
+  dataUrl: z.string(), // GeoTIFF of the numbers per pixel (float32 bands, named)
   cells: z.object({
     total: z.number().int(),
     passing: z.number().int(),
     excludedBySlope: z.number().int(),
-    decidedWithoutSkylines: z.number().int(),
-    fullySolved: z.number().int(),
   }),
   backend: z.string(),
   seconds: z.number(),
@@ -371,6 +372,7 @@ export type MissionSiteResponse = z.infer<typeof MissionSiteResponse>;
 export type MissionMapRequest = z.input<typeof MissionMapRequest>;
 export type MissionMapResponse = z.infer<typeof MissionMapResponse>;
 export type MapLayer = z.infer<typeof MapLayer>;
+export type MapImageLayer = z.infer<typeof MapImageLayer>;
 export type TopSite = z.infer<typeof TopSite>;
 export type MapImage = z.infer<typeof MapImage>;
 export type RiskEvaluateRequest = z.input<typeof RiskEvaluateRequest>;

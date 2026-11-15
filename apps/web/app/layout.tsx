@@ -6,7 +6,7 @@ import { SurfaceViewerHost } from "@/components/SurfaceViewer";
 import { VehicleSelectorModal } from "@/components/VehicleSelectorModal";
 
 export const metadata = {
-  title: "Lunar Planner · Lunar Landing & Trajectory Planner",
+  title: "Astrea · Lunar Landing & Trajectory Planner",
   description: "Evaluate lunar landing sites, risk maps, spacecraft selection, and Earth-to-Moon trajectories",
 };
 

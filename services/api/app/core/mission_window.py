@@ -42,7 +42,8 @@ _LOCK = threading.Lock()
 _MAP_SLOT = threading.Lock()  # at most one map at a time; a second request is refused (429), not queued
 _STATE: dict = {}
 _IMAGES: OrderedDict[str, bytes] = OrderedDict()
-MAX_IMAGES = 32
+MAX_IMAGES = 400  # PNGs kept in memory (each map request makes about 10)
+MAX_FILES = 32    # GeoTIFF data files kept (one per map request)
 LAYERS = {
     "pass": "all constraints met",
     "passSun": "Sun visible at least minSunFraction of the window",
@@ -258,7 +259,7 @@ def _sample_index(H: int, W: int, mx: int) -> tuple[np.ndarray, np.ndarray]:
 def _store_bytes(cache: OrderedDict, data: bytes) -> str:
     key = uuid.uuid4().hex
     cache[key] = data
-    while len(cache) > MAX_IMAGES:
+    while len(cache) > (MAX_FILES if cache is _FILES else MAX_IMAGES):
         cache.popitem(last=False)
     return key
 
@@ -287,38 +288,26 @@ def _geotiff(bands: dict[str, np.ndarray], region: dict) -> str:
         return _store_bytes(_FILES, mf.read())
 
 
-def _top_sites(m, store, tracks, t_a, t_b, cand, rank_keys, lat_all, lon_all, H, W, req, exact_vals):
+def _top_sites(m, cand, rank_keys, lat_all, lon_all, W, req, vals):
     """Best passing cells: the best per 1 deg tile first (so one cluster cannot fill the list), then
-    greedily kept spacingKm apart; values re-solved exactly unless they already are."""
+    greedily kept spacingKm apart. `vals` holds each cell's exact metrics (lit, dark h, earth, blackout h)."""
     S13 = m.S13
     if cand.size == 0 or req.top == 0:
         return []
     order = cand[np.lexsort(rank_keys[::-1])]
     tile = (order // W) // S13.PPD * 1000 + (order % W) // S13.PPD
     _, first = np.unique(tile, return_index=True)
-    winners = order[np.sort(first)]
     picked = []
-    for i in winners:
+    for i in order[np.sort(first)]:
         la, lo = float(lat_all[i]), float(lon_all[i])
         if any(m._dist_km(la, lo, p[0], p[1]) < req.spacingKm for p in picked):
             continue
-        if exact_vals is not None:
-            v = exact_vals[i]
-            picked.append((la, lo, (float(v[0]), float(v[1]) * 60, float(v[2]), float(v[3]) * 60)))
-        else:
-            rr = min(S13.H - 1, int((90 - la) * S13.PPD))
-            cc = int(((lo + 180) % 360) * S13.PPD) % S13.W
-            hor = store.read(rr, rr + 1, cc, cc + 1)
-            res = np.empty((1, 12))
-            m.solve_cells(np.array([la]), np.array([lo]), np.array([float(m.TERRAIN()[rr, cc])]), np.ascontiguousarray(hor),
-                          S13.HORIZON_SCALE, tracks[0].args(), tracks[1].args(), t_a, t_b,
-                          np.array([m.NO_LIMIT, -1.0, m.NO_LIMIT, -1.0]), res)
-            picked.append((la, lo, (res[0, 0], res[0, 1], res[0, 6], res[0, 7])))
+        picked.append((la, lo, [float(x) for x in vals[i]]))
         if len(picked) >= req.top:
             break
     picked.sort(key=lambda p: (-p[2][0], p[2][1], -p[2][2], p[2][3]))
-    return [{"site": {"latDeg": la, "lonDeg": lo}, "sunLitFraction": float(v[0]), "sunLongestDarkHours": float(v[1] / 60),
-             "earthVisibleFraction": float(v[2]), "earthLongestBlackoutHours": float(v[3] / 60)} for la, lo, v in picked]
+    return [{"site": {"latDeg": la, "lonDeg": lo}, "sunLitFraction": v[0], "sunLongestDarkHours": v[1],
+             "earthVisibleFraction": v[2], "earthLongestBlackoutHours": v[3]} for la, lo, v in picked]
 
 
 def _map_query(req) -> dict:
@@ -336,7 +325,6 @@ def _map_query(req) -> dict:
         raise MissionDataUnavailable(f"skylines not prepared yet for latitudes {', '.join(missing)} (pipeline step 15)")
     c = req.constraints
     max_slope = c.maxSlopeDeg if c else None
-    exact = bool(req.exact)
     t0 = time.perf_counter()
     with _LOCK:
         start, end, tracks, t_a, t_b = _window(m, req.startUtc, req.days)
@@ -346,76 +334,58 @@ def _map_query(req) -> dict:
         lon_all = np.empty(H * W)
         st = m.new_stats()
         for ra, rb in m.chunks(r0, r1):
-            # exact: every cell fully solved (no bounds, no early stop, slope applied afterwards as
-            # its own condition); otherwise the cascade, which only guarantees pass/fail
-            lat, lon, o, _ = m.solve_chunk(store, ra, rb, c0, c1, tracks, t_a, t_b, lim,
-                                           None if exact else max_slope, not exact, st)
+            # every cell fully solved (no bounds, no early stop), so every metric is exact everywhere;
+            # the slope limit is applied afterwards as its own condition
+            lat, lon, o, _ = m.solve_chunk(store, ra, rb, c0, c1, tracks, t_a, t_b, lim, None, False, st)
             sl = slice((ra - r0) * W, (rb - r0) * W)
             out[sl], lat_all[sl], lon_all[sl] = o, lat, lon
         sun, dark, earth, blk = out[:, 0], out[:, 1], out[:, 2], out[:, 3]
+        known = np.isfinite(sun)
         slope_ok = m.landable_ok(r0, r1, c0, c1, max_slope) if max_slope else None
         conds: dict[str, np.ndarray] = {}
-        if exact:
-            known = np.isfinite(sun)
-            if c is not None:
-                if c.minSunFraction is not None:
-                    conds["passSun"] = sun >= c.minSunFraction
-                if c.maxDarkHours is not None:
-                    conds["passDark"] = dark <= c.maxDarkHours
-                if c.minEarthFraction is not None:
-                    conds["passEarth"] = earth >= c.minEarthFraction
-                if c.maxBlackoutHours is not None:
-                    conds["passBlackout"] = blk <= c.maxBlackoutHours
-            if slope_ok is not None:
-                conds["passSlope"] = slope_ok
-            all_ok = known.copy()
-            for v in conds.values():
-                all_ok &= v
-            cand = np.nonzero(all_ok)[0]
-        else:
-            dec = out[:, 4]
-            known = np.isfinite(dec)
-            all_ok = np.isin(dec, (2, 3))
-            cand = np.nonzero(all_ok)[0]
-        rank = (-np.nan_to_num(sun[cand], nan=-1), np.nan_to_num(dark[cand], nan=1e9),
-                -np.nan_to_num(earth[cand], nan=-1), np.nan_to_num(blk[cand], nan=1e9))
-        top = _top_sites(m, store, tracks, t_a, t_b, cand, rank, lat_all, lon_all, H, W, req,
-                         out[:, :4] if exact else None)
+        if c is not None:
+            if c.minSunFraction is not None:
+                conds["passSun"] = sun >= c.minSunFraction
+            if c.maxDarkHours is not None:
+                conds["passDark"] = dark <= c.maxDarkHours
+            if c.minEarthFraction is not None:
+                conds["passEarth"] = earth >= c.minEarthFraction
+            if c.maxBlackoutHours is not None:
+                conds["passBlackout"] = blk <= c.maxBlackoutHours
+        if slope_ok is not None:
+            conds["passSlope"] = slope_ok
+        all_ok = known.copy()
+        for v in conds.values():
+            all_ok &= v
+        cand = np.nonzero(all_ok)[0]
+        rank = (-sun[cand], dark[cand], -earth[cand], blk[cand])
+        top = _top_sites(m, cand, rank, lat_all, lon_all, W, req, out[:, :4])
     region = {"latMinDeg": 90 - r1 / S13.PPD, "latMaxDeg": 90 - r0 / S13.PPD,
               "lonMinDeg": -180 + c0 / S13.PPD, "lonMaxDeg": -180 + c1 / S13.PPD}
     ri, ci = _sample_index(H, W, req.maxImageWidth)
     pick = lambda v: v.reshape(H, W)[np.ix_(ri, ci)]
     images = []
-    masked = None if exact else pick(out[:, 4] == 0)
-    want = ["pass", *conds, *METRIC_COL] if exact else list(dict.fromkeys(["pass", req.layer]))
-    for layer in want:
+    for layer in ["pass", *conds, *METRIC_COL]:
         if layer == "pass":
-            rgba, leg = _bool_rgba(pick(all_ok), pick(known), masked), {"colors": BOOL_COLORS}
+            rgba, leg = _bool_rgba(pick(all_ok), pick(known)), {"colors": BOOL_COLORS}
         elif layer in conds:
             rgba, leg = _bool_rgba(pick(conds[layer]), np.ones_like(pick(known)) if layer == "passSlope" else pick(known)), \
                 {"colors": {"pass": BOOL_COLORS["pass"], "fail": BOOL_COLORS["fail"]}}
         else:
             rgba, leg = _metric_rgba(pick(out[:, METRIC_COL[layer]]), layer)
-            if not exact:
-                leg["note"] = "cascade mode: only cells solved exactly have values (use exact=true for full maps)"
         images.append({"layer": layer, "url": f"/mission/map/{_png(rgba)}.png", "description": LAYERS[layer], **leg})
     main_img = next((i for i in images if i["layer"] == req.layer), images[0])
-    data_url = None
-    if exact:
-        bands = {n: pick(out[:, k]) for n, k in METRIC_COL.items()}
-        bands["pass"] = np.where(pick(known), pick(all_ok).astype(np.float32), np.nan)
-        if slope_ok is not None:
-            bands["landable"] = pick(slope_ok).astype(np.float32)
-        data_url = f"/mission/data/{_geotiff(bands, region)}.tif"
-    n = H * W
+    bands = {n: pick(out[:, k]) for n, k in METRIC_COL.items()}
+    bands["pass"] = np.where(pick(known), pick(all_ok).astype(np.float32), np.nan)
+    if slope_ok is not None:
+        bands["landable"] = pick(slope_ok).astype(np.float32)
     legend = {k: v for k, v in main_img.items() if k not in ("layer", "url")}
     return {
-        "startUtc": _iso(start), "endUtc": _iso(end), "layer": main_img["layer"], "exact": exact, "region": region,
+        "startUtc": _iso(start), "endUtc": _iso(end), "layer": main_img["layer"], "region": region,
         "imageUrl": main_img["url"], "imageWidth": int(ci.size), "imageHeight": int(ri.size), "legend": legend,
-        "images": images, "dataUrl": data_url,
-        "cells": {"total": int(n), "passing": int(cand.size),
-                  "excludedBySlope": int((~slope_ok).sum()) if slope_ok is not None else 0,
-                  "decidedWithoutSkylines": int(st["bound_fail"] + st["bound_pass"]), "fullySolved": int(st["full"])},
+        "images": images, "dataUrl": f"/mission/data/{_geotiff(bands, region)}.tif",
+        "cells": {"total": int(H * W), "passing": int(cand.size),
+                  "excludedBySlope": int((~slope_ok).sum()) if slope_ok is not None else 0},
         "backend": m.BACKEND, "seconds": round(time.perf_counter() - t0, 2), "topSites": top,
     }
 
