@@ -2204,14 +2204,17 @@ main:has(> .stage) {
 
 /* ---------- Minimal Centered Floating Bottom Dock ---------- */
 /* ---------- Bottom-Left Live Launch Telemetry Visor ---------- */
+/* Flight readout: first item of the comparison row, in the nav column (168px, like the squares),
+   stretched to the table's height. */
 .launch-visor {
-  position: absolute;
-  left: 18px;
-  bottom: 18px;
-  z-index: 12;
-  width: auto;
-  min-width: 200px;
-  padding: 10px 14px;
+  pointer-events: auto;
+  flex-shrink: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 168px;
+  padding: 12px 14px;
   border-radius: 14px;
   background: rgba(8, 11, 18, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -2221,12 +2224,16 @@ main:has(> .stage) {
   font-variant-numeric: tabular-nums;
 }
 
+/* Label above value: fits the 168px column. */
 .visor-grid {
   margin: 0;
   display: grid;
-  grid-template-columns: auto auto;
-  gap: 6px 18px;
-  align-items: baseline;
+  grid-template-columns: 1fr;
+  gap: 2px;
+}
+
+.visor-grid dt:not(:first-child) {
+  margin-top: 8px;
 }
 
 .visor-grid dt {
@@ -2239,8 +2246,8 @@ main:has(> .stage) {
 
 .visor-grid dd {
   margin: 0;
-  text-align: right;
-  font-size: 14px;
+  text-align: left;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -3509,12 +3516,18 @@ input[type="range"].dock-scrubber {
   cursor: default;
 }
 
-/* One margin everywhere: nav squares end at 200px; the same 24px to the nav, the panel,
+/* Spacer for the flight readout's place when there is no flight (keeps the table at 224px). */
+.compare-spacer {
+  flex-shrink: 0;
+  width: 168px;
+}
+
+/* One margin everywhere: the row starts under the nav squares (32px); 24px between items, to the panel,
    the bottom edge and between the table and the button. */
 .compare-wrap {
   position: absolute;
   bottom: 24px;
-  left: 224px;
+  left: 32px;
   right: 24px;
   z-index: 12;
   display: flex;
