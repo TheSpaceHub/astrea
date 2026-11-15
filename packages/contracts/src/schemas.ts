@@ -266,7 +266,10 @@ export const MapRegion = z.object({
   lonMinDeg: z.number().min(-180).max(180),
   lonMaxDeg: z.number().min(-180).max(180),
 });
-export const MapLayer = z.enum(["pass", "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours"]);
+export const MapLayer = z.enum([
+  "pass", "passSun", "passDark", "passEarth", "passBlackout", "passSlope",
+  "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours",
+]);
 export const MissionMapRequest = z.object({
   startUtc: Utc,
   days: z.number().gt(0).max(400),
@@ -276,6 +279,15 @@ export const MissionMapRequest = z.object({
   top: z.number().int().min(0).max(200).default(20),
   spacingKm: z.number().gt(0).default(10),
   maxImageWidth: z.number().int().min(64).max(11520).default(2048),
+});
+export const MapImage = z.object({
+  layer: MapLayer,
+  url: z.string(), // relative to the API base URL
+  description: z.string(),
+  min: z.number().nullish(),
+  max: z.number().nullish(),
+  note: z.string().nullish(),
+  colors: z.record(z.string(), z.string()).nullish(),
 });
 export const TopSite = z.object({
   site: LatLon,
@@ -299,12 +311,12 @@ export const MissionMapResponse = z.object({
     note: z.string().nullish(),
     colors: z.record(z.string(), z.string()).nullish(),
   }),
+  images: z.array(MapImage), // always: overall pass, one yes/no map per given condition, the four metrics
+  dataUrl: z.string(), // GeoTIFF of the numbers per pixel (float32 bands, named)
   cells: z.object({
     total: z.number().int(),
     passing: z.number().int(),
     excludedBySlope: z.number().int(),
-    decidedWithoutSkylines: z.number().int(),
-    fullySolved: z.number().int(),
   }),
   backend: z.string(),
   seconds: z.number(),
@@ -356,6 +368,7 @@ export type MissionMapRequest = z.input<typeof MissionMapRequest>;
 export type MissionMapResponse = z.infer<typeof MissionMapResponse>;
 export type MapLayer = z.infer<typeof MapLayer>;
 export type TopSite = z.infer<typeof TopSite>;
+export type MapImage = z.infer<typeof MapImage>;
 export type RiskEvaluateRequest = z.input<typeof RiskEvaluateRequest>;
 export type RiskEvaluateResponse = z.infer<typeof RiskEvaluateResponse>;
 export type RiskMapRequest = z.input<typeof RiskMapRequest>;

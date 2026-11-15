@@ -8,7 +8,6 @@ export {
   SurfaceWorld, TouchdownDust,
   type SurfaceWorldProps, type SiteTerrain, type TerrainTile,
 } from "./SurfaceWorld";
-export { MoonCentricScene, type MoonCentricSceneProps } from "./MoonCentricScene";
 export {
   createSunTexture, createSunSprite, createSunSpriteMaterial, sunSpriteScaleForAngularSize, SUN_CORE_FRACTION,
 } from "./sunAppearance";

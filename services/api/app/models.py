@@ -211,7 +211,8 @@ class MapRegion(Model):
     lonMaxDeg: float = Field(ge=-180, le=180)
 
 
-MapLayer = Literal["pass", "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours"]
+MapLayer = Literal["pass", "passSun", "passDark", "passEarth", "passBlackout", "passSlope",
+                   "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours"]
 
 
 class MissionMapRequest(Model):
@@ -233,12 +234,20 @@ class MapLegend(Model):
     colors: Optional[dict[str, str]] = None
 
 
+class MapImage(Model):
+    layer: MapLayer
+    url: str  # relative to the API base URL
+    description: str
+    min: Optional[float] = None
+    max: Optional[float] = None
+    note: Optional[str] = None
+    colors: Optional[dict[str, str]] = None
+
+
 class MapCells(Model):
     total: int
     passing: int
     excludedBySlope: int
-    decidedWithoutSkylines: int
-    fullySolved: int
 
 
 class TopSite(Model):
@@ -258,6 +267,8 @@ class MissionMapResponse(Model):
     imageWidth: int
     imageHeight: int
     legend: MapLegend
+    images: list[MapImage]  # always: overall pass, one yes/no map per given condition, the four metrics
+    dataUrl: str            # GeoTIFF of the numbers per pixel (float32 bands, named)
     cells: MapCells
     backend: str
     seconds: float

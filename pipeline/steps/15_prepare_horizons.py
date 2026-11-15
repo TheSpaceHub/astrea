@@ -13,7 +13,11 @@ Run once when the step 13 files arrive (resumable; files already prepared are sk
    skyline value (0.01 deg). Step 14 uses them to decide most cells without reading skylines:
    with a flat skyline at the highest value the cell can only be better off, at the lowest value
    only worse off.
-3. Landable fraction (--landable, needs the step 10 slope maps, independent of the skylines):
+3. Uncompressed cache (--cache, for a long-running API server): out/horizons_cache/sky_r<row>.npy,
+   one (180, 11520, 360) int16 array per band (48 GB for the Moon), memory-mapped by step 14. A
+   cell's 360 values are contiguous, so reading an undecided cell is one small read with no
+   decompression, and the OS keeps the hot parts in RAM between queries.
+4. Landable fraction (--landable, needs the step 10 slope maps, independent of the skylines):
    out/terrain/landable_fraction_32ppd.tif, one uint8 band per slope limit in SLOPE_LIMITS: the
    percentage of the cell's 59/60 m slope pixels at or below that limit (255 = no data). A cell
    with 0 % has no landable patch at that limit and is skipped by step 14 (--max-slope).
@@ -50,6 +54,7 @@ SRC_DIR = S13.OUT_DIR
 DST_DIR = PIPELINE / "out" / "horizons_prepared"
 NORMALS = PIPELINE / "out" / "normals"
 LANDABLE = PIPELINE / "out" / "terrain" / "landable_fraction_32ppd.tif"
+CACHE_DIR = PIPELINE / "out" / "horizons_cache"
 SLOPE_LIMITS = [5, 8, 10, 12, 15, 20, 25]  # degrees
 ROW_CHUNK = 16
 POLAR_LAT = 78.75  # band edge; bands entirely poleward of this keep the pixel-interleaved layout
@@ -133,6 +138,34 @@ def read_speed(src: Path, dst: Path) -> None:
           f"prepared 40 az {out[2]:.2f} s")
 
 
+def cache_path(cache: Path, row0: int) -> Path:
+    return cache / f"sky_r{row0:04d}.npy"
+
+
+def build_cache(src: Path, cache: Path) -> None:
+    """Decompress every band once into memory-mappable .npy files (resumable, verified)."""
+    cache.mkdir(parents=True, exist_ok=True)
+    files = sorted(src.glob("horizons_32ppd_r*.tif"))
+    t0 = time.monotonic()
+    for f in files:
+        row0 = int(f.stem.split("_r")[-1])
+        out = cache_path(cache, row0)
+        if out.exists():
+            continue
+        with rasterio.open(f) as ds:
+            a = ds.read()  # (360, rows, W)
+        arr = np.ascontiguousarray(np.transpose(a, (1, 2, 0)))  # (rows, W, 360)
+        part = out.with_suffix(".partial.npy")
+        np.save(part, arr)
+        chk = np.load(part, mmap_mode="r")
+        r, c = arr.shape[0] // 2, arr.shape[1] // 3
+        if not np.array_equal(chk[r, c], a[:, r, c]):
+            raise SystemExit(f"cache verification failed for {f.name}")
+        part.replace(out)
+        print(f"  {out.name}: {out.stat().st_size / 1e9:.2f} GB ({time.monotonic() - t0:.0f} s)", flush=True)
+    print(f"cache ready in {cache} ({sum(p.stat().st_size for p in cache.glob('sky_r*.npy')) / 1e9:.1f} GB)")
+
+
 def build_landable() -> Path:
     """Percentage of 59/60 m slope pixels at or below each limit, per 32 px/deg cell."""
     from rasterio.crs import CRS
@@ -202,9 +235,14 @@ def main():
     ap.add_argument("--src", default=str(SRC_DIR), help="step 13 output folder")
     ap.add_argument("--dst", default=str(DST_DIR))
     ap.add_argument("--landable", action="store_true", help="build the slope-limit map, then exit")
+    ap.add_argument("--cache", action="store_true", help="build the uncompressed skyline cache from --src, then exit")
+    ap.add_argument("--cache-dir", default=str(CACHE_DIR))
     a = ap.parse_args()
     if a.landable:
         build_landable()
+        return
+    if a.cache:
+        build_cache(Path(a.src), Path(a.cache_dir))
         return
     src, dst = Path(a.src), Path(a.dst)
     dst.mkdir(parents=True, exist_ok=True)

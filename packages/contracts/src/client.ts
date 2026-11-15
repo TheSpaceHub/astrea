@@ -33,8 +33,9 @@ export interface ApiClient {
   missionSite(req: S.MissionSiteRequest): Promise<S.MissionSiteResponse>;
   /** Which cells meet the power/comms constraints during a window; image at mapImageUrl(res). */
   missionMap(req: S.MissionMapRequest): Promise<S.MissionMapResponse>;
-  /** Absolute URL of a mission map image (null in mock mode: there is no image). */
-  mapImageUrl(res: S.MissionMapResponse): string | null;
+  /** Absolute URL of a mission map image (null in mock mode: there is no image). Pass a layer's url
+   *  from res.images, or nothing for the main image. */
+  mapImageUrl(res: S.MissionMapResponse, url?: string): string | null;
   /** Absolute URL for a possibly-relative mission map image path. */
   missionMapImageUrl(imageUrl: string): string;
   risk(req: S.RiskEvaluateRequest): Promise<S.RiskEvaluateResponse>;
@@ -225,7 +226,7 @@ export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } =
     launchWindows: (req) => post("/launch-windows", req, S.LaunchWindowsResponse),
     missionSite: (req) => post("/mission/site", req, S.MissionSiteResponse),
     missionMap: (req) => post("/mission/map", req, S.MissionMapResponse),
-    mapImageUrl: (res) => `${baseUrl}${res.imageUrl}`,
+    mapImageUrl: (res, url) => `${baseUrl}${url ?? res.imageUrl}`,
     missionMapImageUrl,
     risk: liveRisk,
     riskMap: (req) => post("/risk/map", req, S.RiskMapResponse),

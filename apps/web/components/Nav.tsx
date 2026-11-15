@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 
 export function Nav() {
   const pathname = usePathname();
-  const isFullBleed = pathname === "/" || pathname === "/plan" || pathname === "/moon";
+  const isFullBleed = pathname === "/" || pathname === "/plan";
 
   const { advanced, setAdvanced, resetView, vehicleModalOpen, setVehicleModalOpen } = useAppState();
 
@@ -25,9 +25,6 @@ export function Nav() {
           onClick={() => resetView()}
         >
           Moon
-        </Link>
-        <Link href="/moon" className={pathname === "/moon" ? "nav-link active" : "nav-link"}>
-          Orbit &amp; Phases
         </Link>
         <Link
           href="/spacecraft"

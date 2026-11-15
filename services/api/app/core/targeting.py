@@ -481,6 +481,33 @@ def _find_pdi(dyn: Dynamics, y_loi, t_loi: float, landing, o: TargetingOptions):
     raise RuntimeError("no lunar-orbit pass reaches the landing site")
 
 
+SAMPLE_TURN = 0.03     # step <= 3 % of the distance to the nearer body: <= ~1.7 deg of turn around it
+SAMPLE_DT_MIN_S = 2.0
+SAMPLE_DT_MAX_S = 600.0
+
+
+def _adaptive_times(sol, t0: float, t1: float, moon: "Moon") -> np.ndarray:
+    """Output times for a coasting leg, dense where the path bends: each step covers at most
+    SAMPLE_TURN of the distance to whichever body (Earth or Moon) is nearer, measured in that body's
+    frame, so arcs around the Moon get ~2 deg resolution and the long cruise stays sparse."""
+    ts = [t0]
+    t = t0
+    while t < t1:
+        y = sol.sol(t)
+        p, v = y[:3], y[3:]
+        r_e = float(np.linalg.norm(p))
+        rel = p - moon.pos(t)
+        r_m = float(np.linalg.norm(rel))
+        if r_m < r_e:
+            d, spd = r_m, float(np.linalg.norm(v - moon.vel(t)))
+        else:
+            d, spd = r_e, float(np.linalg.norm(v))
+        dt = min(max(SAMPLE_TURN * d / max(spd, 1e-9), SAMPLE_DT_MIN_S), SAMPLE_DT_MAX_S)
+        t = min(t + dt, t1)
+        ts.append(t)
+    return np.asarray(ts)
+
+
 def _sample_legs(launch_t, st, lw_opts, park: ParkingOrbit, t_tli, sol_tl, t_p, sol_lo, pdi_s, tau, dpos, dvel,
                  moon: Moon) -> list[Leg]:
     ascent_s = lw_opts.ascentMin * 60
@@ -494,13 +521,13 @@ def _sample_legs(launch_t, st, lw_opts, park: ParkingOrbit, t_tli, sol_tl, t_p, 
     c_pos = np.array([p for p, _ in c_states])
     c_vel = np.array([v for _, v in c_states])
 
-    def from_sol(sol, t0, t1, count):
-        ts = np.linspace(t0, t1, count)
+    def from_sol(sol, t0, t1):
+        ts = _adaptive_times(sol, t0, t1, moon)
         ys = sol.sol(ts).T
         return ts, ys[:, :3], ys[:, 3:]
 
-    tl_t, tl_p, tl_v = from_sol(sol_tl, t_tli, t_p, 300)
-    lo_t, lo_p, lo_v = from_sol(sol_lo, t_p, pdi_s, max(int((pdi_s - t_p) / 300), 2))
+    tl_t, tl_p, tl_v = from_sol(sol_tl, t_tli, t_p)
+    lo_t, lo_p, lo_v = from_sol(sol_lo, t_p, pdi_s)
     d_t = pdi_s + tau
     d_pos = np.array([moon.pos(t) for t in d_t]) + dpos
     d_vel = np.array([moon.vel(t) for t in d_t]) + dvel

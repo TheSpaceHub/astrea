@@ -171,7 +171,7 @@ function SurfaceViewer() {
         {source && (
           <FirstPersonView source={source}>
             <Suspense fallback={null}>
-              <Starfield daylight={Boolean(sample && sample.sun.elDeg > -0.27)} />
+              <Starfield daylight={Boolean(sample && sample.sun.elDeg > -0.27)} sunElDeg={sample?.sun.elDeg} />
             </Suspense>
             <SurfaceWorld
               sample={sample} samples={samples} siteId={site.id} siteLatDeg={site.latDeg} siteLonDeg={site.lonDeg}
