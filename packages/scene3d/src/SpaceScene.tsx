@@ -59,6 +59,8 @@ export interface SpaceSceneProps {
    * of the mission window). Kept fixed while the view time moves, so the ring is not rebuilt.
    */
   orbitCenterUtc?: string;
+  /** DE440 samples over the month the orbit ring covers (merged with the other samples for moonAt). */
+  orbitTrack?: BodiesResponse | null;
   trajectory?: TrajectoryResponse | null;
   /** 0..1 along the trajectory, driven by the app's timeline. */
   trajectoryProgress?: number;
@@ -897,6 +899,9 @@ function closeLoopBothEnds(points: Vec3[]): Vec3[] {
     return [p[0] + half[0] * w, p[1] + half[1] * w, p[2] + half[2] * w];
   });
 }
+
+/** Largest gap between ephemeris samples that is interpolated (see moonAt); wider gaps use the model. */
+const MAX_SAMPLE_GAP_MS = 3 * 3_600_000;
 
 /** Smooth orbital radius blending between departure radius `ra` and arrival radius `rb` over central angle `omega`. */
 function orbitRadiusAtAngle(theta: number, ra: number, rb: number, omega: number): number {
@@ -2353,6 +2358,7 @@ export function SpaceScene({
   timeIndex = 0,
   currentTimeUtc,
   orbitCenterUtc,
+  orbitTrack,
   trajectory,
   trajectoryProgress = 0,
   sites = [],
@@ -2374,25 +2380,34 @@ export function SpaceScene({
 }: SpaceSceneProps) {
   // Combine all bodies samples (dense flight moonTrack + mission stay bodies) for interpolation
   const combinedBodies = useMemo<BodiesResponse | null>(() => {
-    if (!bodies && !moonTrack) return null;
+    if (!bodies && !moonTrack && !orbitTrack) return null;
     const sampleMap = new Map<string, BodiesResponse["samples"][number]>();
-    if (bodies?.samples) {
-      for (const s of bodies.samples) sampleMap.set(s.utc, s);
-    }
-    if (moonTrack?.samples) {
-      for (const s of moonTrack.samples) sampleMap.set(s.utc, s);
+    for (const src of [orbitTrack, bodies, moonTrack]) {
+      for (const smp of src?.samples ?? []) sampleMap.set(smp.utc, smp);
     }
     return { frame: "ECI_J2000", samples: Array.from(sampleMap.values()) };
-  }, [bodies, moonTrack]);
+  }, [bodies, moonTrack, orbitTrack]);
 
   // The Moon at any instant, interpolated from the API's /bodies samples (DE440) or fast local analytical model
   const track = useMemo(() => bodiesTrack(combinedBodies), [combinedBodies]);
+  // The samples come from several requests (hourly over the flight, coarser over the stay, two at the
+  // view time), so there can be gaps of days between neighbours. Interpolating across such a gap draws
+  // a chord through the orbit instead of the ellipse: only interpolate between samples at most
+  // MAX_SAMPLE_GAP_MS apart, and use the analytical model elsewhere.
   const moonAt = useCallback(
     (tMs: number): MoonState | null => {
       if (track) {
-        const n = track.samples.length;
-        if (n > 1 && tMs >= track.tMs[0] && tMs <= track.tMs[n - 1]) {
-          return moonAtUtcMs(track, tMs);
+        const ts = track.tMs;
+        const n = ts.length;
+        if (n > 1 && tMs >= ts[0] && tMs <= ts[n - 1]) {
+          let lo = 0;
+          let hi = n - 1;
+          while (hi - lo > 1) {
+            const mid = (lo + hi) >> 1;
+            if (ts[mid] <= tMs) lo = mid;
+            else hi = mid;
+          }
+          if (ts[hi] - ts[lo] <= MAX_SAMPLE_GAP_MS) return moonAtUtcMs(track, tMs);
         }
       }
       return analyticMoonStateAt(tMs);

@@ -496,6 +496,31 @@ export default function HomePage() {
   const globeSky = scrubSky ?? viewSky;
   const isoAt = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
+  // Middle of the mission window (launch to end of stay): the blue orbit ring is built around it once,
+  // from DE440 samples every 2 h over one sidereal month (so no gaps where the ring would be guessed).
+  const orbitCenterUtc = useMemo(
+    () => new Date((viewStartMs + viewEndMs) / 2).toISOString().replace(/\.\d{3}Z$/, "Z"),
+    [viewStartMs, viewEndMs],
+  );
+  const [orbitTrack, setOrbitTrack] = useState<BodiesResponse | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const c = Date.parse(orbitCenterUtc);
+    const half = (27.321661 * 86_400_000) / 2;
+    const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+    api
+      .bodies({ utc: bodiesTrackUtcs(iso(c - half), iso(c + half), 120) })
+      .then((r) => {
+        if (alive) setOrbitTrack(r);
+      })
+      .catch(() => {
+        if (alive) setOrbitTrack(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [orbitCenterUtc]);
+
   // Dense samples over the whole slider span, so scrubbing moves the Sun, Earth and Moon smoothly
   // (interpolated locally; no request per frame), with or without a trajectory.
   const [viewTrackRes, setViewTrackRes] = useState<BodiesResponse | null>(null);
@@ -1075,11 +1100,6 @@ export default function HomePage() {
   }, [shownTraj, progress, launched, shownViewUtc, afterLanding]);
 
   const currentSceneSky = useMemo(() => skyAt(activeSceneUtc), [activeSceneUtc]);
-  // Middle of the mission window (launch to end of stay): the blue orbit ring is built around it once.
-  const orbitCenterUtc = useMemo(
-    () => new Date((viewStartMs + viewEndMs) / 2).toISOString().replace(/\.\d{3}Z$/, "Z"),
-    [viewStartMs, viewEndMs],
-  );
 
   return (
     <div className="fullbleed-shell">
@@ -1090,6 +1110,7 @@ export default function HomePage() {
           timeIndex={0}
           currentTimeUtc={activeSceneUtc}
           orbitCenterUtc={orbitCenterUtc}
+          orbitTrack={orbitTrack}
           trajectory={shownTraj}
           trajectoryProgress={progress}
           sites={sites}
