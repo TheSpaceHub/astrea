@@ -54,6 +54,11 @@ export interface SpaceSceneProps {
   timeIndex?: number;
   /** Instantaneous ISO UTC time string to smoothly drive celestial bodies and Earth rotation. */
   currentTimeUtc?: string;
+  /**
+   * Centre of the time span the blue orbit ring covers when no trajectory is shown (e.g. the middle
+   * of the mission window). Kept fixed while the view time moves, so the ring is not rebuilt.
+   */
+  orbitCenterUtc?: string;
   trajectory?: TrajectoryResponse | null;
   /** 0..1 along the trajectory, driven by the app's timeline. */
   trajectoryProgress?: number;
@@ -896,6 +901,23 @@ function closeLoop(points: Vec3[], target: Vec3): Vec3[] {
   return points.map((p, i) => {
     const w = Math.pow(i / (n - 1), 3);
     return [p[0] + gap[0] * w, p[1] + gap[1] * w, p[2] + gap[2] * w];
+  });
+}
+
+/**
+ * Close a one-month ring whose two ends do not quite meet: both ends move halfway toward each other,
+ * with weights that are ~0 over the middle half, so only the stretch far from the centre changes.
+ */
+function closeLoopBothEnds(points: Vec3[]): Vec3[] {
+  const n = points.length;
+  if (n < 2) return points;
+  const a = points[0];
+  const b = points[n - 1];
+  const half: Vec3 = [(b[0] - a[0]) / 2, (b[1] - a[1]) / 2, (b[2] - a[2]) / 2];
+  return points.map((p, i) => {
+    const s = i / (n - 1);
+    const w = s < 0.5 ? Math.pow(1 - 2 * s, 3) : -Math.pow(2 * s - 1, 3);
+    return [p[0] + half[0] * w, p[1] + half[1] * w, p[2] + half[2] * w];
   });
 }
 
@@ -2353,6 +2375,7 @@ export function SpaceScene({
   moonTrack,
   timeIndex = 0,
   currentTimeUtc,
+  orbitCenterUtc,
   trajectory,
   trajectoryProgress = 0,
   sites = [],
@@ -2585,14 +2608,17 @@ export function SpaceScene({
       }
       pts.push(...closeLoop(rest, departureMoonPos));
     } else {
-      const startMs = currentMs !== null && Number.isFinite(currentMs) ? currentMs : depMs;
+      // One month centred on orbitCenterUtc (fixed for the mission), so moving the view time never
+      // rebuilds the ring, and its closing point sits half a month away from the Moon.
+      const centerMs = orbitCenterUtc ? Date.parse(orbitCenterUtc) : depMs;
+      const startMs = (Number.isFinite(centerMs) ? centerMs : depMs) - SIDEREAL_MS / 2;
       const segs = 280;
       const ring: Vec3[] = [];
       for (let k = 0; k <= segs; k++) {
         const m = moonAt(startMs + (k / segs) * SIDEREAL_MS);
         if (m) ring.push(eciToScene(m.moonPosKm));
       }
-      pts.push(...(ring.length > 1 ? closeLoop(ring, ring[0]) : ring));
+      pts.push(...(ring.length > 1 ? closeLoopBothEnds(ring) : ring));
     }
     if (pts.length < 2) {
       // No ephemeris at all: fall back to the blended ring through the two known points.
@@ -2606,7 +2632,7 @@ export function SpaceScene({
       }
     }
     return { orbitPoints: pts, orbitNormal: [n.x, n.y, n.z] as Vec3 };
-  }, [departureMoonPos, arrivalMoonPos, trajectory, sample, moonAt, currentMs]);
+  }, [departureMoonPos, arrivalMoonPos, trajectory, sample, moonAt, orbitCenterUtc]);
 
   const arrivalSitePos = useMemo(() => {
     const s = selectedPoint ?? (selectedSiteId ? sites.find((site) => site.id === selectedSiteId) : undefined);

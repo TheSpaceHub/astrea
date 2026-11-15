@@ -1072,6 +1072,11 @@ export default function HomePage() {
   }, [shownTraj, progress, launched, shownViewUtc]);
 
   const currentSceneSky = useMemo(() => skyAt(activeSceneUtc), [activeSceneUtc]);
+  // Middle of the mission window (launch to end of stay): the blue orbit ring is built around it once.
+  const orbitCenterUtc = useMemo(
+    () => new Date((viewStartMs + viewEndMs) / 2).toISOString().replace(/\.\d{3}Z$/, "Z"),
+    [viewStartMs, viewEndMs],
+  );
 
   return (
     <div className="fullbleed-shell">
@@ -1081,6 +1086,7 @@ export default function HomePage() {
           moonTrack={moonTrack}
           timeIndex={0}
           currentTimeUtc={activeSceneUtc}
+          orbitCenterUtc={orbitCenterUtc}
           trajectory={shownTraj}
           trajectoryProgress={progress}
           sites={sites}
