@@ -4,6 +4,7 @@ import { AppStateProvider } from "@/lib/app-state";
 import { Nav } from "@/components/Nav";
 import { SurfaceViewerHost } from "@/components/SurfaceViewer";
 import { VehicleSelectorModal } from "@/components/VehicleSelectorModal";
+import { IntroSplash } from "@/components/IntroSplash";
 
 export const metadata = {
   title: "Astrea · Lunar Landing & Trajectory Planner",
@@ -19,6 +20,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <main>{children}</main>
           <SurfaceViewerHost />
           <VehicleSelectorModal />
+          <IntroSplash />
         </AppStateProvider>
       </body>
     </html>

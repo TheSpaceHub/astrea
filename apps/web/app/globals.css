@@ -3079,3 +3079,27 @@ nav.side-nav.floating + main .panel { padding-top: calc(var(--nav-h) + 14px); }
   font-weight: 500;
   color: #e8edf3;
 }
+
+/* ---------- Intro splash (first load) ---------- */
+.intro-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Same black as the logo artwork, so its box is invisible. */
+  background: #0b0e14;
+  opacity: 1;
+  transition: opacity 0.45s ease;
+}
+
+.intro-splash.fading {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.intro-splash-logo {
+  width: min(560px, 80vw);
+  height: auto;
+}
