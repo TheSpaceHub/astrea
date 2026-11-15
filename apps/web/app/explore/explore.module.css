@@ -136,6 +136,43 @@
 .actionActive { background: rgba(251, 191, 36, 0.16); border-color: rgba(251, 191, 36, 0.6); color: #fde68a; }
 .fullActions { position: absolute; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); z-index: 40; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
 .fullActions > button { pointer-events: auto; }
+.fullActionsMobile { justify-content: space-between; align-items: center; }
+.settingsMenu {
+  position: absolute;
+  top: calc(54px + env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 42;
+  width: 210px;
+  display: flex;
+  flex-direction: column;
+  background: rgba(14, 15, 19, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.settingsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: #eef0f4;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  text-align: left;
+  cursor: pointer;
+}
+.settingsRow:last-child { border-bottom: 0; }
+.settingsRow:active { background: rgba(255, 255, 255, 0.08); }
+.settingsOn { color: #fde68a; font-size: 10px; font-weight: 700; letter-spacing: 0.12em; }
+.settingsOff { color: #7f8794; font-size: 10px; font-weight: 700; letter-spacing: 0.12em; }
+.settingsHint { color: #a8aeb9; font-size: 13px; }
 .gyroToast {
   position: absolute; top: calc(56px + env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); z-index: 41;
   max-width: 420px; display: flex; align-items: center; justify-content: space-between; gap: 10px;

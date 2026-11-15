@@ -91,7 +91,7 @@ export function Nav() {
 
       <div className="nav-main" aria-label="Main navigation">
         {MAIN_ACTIONS.map((a) => {
-          const active = a.opensSetup ? vehicleModalOpen || trajectoryShown : pathname === a.href;
+          const active = a.opensSetup ? vehicleModalOpen : pathname === a.href;
           return (
             <Link
               key={a.href}
