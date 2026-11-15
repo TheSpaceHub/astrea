@@ -61,4 +61,52 @@ describe("createApiClient backup failover", () => {
     expect(res.samples.length).toBe(bodiesFixture.samples.length);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it("keeps a slow but healthy primary (no failover while /health answers)", async () => {
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      if (url === "https://primary.test/health") return new Response('{"ok":true}', { status: 200 });
+      if (url.startsWith("https://primary.test")) {
+        await new Promise((r) => setTimeout(r, 300)); // slower than primaryTimeoutMs
+      }
+      return new Response(JSON.stringify(bodiesFixture), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createApiClient({
+      baseUrl: "https://primary.test",
+      backupBaseUrl: "https://backup-2cpu.test",
+      primaryTimeoutMs: 50,
+    });
+    const res = await client.bodies({ utc: ["2026-01-01T00:00:00Z"] });
+    expect(res.samples.length).toBe(bodiesFixture.samples.length);
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(urls).toContain("https://primary.test/health");
+    expect(urls.some((u) => u.startsWith("https://backup-2cpu.test"))).toBe(false);
+  });
+
+  it("abandons an unreachable primary (no answer, /health fails) for the backup quickly", async () => {
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "https://primary.test/health") throw new Error("Failed to fetch");
+      if (url.startsWith("https://primary.test")) {
+        // never answers on its own; rejects when aborted
+        return await new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        });
+      }
+      return new Response(JSON.stringify(bodiesFixture), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createApiClient({
+      baseUrl: "https://primary.test",
+      backupBaseUrl: "https://backup-2cpu.test",
+      primaryTimeoutMs: 50,
+      healthTimeoutMs: 50,
+    });
+    const t0 = Date.now();
+    const res = await client.bodies({ utc: ["2026-01-01T00:00:00Z"] });
+    expect(res.samples.length).toBe(bodiesFixture.samples.length);
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(String(fetchMock.mock.calls.at(-1)?.[0])).toBe("https://backup-2cpu.test/bodies");
+  });
 });

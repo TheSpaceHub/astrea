@@ -165,8 +165,14 @@ export interface ApiClientOptions {
   /** Optional backup API URL used when the primary is unreachable or times out. */
   backupBaseUrl?: string;
   layersUrl?: string;
-  /** Timeout for the primary backend before failing over to backup (ms). Default: 900. */
+  /**
+   * How long a primary request may stay unanswered before the primary's /health is checked (ms).
+   * Default: 900. A slow but healthy primary is kept (maps and site scores take tens of seconds);
+   * only when /health also fails is the request abandoned for the backup.
+   */
   primaryTimeoutMs?: number;
+  /** Timeout of that /health check (ms). Default: 1_500. */
+  healthTimeoutMs?: number;
   /** Cooldown before re-trying the primary after it fails (ms). Default: 30_000. */
   primaryCooldownMs?: number;
 }
@@ -177,6 +183,7 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
   const backupBaseUrl = rawBackup && rawBackup !== baseUrl ? rawBackup : undefined;
   const layersUrl = (opts.layersUrl ?? "/layers").replace(/\/$/, "");
   const primaryTimeoutMs = opts.primaryTimeoutMs ?? 900;
+  const healthTimeoutMs = opts.healthTimeoutMs ?? 1_500;
   const primaryCooldownMs = opts.primaryCooldownMs ?? 30_000;
 
   // The proxy answers 502/503/504 (without CORS headers, so browsers report "Failed to fetch")
@@ -198,12 +205,8 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
     path: string,
     body: unknown,
     schema: { parse(v: unknown): T },
-    timeoutMs?: number,
+    signal?: AbortSignal,
   ): Promise<T> {
-    const signal =
-      timeoutMs != null && typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
-        ? AbortSignal.timeout(timeoutMs)
-        : undefined;
     const res = await fetch(`${targetBaseUrl}${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -224,6 +227,42 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
     return parsed;
   }
 
+  /** True when `base`/health answers OK within healthTimeoutMs. */
+  async function healthy(base: string): Promise<boolean> {
+    try {
+      const signal =
+        typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(healthTimeoutMs) : undefined;
+      const res = await fetch(`${base}/health`, { signal });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Primary request that tells "slow" from "unreachable": if it has not answered after
+   * primaryTimeoutMs, ask /health; keep waiting when the primary is up, otherwise abort (the
+   * caller then fails over).
+   */
+  async function postPrimary<T>(path: string, body: unknown, schema: { parse(v: unknown): T }): Promise<T> {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : undefined;
+    const req = postTo(baseUrl!, path, body, schema, ctrl?.signal);
+    req.catch(() => {}); // handled below; avoid an unhandled rejection if we abort
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<"slow">((resolve) => {
+      timer = setTimeout(() => resolve("slow"), primaryTimeoutMs);
+    });
+    const first = await Promise.race([req.then((v) => ({ v }), (e: unknown) => ({ e })), waited]);
+    clearTimeout(timer);
+    if (first !== "slow") {
+      if ("e" in first) throw first.e;
+      return first.v;
+    }
+    if (await healthy(baseUrl!)) return req;
+    ctrl?.abort();
+    throw new Error(`${path}: primary API unreachable (no answer in ${primaryTimeoutMs} ms and /health failed)`);
+  }
+
   async function post<T>(path: string, body: unknown, schema: { parse(v: unknown): T }): Promise<T> {
     if (backupBaseUrl && baseUrl) {
       const useBackupFirst = Date.now() < primaryDownUntil;
@@ -234,12 +273,12 @@ export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
           const status = (backupErr as { status?: number }).status;
           if (status != null && !isTransientStatus(status)) throw backupErr;
           // Backup also failed transiently; fall through and try primary once.
-          return await postTo(baseUrl, path, body, schema, primaryTimeoutMs);
+          return await postPrimary(path, body, schema);
         }
       }
 
       try {
-        return await postTo(baseUrl, path, body, schema, primaryTimeoutMs);
+        return await postPrimary(path, body, schema);
       } catch (err) {
         const status = (err as { status?: number }).status;
         // Only fail over on network/timeout errors or transient 502/503/504 proxy errors.
