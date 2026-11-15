@@ -7,6 +7,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { sites, spacecraftById } from "@lunar/catalog";
 import type { SpaceCameraFocus } from "@lunar/scene3d";
 import {
+  riskScaleRgba,
+  RISK_SCALE_CSS,
   bodiesTrack,
   bodiesTrackUtcs,
   moonAtUtcMs,
@@ -97,11 +99,10 @@ function formatLegendValue(v: number | null | undefined): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }
 
+/** Score colour on the risk scale (red → yellow → green), opaque so numbers stay readable. */
 function getScoreStroke(viability: number, suitable: boolean): string {
-  if (!suitable || viability <= 0) return "#fca5a5";
-  if (viability >= 70) return "#6ee7b7";
-  if (viability >= 40) return "#fcd34d";
-  return "#fca5a5";
+  const [r, g, b] = riskScaleRgba(suitable ? viability / 100 : 0);
+  return `rgb(${r}, ${g}, ${b})`;
 }
 
 /** Same gates + weighted margins as POST /risk (contracts/risk.ts). */
@@ -297,6 +298,9 @@ export default function HomePage() {
     compareOpen,
     setCompareOpen,
     setCompareCount,
+    setLaunchStatus,
+    trajectoryError,
+    retryTrajectory,
   } = useAppState();
 
   // Heavy per-window queries wait for the trajectory, so they run once on the real landing time
@@ -714,10 +718,11 @@ export default function HomePage() {
         .then((score) => {
           if (cancelled) return;
           const centre = score.samples[0] ?? null;
+          const sigma = Math.round(landingLimits.landingAccuracyM);
           const points =
             score.footprint.length > 1
-              ? ` Worst of ${score.footprint.length} footprint points at ±${Math.round(landingLimits.landingAccuracyM)} m.`
-              : "";
+              ? ` Expected over a normal landing dispersion, σ = ${sigma} m (${score.footprint.length} points); P(all gates pass) = ${Math.round(score.passProbability * 100)}%.`
+              : ` Landing dispersion σ = ${sigma} m stays inside the 1 km cell: scored at the centre.`;
           const risk: RiskEvaluateResponse = {
             ...score.result,
             placeholder: false,
@@ -758,6 +763,8 @@ export default function HomePage() {
     landingLimits.batteryAutonomyHours,
     landingLimits.maxCommsOutageHours,
     landingLimits.maxLandingSlopeDeg,
+    landingLimits.maxRoughnessM,
+    landingLimits.landingAccuracyM,
     mapConfirmCount,
   ].join("|");
   const [loadedMissionMapKey, setLoadedMissionMapKey] = useState<string | null>(null);
@@ -782,16 +789,20 @@ export default function HomePage() {
     // Long term: the battery / comms limits are for one stay; over 18.6 years the longest darkness
     // and blackout exceed them almost everywhere, which left no passing cells. There only the slope
     // limit filters, and sites are ranked by the cycle averages.
+    // landingSigmaM: the viability layers and best sites are the expectation over a normal
+    // landing dispersion with sigma = the mission's landing precision (same as the site score).
     const common = {
-      layer: "pass",
+      layer: "viability",
       top: 20,
       maxImageWidth: 2048,
+      landingSigmaM: landingLimits.landingAccuracyM,
       constraints: longTermAnalysis
-        ? { maxSlopeDeg: landingLimits.maxLandingSlopeDeg }
+        ? { maxSlopeDeg: landingLimits.maxLandingSlopeDeg, maxRoughnessM: landingLimits.maxRoughnessM }
         : {
             maxDarkHours: landingLimits.batteryAutonomyHours,
             maxBlackoutHours: landingLimits.maxCommsOutageHours,
             maxSlopeDeg: landingLimits.maxLandingSlopeDeg,
+            maxRoughnessM: landingLimits.maxRoughnessM,
           },
     } as const;
     const request = () =>
@@ -925,9 +936,11 @@ export default function HomePage() {
   const liveLayerImage = useMemo(() => {
     if (!activeLayerIsLive || !missionMap || !missionMapIsCurrent) return null;
     const want = activeLayerMeta.apiImageLayer;
+    // A server without the viability layers (no slope/roughness data) still has the pass map.
     const img =
       missionMap.images.find((i) => i.layer === want) ??
-      (want === "pass"
+      (want === "viability" ? missionMap.images.find((i) => i.layer === "pass") : undefined) ??
+      (want === "pass" || want === "viability"
         ? { layer: "pass", url: missionMap.imageUrl, description: missionMap.legend.description, min: null, max: null, note: null, colors: missionMap.legend.colors ?? null }
         : null);
     if (!img) return null;
@@ -978,14 +991,30 @@ export default function HomePage() {
 
   // "New Launch" in the top bar: once its setup is confirmed, play the launch here as soon as
   // the trajectory for the new configuration has loaded.
+  // The LAUNCH square shows what happens: waiting for the trajectory, or why there is no launch.
   const [autoLaunchPending, setAutoLaunchPending] = useState(false);
   useEffect(() => {
-    if (launchRequest > 0) setAutoLaunchPending(true);
+    if (launchRequest === 0) return;
+    setAutoLaunchPending(true);
+    setLaunchStatus({ kind: "waiting" });
+    // A failed or timed-out trajectory is asked for again on every LAUNCH.
+    if (!trajLoading && !traj) retryTrajectory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [launchRequest]);
   useEffect(() => {
     if (!autoLaunchPending || trajLoading) return;
     setAutoLaunchPending(false);
-    if (traj && !twrInvalid) handleLaunchClick();
+    if (traj && !twrInvalid) {
+      setLaunchStatus({ kind: "idle" });
+      handleLaunchClick();
+    } else if (twrInvalid) {
+      setLaunchStatus({ kind: "error", message: "Lift-off TWR is 1 or less: lower the mass in the mission setup." });
+    } else {
+      setLaunchStatus({
+        kind: "error",
+        message: `No trajectory${trajectoryError ? `: ${trajectoryError}` : " from the API"}. Press LAUNCH to retry.`,
+      });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLaunchPending, trajLoading, traj, twrInvalid]);
 
@@ -1333,7 +1362,9 @@ export default function HomePage() {
                     footerLeft={
                       liveLayerImage.layer === "pass"
                         ? `${missionMap.cells.passing.toLocaleString()} / ${missionMap.cells.total.toLocaleString()} pass`
-                        : site.name
+                        : liveLayerImage.layer === "viability" && missionMap.cells.viable != null
+                          ? `${missionMap.cells.viable.toLocaleString()} / ${missionMap.cells.total.toLocaleString()} viable · σ ${Math.round(missionMap.landingSigmaM ?? landingLimits.landingAccuracyM)} m`
+                          : site.name
                     }
                     footerRight={riskHeadline}
                     footerColor={
@@ -1399,7 +1430,10 @@ export default function HomePage() {
                     </div>
                   ) : (
                     <div className="legend-bar-wrap">
-                      <div className="legend-bar" style={{ background: LIVE_METRIC_GRADIENT_CSS }} />
+                      <div
+                        className="legend-bar"
+                        style={{ background: activeLayerMeta.id === "risk" ? RISK_SCALE_CSS : LIVE_METRIC_GRADIENT_CSS }}
+                      />
                       <div className="legend-labels">
                         <span>{formatLegendValue(liveLayerImage.min)}</span>
                         <span className="legend-units">{activeLayerMeta.liveUnits ?? liveLayerImage.description}</span>
@@ -1426,8 +1460,8 @@ export default function HomePage() {
                       className="hud-title"
                       title={
                         longTermAnalysis
-                          ? "Best passing cells over one lunar nodal cycle (18.6 y): Sun and Earth are averages over the cycle, darkness and blackout the longest in it. Ranked by Sun, then shorter darkness; kept apart."
-                          : "Best passing cells for this stay. Ranked by Sun, then shorter darkness; kept apart."
+                          ? "Best cells over one lunar nodal cycle (18.6 y): ranked by expected viability under the landing dispersion (σ = landing precision), ties by Sun; Sun and Earth are averages over the cycle, darkness and blackout the longest in it. Kept apart."
+                          : "Best cells for this stay: ranked by expected viability under the landing dispersion (σ = landing precision), ties by Sun then shorter darkness. Kept apart."
                       }
                     >
                       Best sites <span className="hud-count">{Math.min(10, missionMap.topSites.length)}</span>
@@ -1447,6 +1481,17 @@ export default function HomePage() {
                           <span className="hud-rank">{String(idx + 1).padStart(2, "0")}</span>
                           <span className="hud-site-name">{formatLatLon(t.site.latDeg, t.site.lonDeg)}</span>
                           <span className="hud-best-metrics">
+                            {t.viability != null ? (
+                              <span
+                                title={
+                                  t.passProbability != null
+                                    ? `Expected viability; P(all gates pass) ${Math.round(t.passProbability * 100)}%`
+                                    : "Expected viability"
+                                }
+                              >
+                                ◎ {Math.round(t.viability)}
+                              </span>
+                            ) : null}
                             <span title="Sun lit fraction">☀ {Math.round(t.sunLitFraction * 100)}%</span>
                             <span title="Longest darkness">◐ {formatSpanHours(t.sunLongestDarkHours)}</span>
                             <span title="Earth visible fraction">⊕ {Math.round(t.earthVisibleFraction * 100)}%</span>
@@ -2199,13 +2244,22 @@ function SelenographicRiskMap({
                   ? slopeNorm
                   : elevNorm;
 
-        const [hr, hg, hb] = sampleColorRamp(stops, val);
         const shade = albedoLuma && cellIdx < albedoLuma.length ? 0.58 + 0.62 * albedoLuma[cellIdx] : 1;
         const idx = cellIdx * 4;
-        data[idx] = Math.min(255, Math.round(hr * shade));
-        data[idx + 1] = Math.min(255, Math.round(hg * shade));
-        data[idx + 2] = Math.min(255, Math.round(hb * shade));
-        data[idx + 3] = 232;
+        if (layerId === "risk") {
+          // Risk scoring scale on viability (1 - risk): red transparent -> yellow -> green solid.
+          const [hr, hg, hb, alpha] = riskScaleRgba(1 - riskNorm);
+          data[idx] = hr;
+          data[idx + 1] = hg;
+          data[idx + 2] = hb;
+          data[idx + 3] = Math.round(alpha * 255);
+        } else {
+          const [hr, hg, hb] = sampleColorRamp(stops, val);
+          data[idx] = Math.min(255, Math.round(hr * shade));
+          data[idx + 1] = Math.min(255, Math.round(hg * shade));
+          data[idx + 2] = Math.min(255, Math.round(hb * shade));
+          data[idx + 3] = 232;
+        }
       }
     }
     ctx.putImageData(img, 0, 0);

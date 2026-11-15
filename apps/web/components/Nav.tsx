@@ -86,7 +86,16 @@ export function Nav() {
     compareOpen,
     setCompareOpen,
     compareCount,
+    launchStatus,
+    setLaunchStatus,
   } = useAppState();
+
+  // An error message on LAUNCH fades after a few seconds.
+  useEffect(() => {
+    if (launchStatus.kind !== "error") return;
+    const t = window.setTimeout(() => setLaunchStatus({ kind: "idle" }), 8000);
+    return () => window.clearTimeout(t);
+  }, [launchStatus, setLaunchStatus]);
 
   // Long-term analysis has no launch: hide any trajectory and grey out LAUNCH.
   useEffect(() => {
@@ -133,16 +142,18 @@ export function Nav() {
                   ? compareOpen
                   : pathname === a.href;
           const launchOff = a.kind === "trajectory" && longTermAnalysis;
+          const waiting = a.kind === "trajectory" && launchStatus.kind === "waiting";
+          const launchError = a.kind === "trajectory" && launchStatus.kind === "error" ? launchStatus.message : null;
           const label = launchOff
             ? "Launch is off during long-term analysis (confirm a mission to launch)"
-            : a.kind === "trajectory" && trajectoryShown
-              ? "Hide trajectory"
-              : a.label;
+            : waiting
+              ? "Computing the trajectory… the launch starts when it is ready"
+              : launchError ?? (a.kind === "trajectory" && trajectoryShown ? "Hide trajectory" : a.label);
           return (
             <Link
               key={a.label}
               href={a.kind === "page" ? a.href : "/"}
-              className={`nav-main-btn${active ? " active" : ""}${launchOff ? " disabled" : ""}`}
+              className={`nav-main-btn${active ? " active" : ""}${launchOff ? " disabled" : ""}${waiting ? " waiting" : ""}${launchError ? " failed" : ""}`}
               aria-disabled={launchOff || undefined}
               aria-current={a.kind === "page" && pathname === a.href ? "page" : undefined}
               aria-pressed={a.kind === "trajectory" ? trajectoryShown : a.kind === "compare" ? compareOpen : undefined}
@@ -162,6 +173,8 @@ export function Nav() {
                 {ICONS[a.icon]}
               </svg>
               <span className="nav-main-text">{a.text}</span>
+              {waiting && <span className="nav-launch-status">Computing trajectory…</span>}
+              {launchError && <span className="nav-launch-status error">{launchError}</span>}
               {a.kind === "compare" && compareCount > 0 && (
                 <span className="nav-badge" aria-hidden="true">{compareCount}/4</span>
               )}

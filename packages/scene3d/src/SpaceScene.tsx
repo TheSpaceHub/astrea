@@ -12,6 +12,7 @@ import { Html, Line, OrbitControls } from "@react-three/drei";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as THREE from "three";
 import {
+  riskScaleRgba,
   EARTH_RADIUS_KM,
   MOON_RADIUS_KM,
   SPACE_SCENE_KM_PER_UNIT,
@@ -762,12 +763,21 @@ function createLunarLayerTexture(
                 ? slopeNorm
                 : elevNorm;
 
-      const [r, g, b] = sampleRamp(stops, val);
       const idx = cellIdx * 4;
-      data[idx] = r;
-      data[idx + 1] = g;
-      data[idx + 2] = b;
-      data[idx + 3] = 255;
+      if (layer === "risk") {
+        // Risk scoring scale on viability (1 - risk): red transparent -> yellow -> green solid.
+        const [r, g, b, alpha] = riskScaleRgba(1 - riskNorm);
+        data[idx] = r;
+        data[idx + 1] = g;
+        data[idx + 2] = b;
+        data[idx + 3] = Math.round(alpha * 255);
+      } else {
+        const [r, g, b] = sampleRamp(stops, val);
+        data[idx] = r;
+        data[idx + 1] = g;
+        data[idx + 2] = b;
+        data[idx + 3] = 255;
+      }
     }
   }
   gCtx.putImageData(img, 0, 0);
@@ -870,6 +880,23 @@ function drawLayerDecorations(ctx: CanvasRenderingContext2D, w: number, h: numbe
     ctx.arc(sx, sy, 5, 0, Math.PI * 2);
     ctx.stroke();
   }
+}
+
+/**
+ * After one sidereal month the real Moon does not return exactly to its start (the orbit precesses
+ * and its distance changes), which leaves the ring open. Pull the points toward `target` with a
+ * weight that is ~0 for the first half and reaches 1 at the last point, so the ring closes while
+ * the part right after the start (where the Moon is during a stay) is left on the true path.
+ */
+function closeLoop(points: Vec3[], target: Vec3): Vec3[] {
+  const n = points.length;
+  if (n < 2) return points;
+  const last = points[n - 1];
+  const gap: Vec3 = [target[0] - last[0], target[1] - last[1], target[2] - last[2]];
+  return points.map((p, i) => {
+    const w = Math.pow(i / (n - 1), 3);
+    return [p[0] + gap[0] * w, p[1] + gap[1] * w, p[2] + gap[2] * w];
+  });
 }
 
 /** Smooth orbital radius blending between departure radius `ra` and arrival radius `rb` over central angle `omega`. */
@@ -2537,21 +2564,49 @@ export function SpaceScene({
     const v = new THREE.Vector3().crossVectors(n, u).normalize();
     const omega = Math.acos(THREE.MathUtils.clamp(u.dot(w), -1, 1));
 
+    // The ring is the Moon's real path (ephemeris, one sidereal month), so wherever the Moon is
+    // drawn from the ephemeris (before launch, after landing, during the stay) it sits on the line.
+    // During the flight the Moon glides on slerpOrbitPosition(departure -> arrival); that stretch
+    // of the ring uses the same curve, so the flying Moon stays on it too.
+    const SIDEREAL_MS = 27.321661 * 86_400_000;
     const pts: Vec3[] = [];
-    const segments = 240;
-    for (let i = 0; i <= segments; i++) {
-      const theta = (i / segments) * Math.PI * 2;
-      const r = orbitRadiusAtAngle(theta, ra, rb, omega);
-      const c = Math.cos(theta);
-      const s = Math.sin(theta);
-      pts.push([
-        r * (c * u.x + s * v.x),
-        r * (c * u.y + s * v.y),
-        r * (c * u.z + s * v.z),
-      ]);
+    const arrMs = trajectory ? Date.parse(trajectory.arrivalUtc) : NaN;
+    if (trajectory && arrivalMoonPos && Number.isFinite(arrMs) && arrMs > depMs) {
+      const transitSegs = 60;
+      for (let i = 0; i <= transitSegs; i++) {
+        pts.push(slerpOrbitPosition(departureMoonPos, arrivalMoonPos, i / transitSegs));
+      }
+      const restSegs = 220;
+      const endMs = depMs + SIDEREAL_MS;
+      const rest: Vec3[] = [];
+      for (let k = 1; k <= restSegs; k++) {
+        const m = moonAt(arrMs + (k / restSegs) * (endMs - arrMs));
+        if (m) rest.push(eciToScene(m.moonPosKm));
+      }
+      pts.push(...closeLoop(rest, departureMoonPos));
+    } else {
+      const startMs = currentMs !== null && Number.isFinite(currentMs) ? currentMs : depMs;
+      const segs = 280;
+      const ring: Vec3[] = [];
+      for (let k = 0; k <= segs; k++) {
+        const m = moonAt(startMs + (k / segs) * SIDEREAL_MS);
+        if (m) ring.push(eciToScene(m.moonPosKm));
+      }
+      pts.push(...(ring.length > 1 ? closeLoop(ring, ring[0]) : ring));
+    }
+    if (pts.length < 2) {
+      // No ephemeris at all: fall back to the blended ring through the two known points.
+      const segments = 240;
+      for (let i = 0; i <= segments; i++) {
+        const theta = (i / segments) * Math.PI * 2;
+        const r = orbitRadiusAtAngle(theta, ra, rb, omega);
+        const c = Math.cos(theta);
+        const s = Math.sin(theta);
+        pts.push([r * (c * u.x + s * v.x), r * (c * u.y + s * v.y), r * (c * u.z + s * v.z)]);
+      }
     }
     return { orbitPoints: pts, orbitNormal: [n.x, n.y, n.z] as Vec3 };
-  }, [departureMoonPos, arrivalMoonPos, trajectory, sample, moonAt]);
+  }, [departureMoonPos, arrivalMoonPos, trajectory, sample, moonAt, currentMs]);
 
   const arrivalSitePos = useMemo(() => {
     const s = selectedPoint ?? (selectedSiteId ? sites.find((site) => site.id === selectedSiteId) : undefined);

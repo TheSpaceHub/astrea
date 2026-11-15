@@ -272,6 +272,46 @@ nav.side-nav.floating .nav-main-text {
   color: #fbbf24;
 }
 
+/* LAUNCH status: pulsing while the trajectory is computed; a message to the right of the square. */
+.nav-main-btn.waiting {
+  animation: nav-wait 1.2s ease-in-out infinite;
+}
+
+@keyframes nav-wait {
+  50% {
+    border-color: rgba(251, 191, 36, 0.8);
+  }
+}
+
+.nav-main-btn.failed {
+  border-color: rgba(239, 68, 68, 0.8);
+}
+
+.nav-launch-status {
+  position: absolute;
+  left: calc(100% + 12px);
+  top: 50%;
+  transform: translateY(-50%);
+  width: max-content;
+  max-width: 260px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(8, 11, 18, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #e8edf3;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: normal;
+  pointer-events: none;
+}
+
+.nav-launch-status.error {
+  border-color: rgba(239, 68, 68, 0.6);
+  color: #fca5a5;
+}
+
 /* LAUNCH during long-term analysis: greyed out, no hover. */
 .nav-main-btn.disabled,
 .nav-main-btn.disabled:hover {

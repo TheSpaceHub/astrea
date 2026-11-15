@@ -160,6 +160,7 @@ class MissionConstraints(Model):
     minEarthFraction: Optional[float] = Field(None, ge=0, le=1)
     maxBlackoutHours: Optional[float] = Field(None, ge=0)
     maxSlopeDeg: Optional[float] = Field(None, gt=0, le=90)  # maps only: skip cells with no flatter 60 m pixel
+    maxRoughnessM: Optional[float] = Field(None, gt=0)  # maps only: roughness limit of the viability layers
 
 
 class MissionSiteRequest(Model):
@@ -192,9 +193,16 @@ class LandableAt(Model):
     landablePct: float  # share of the cell's 59/60 m pixels at or below maxSlopeDeg
 
 
+class SurfaceAt(Model):
+    slopeMeanDeg: Optional[float] = None
+    slopeMaxDeg: Optional[float] = None
+    roughnessM: Optional[float] = None  # RMS height about the cell's best-fit plane
+
+
 class MissionSiteResponse(Model):
     site: LatLon  # centre of the 1 km grid cell used
     heightM: float
+    surface: Optional[SurfaceAt] = None  # the cell's slope and roughness (step 15 --surface), when present
     startUtc: str
     endUtc: str
     skyline: SkylineInfo
@@ -213,7 +221,7 @@ class MapRegion(Model):
 
 MapLayer = Literal["pass", "passSun", "passDark", "passEarth", "passBlackout", "passSlope",
                    "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours",
-                   "slopeMeanDeg", "slopeMaxDeg", "roughnessM"]
+                   "slopeMeanDeg", "slopeMaxDeg", "roughnessM", "viability", "passProbability"]
 
 
 class MissionMapRequest(Model):
@@ -225,6 +233,9 @@ class MissionMapRequest(Model):
     top: int = Field(20, ge=0, le=200)
     spacingKm: float = Field(10, gt=0)
     maxImageWidth: int = Field(2048, ge=64, le=11520)
+    # standard deviation of the normal landing dispersion, metres; the viability layers are its
+    # expectation (none: each cell on its own)
+    landingSigmaM: Optional[float] = Field(None, gt=0)
 
 
 class MissionLongTermRequest(Model):
@@ -236,6 +247,7 @@ class MissionLongTermRequest(Model):
     top: int = Field(20, ge=0, le=200)
     spacingKm: float = Field(10, gt=0)
     maxImageWidth: int = Field(2048, ge=64, le=11520)
+    landingSigmaM: Optional[float] = Field(None, gt=0)  # as MissionMapRequest
 
 
 class MapLegend(Model):
@@ -260,6 +272,7 @@ class MapCells(Model):
     total: int
     passing: int
     excludedBySlope: int
+    viable: Optional[int] = None  # cells with expected viability > 0 (when viability layers were made)
 
 
 class TopSite(Model):
@@ -268,6 +281,8 @@ class TopSite(Model):
     sunLongestDarkHours: float
     earthVisibleFraction: float
     earthLongestBlackoutHours: float
+    viability: Optional[float] = None        # expected viability 0-100 under the landing dispersion
+    passProbability: Optional[float] = None  # probability of touching down in a passing cell
 
 
 class MissionMapResponse(Model):
@@ -285,6 +300,7 @@ class MissionMapResponse(Model):
     backend: str
     seconds: float
     topSites: list[TopSite]
+    landingSigmaM: Optional[float] = None  # the dispersion the viability layers were averaged over
 
 
 # ---- /risk
