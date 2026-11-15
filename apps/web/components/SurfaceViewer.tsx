@@ -221,13 +221,13 @@ function SurfaceViewer() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      backToGlobe(null);
+      backToGlobe();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  function backToGlobe(_nextMode?: "pip" | null) {
+  function backToGlobe() {
     setSurfaceMode(null);
     if (pathname !== "/") router.push("/");
   }
@@ -334,7 +334,7 @@ function SurfaceViewer() {
         <TimeSlider index={i} count={n} utc={sample?.utc} compact={isMobile} onChange={setTimeIndex} />
       </div>
       <div className={`${styles.fullActions} ${isMobile ? styles.fullActionsMobile : ""}`}>
-        <button type="button" className={styles.exit} onClick={() => backToGlobe(null)} aria-label="Exit" title="Exit">
+        <button type="button" className={styles.exit} onClick={backToGlobe} aria-label="Exit" title="Exit">
           ←
         </button>
         {isMobile && (

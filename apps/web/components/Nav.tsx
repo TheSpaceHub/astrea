@@ -9,6 +9,14 @@ import { BrandLogo } from "./BrandLogo";
 
 /** Line icons for the nav squares, 24px grid, drawn with currentColor. */
 const ICONS = {
+  compare: (
+    <>
+      {/* Two side-by-side columns with rows: a comparison table. */}
+      <rect x="3.5" y="5" width="7.5" height="14" rx="1.5" />
+      <rect x="13" y="5" width="7.5" height="14" rx="1.5" />
+      <path d="M5.5 9h3.5M5.5 12h3.5M5.5 15h3.5M15 9h3.5M15 12h3.5M15 15h3.5" />
+    </>
+  ),
   mission: (
     <>
       <rect x="5" y="4" width="14" height="17" rx="2" />
@@ -51,12 +59,14 @@ const ICONS = {
 type Action =
   | { kind: "mission"; label: string; text: string; icon: keyof typeof ICONS }
   | { kind: "trajectory"; label: string; text: string; icon: keyof typeof ICONS }
+  | { kind: "compare"; label: string; text: string; icon: keyof typeof ICONS }
   | { kind: "page"; href: string; label: string; text: string; icon: keyof typeof ICONS };
 
 const MAIN_ACTIONS: readonly Action[] = [
   { kind: "mission", label: "Mission setup", text: "Mission", icon: "mission" },
   { kind: "trajectory", label: "Show trajectory", text: "Launch", icon: "launch" },
   { kind: "page", href: "/explore", label: "Stand on the Moon", text: "Stand", icon: "surface" },
+  { kind: "compare", label: "Compare sites", text: "Compare", icon: "compare" },
   { kind: "page", href: "/learn", label: "Learn", text: "Learn", icon: "learn" },
 ];
 
@@ -73,6 +83,9 @@ export function Nav() {
     trajectoryShown,
     setTrajectoryShown,
     longTermAnalysis,
+    compareOpen,
+    setCompareOpen,
+    compareCount,
   } = useAppState();
 
   // Long-term analysis has no launch: hide any trajectory and grey out LAUNCH.
@@ -116,7 +129,9 @@ export function Nav() {
               ? vehicleModalOpen
               : a.kind === "trajectory"
                 ? trajectoryShown
-                : pathname === a.href;
+                : a.kind === "compare"
+                  ? compareOpen
+                  : pathname === a.href;
           const launchOff = a.kind === "trajectory" && longTermAnalysis;
           const label = launchOff
             ? "Launch is off during long-term analysis (confirm a mission to launch)"
@@ -130,8 +145,16 @@ export function Nav() {
               className={`nav-main-btn${active ? " active" : ""}${launchOff ? " disabled" : ""}`}
               aria-disabled={launchOff || undefined}
               aria-current={a.kind === "page" && pathname === a.href ? "page" : undefined}
-              aria-pressed={a.kind === "trajectory" ? trajectoryShown : undefined}
-              onClick={a.kind === "mission" ? openMission : a.kind === "trajectory" ? toggleTrajectory : undefined}
+              aria-pressed={a.kind === "trajectory" ? trajectoryShown : a.kind === "compare" ? compareOpen : undefined}
+              onClick={
+                a.kind === "mission"
+                  ? openMission
+                  : a.kind === "trajectory"
+                    ? toggleTrajectory
+                    : a.kind === "compare"
+                      ? () => setCompareOpen(!compareOpen)
+                      : undefined
+              }
               aria-label={label}
               title={label}
             >
@@ -139,6 +162,9 @@ export function Nav() {
                 {ICONS[a.icon]}
               </svg>
               <span className="nav-main-text">{a.text}</span>
+              {a.kind === "compare" && compareCount > 0 && (
+                <span className="nav-badge" aria-hidden="true">{compareCount}/4</span>
+              )}
             </Link>
           );
         })}
