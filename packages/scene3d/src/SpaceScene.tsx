@@ -860,10 +860,12 @@ function drawLayerDecorations(ctx: CanvasRenderingContext2D, w: number, h: numbe
 }
 
 /**
- * Close a one-month ring whose two ends do not quite meet: both ends move halfway toward each other,
- * with weights that are ~0 over the middle half, so only the stretch far from the centre changes.
+ * Close a one-month ring whose two ends do not quite meet: both ends move halfway toward each other.
+ * Points with index fraction in [pinFrom, pinTo] stay exactly where they are (the flight's stretch,
+ * so the ring keeps lying on the Moon's trail); the shift grows as a cubic toward each end.
+ * Without a pinned stretch the middle point is the only fixed one, as before.
  */
-function closeLoopBothEnds(points: Vec3[]): Vec3[] {
+function closeLoopBothEnds(points: Vec3[], pinFrom = 0.5, pinTo = 0.5): Vec3[] {
   const n = points.length;
   if (n < 2) return points;
   const a = points[0];
@@ -871,10 +873,14 @@ function closeLoopBothEnds(points: Vec3[]): Vec3[] {
   const half: Vec3 = [(b[0] - a[0]) / 2, (b[1] - a[1]) / 2, (b[2] - a[2]) / 2];
   return points.map((p, i) => {
     const s = i / (n - 1);
-    const w = s < 0.5 ? Math.pow(1 - 2 * s, 3) : -Math.pow(2 * s - 1, 3);
+    const w =
+      s < pinFrom ? Math.pow((pinFrom - s) / pinFrom, 3) : s > pinTo ? -Math.pow((s - pinTo) / (1 - pinTo), 3) : 0;
     return [p[0] + half[0] * w, p[1] + half[1] * w, p[2] + half[2] * w];
   });
 }
+
+/** Segments of the Moon's trail over the flight; the orbit ring samples the same instants. */
+const MOON_TRAIL_SEGS = 96;
 
 /** Largest gap between ephemeris samples that is interpolated (see moonAt); wider gaps use the model. */
 const MAX_SAMPLE_GAP_MS = 3 * 3_600_000;
@@ -2534,20 +2540,45 @@ export function SpaceScene({
         : Date.parse("2027-03-01T00:00:00Z");
     const centerMs = orbitCenterUtc ? Date.parse(orbitCenterUtc) : depMs;
     const startMs = (Number.isFinite(centerMs) ? centerMs : depMs) - SIDEREAL_MS / 2;
+    const endMs = startMs + SIDEREAL_MS;
     const segs = 280;
-    const ring: Vec3[] = [];
+    // During the flight the ring is sampled at exactly the trail's instants and is not moved by the
+    // loop closing, so the Moon's trail lies on it instead of cutting slightly different chords.
+    const arrMs = trajectory ? Date.parse(trajectory.arrivalUtc) : NaN;
+    const splice = isDynamicSolver && depMs > startMs && arrMs < endMs && arrMs > depMs;
+    const times: number[] = [];
     for (let k = 0; k <= segs; k++) {
-      const m = moonAt(startMs + (k / segs) * SIDEREAL_MS);
-      if (m) ring.push(eciToScene(m.moonPosKm));
+      const t = startMs + (k / segs) * SIDEREAL_MS;
+      if (splice && t >= depMs && t <= arrMs) continue;
+      if (splice && t > arrMs && (times.length === 0 || times[times.length - 1] < depMs)) {
+        for (let i = 0; i <= MOON_TRAIL_SEGS; i++) times.push(depMs + (i / MOON_TRAIL_SEGS) * (arrMs - depMs));
+      }
+      times.push(t);
     }
-    const pts = ring.length > 1 ? closeLoopBothEnds(ring) : ring;
+    const ring: Vec3[] = [];
+    let pinFrom = -1;
+    let pinTo = -1;
+    for (const t of times) {
+      const m = moonAt(t);
+      if (!m) continue;
+      if (splice && t >= depMs && pinFrom < 0) pinFrom = ring.length;
+      if (splice && t <= arrMs) pinTo = ring.length;
+      ring.push(eciToScene(m.moonPosKm));
+    }
+    const last = Math.max(1, ring.length - 1);
+    const pts =
+      ring.length > 1
+        ? pinFrom > 0 && pinTo > pinFrom && pinTo < last
+          ? closeLoopBothEnds(ring, pinFrom / last, pinTo / last)
+          : closeLoopBothEnds(ring)
+        : ring;
     const a = new THREE.Vector3(...(pts[0] ?? [384.4, 0, 0]));
     const b = new THREE.Vector3(...(pts[Math.floor(pts.length / 4)] ?? [0, 0, 384.4]));
     const n = new THREE.Vector3().crossVectors(a, b);
     if (n.lengthSq() < 1e-6) n.set(0, 1, 0);
     n.normalize();
     return { orbitPoints: pts, orbitNormal: [n.x, n.y, n.z] as Vec3 };
-  }, [trajectory, sample, moonAt, orbitCenterUtc]);
+  }, [trajectory, sample, moonAt, orbitCenterUtc, isDynamicSolver]);
 
   const arrivalSitePos = useMemo(() => {
     const s = selectedPoint ?? (selectedSiteId ? sites.find((site) => site.id === selectedSiteId) : undefined);
@@ -2570,14 +2601,16 @@ export function SpaceScene({
   }, [arrivalMoonPos, arrivalSitePos, arrivalQuaternion]);
 
   const lunarTraveledLineObj = useMemo(() => {
-    if (!trajectory || !arrivalMoonPos) return null;
+    // Only the ephemeris trail matches the blue ring; the placeholder solver's guess is not drawn.
+    if (!trajectory || !arrivalMoonPos || !isDynamicSolver) return null;
     const pts: THREE.Vector3[] = [];
-    const segs = 96;
+    const segs = MOON_TRAIL_SEGS;
     const depMs = Date.parse(trajectory.departureUtc);
     const arrMs = Date.parse(trajectory.arrivalUtc);
     for (let i = 0; i <= segs; i++) {
-      const m = isDynamicSolver ? moonAt(depMs + (i / segs) * (arrMs - depMs)) : null;
-      const p = m ? eciToScene(m.moonPosKm) : slerpOrbitPosition(departureMoonPos, arrivalMoonPos, i / segs);
+      const m = moonAt(depMs + (i / segs) * (arrMs - depMs));
+      if (!m) return null; // a gap in the ephemeris: no trail rather than one off the ring
+      const p = eciToScene(m.moonPosKm);
       pts.push(new THREE.Vector3(p[0], p[1], p[2]));
     }
     const geom = new THREE.BufferGeometry().setFromPoints(pts);
