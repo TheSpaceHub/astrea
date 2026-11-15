@@ -193,6 +193,9 @@ interface AppState {
   setSurfaceMode(mode: SurfaceMode): void;
   landingPending: boolean;
   setLandingPending(pending: boolean): void;
+  /** True while a launched trajectory is drawn; the New Launch square shows inverted and hides it on click. */
+  trajectoryShown: boolean;
+  setTrajectoryShown(shown: boolean): void;
   homeResetCount: number;
   resetToHome(): void;
   resetView(): void;
@@ -216,6 +219,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [showRiskOverlay3D, setShowRiskOverlay3D] = useState(false);
   const [surfaceMode, setSurfaceMode] = useState<SurfaceMode>(null);
   const [landingPending, setLandingPending] = useState(false);
+  const [trajectoryShown, setTrajectoryShown] = useState(false);
   const [homeResetCount, setHomeResetCount] = useState(0);
 
   // ---- mission inputs ----
@@ -340,6 +344,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setVehicleModalOpen(false);
     setSurfaceMode(null);
     setLandingPending(false);
+    setTrajectoryShown(false);
     setHomeResetCount((c) => c + 1);
   }, []);
 
@@ -350,6 +355,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setVehicleModalOpen(false);
     setSurfaceMode(null);
     setLandingPending(false);
+    setTrajectoryShown(false);
     setInputs((s) => ({ ...DEFAULT_INPUTS, point: s.point }));
     setHomeResetCount((c) => c + 1);
   }, [setLaunchVehicle]);
@@ -396,6 +402,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setSurfaceMode,
       landingPending,
       setLandingPending,
+      trajectoryShown,
+      setTrajectoryShown,
       homeResetCount,
       resetToHome,
       resetView,
@@ -427,6 +435,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       showRiskOverlay3D,
       surfaceMode,
       landingPending,
+      trajectoryShown,
       homeResetCount,
       resetToHome,
       resetView,
