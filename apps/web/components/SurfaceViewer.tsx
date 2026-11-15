@@ -148,19 +148,31 @@ function SurfaceViewer() {
     setLocalUtc(viewUtc);
   }, [viewUtc]);
 
+  const scrubRafRef = useRef<number | null>(null);
+  const pendingUtcRef = useRef<string | null>(null);
+
   useEffect(() => () => {
     if (commitTimerRef.current !== null) window.clearTimeout(commitTimerRef.current);
+    if (scrubRafRef.current !== null) window.cancelAnimationFrame(scrubRafRef.current);
   }, []);
 
   const samples = eph.samples;
   const n = samples.length;
-  // The sample shown is the one nearest the local scrub time (60fps without app-wide re-renders).
+  // The sample shown is the one nearest the local scrub time (1 update per animation frame).
   const i = n ? (nearestIndex(samples, localUtc) ?? 0) : 0;
   const sample = samples[i] ?? null;
   const setTimeIndex = (k: number) => {
     const s = samples[Math.max(0, Math.min(n - 1, k))];
     if (!s) return;
-    setLocalUtc(s.utc);
+    pendingUtcRef.current = s.utc;
+    if (scrubRafRef.current === null) {
+      scrubRafRef.current = window.requestAnimationFrame(() => {
+        scrubRafRef.current = null;
+        if (pendingUtcRef.current !== null) {
+          setLocalUtc(pendingUtcRef.current);
+        }
+      });
+    }
     if (commitTimerRef.current !== null) window.clearTimeout(commitTimerRef.current);
     commitTimerRef.current = window.setTimeout(() => {
       commitTimerRef.current = null;
