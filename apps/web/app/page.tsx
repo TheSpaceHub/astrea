@@ -1334,17 +1334,13 @@ export default function HomePage() {
                     <div
                       key={s.id}
                       className={`hud-site-row hud-site-click ${s.id === site.id ? "selected" : ""}`}
-                      title={`${s.name} · click to select and copy coordinates`}
+                      title={`${s.name} · click to copy coordinates`}
                       role="button"
                       tabIndex={0}
-                      onClick={() => {
-                        setSiteId(s.id);
-                        copyCoords(s.id, s.latDeg, s.lonDeg);
-                      }}
+                      onClick={() => copyCoords(s.id, s.latDeg, s.lonDeg)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
-                          setSiteId(s.id);
                           copyCoords(s.id, s.latDeg, s.lonDeg);
                         }
                       }}
@@ -1533,17 +1529,13 @@ export default function HomePage() {
                         <div
                           key={`${t.site.latDeg},${t.site.lonDeg}`}
                           className={`hud-site-row hud-best-row hud-site-click ${selected ? "selected" : ""}`}
-                          title={`${formatLatLon(t.site.latDeg, t.site.lonDeg)} · click to select and copy coordinates`}
+                          title={`${formatLatLon(t.site.latDeg, t.site.lonDeg)} · click to copy coordinates`}
                           role="button"
                           tabIndex={0}
-                          onClick={() => {
-                            selectPoint(t.site);
-                            copyCoords(`best-${idx}`, t.site.latDeg, t.site.lonDeg);
-                          }}
+                          onClick={() => copyCoords(`best-${idx}`, t.site.latDeg, t.site.lonDeg)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter" || e.key === " ") {
                               e.preventDefault();
-                              selectPoint(t.site);
                               copyCoords(`best-${idx}`, t.site.latDeg, t.site.lonDeg);
                             }
                           }}
