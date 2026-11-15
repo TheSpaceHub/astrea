@@ -19,6 +19,12 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY tools_download_kernels.py .
 
+# The spacecraft catalog lives outside services/api (packages/catalog/src/spacecraft.json), so the
+# build context cannot reach it: deploy-cloudrun.sh copies it to app/spacecraft.json first. Without
+# it /trajectory and /risk would fail at runtime, so refuse to build instead.
+RUN test -f app/spacecraft.json || (echo "app/spacecraft.json missing: deploy with services/api/deploy-cloudrun.sh" >&2; exit 1)
+ENV LUNAR_SPACECRAFT_CATALOG=/app/app/spacecraft.json
+
 # ~45 MB DE440s + lunar frame kernels (NAIF)
 RUN python tools_download_kernels.py
 

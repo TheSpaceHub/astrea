@@ -53,6 +53,13 @@ put the API URL in the web project's `NEXT_PUBLIC_API_URL`. Any other host works
 install requirements, run the kernel tool at build time, start
 `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
 
+Deploying (Cloud Run, the backup behind the web app's `NEXT_PUBLIC_BACKUP_API_URL`): run
+`services/api/deploy-cloudrun.sh [service] [region]` (defaults `lunar-planner-api us-central1`,
+needs `gcloud auth login`). It copies the spacecraft catalog into the image and points
+`LUNAR_SPACECRAFT_CATALOG` at it; a plain `gcloud run deploy --source services/api` stops at
+build time because the catalog is outside this folder. The backup has no terrain data, so the
+`/mission/*` endpoints answer 503 there.
+
 Runtime behaviour: missing kernels give 503, times outside 1850-01-01..2150-01-01 give 422.
 `LUNAR_HORIZONS_FALLBACK=1` makes /ephemeris query JPL Horizons when kernels are missing (one HTTP
 request per body per sample; for local use only).
