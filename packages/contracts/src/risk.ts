@@ -191,6 +191,57 @@ export function evaluateLandingRisk(
 }
 
 /**
+ * Infer worst slope in the accuracy disk from the landable% curve:
+ * landablePct(X) = fraction of disk with slope ≤ X → worst ≈ X where landable ≈ 99%.
+ */
+export function slopeWorstFromLandable(
+  landable: readonly { maxSlopeDeg: number; landablePct: number }[],
+): number {
+  const sorted = [...landable].sort((a, b) => a.maxSlopeDeg - b.maxSlopeDeg);
+  if (sorted.length === 0) return 0;
+  const target = 99;
+  for (let i = 0; i < sorted.length; i++) {
+    const b = sorted[i]!;
+    if (b.landablePct >= target) {
+      if (i === 0) return b.maxSlopeDeg;
+      const a = sorted[i - 1]!;
+      const span = b.landablePct - a.landablePct;
+      const t = span <= 1e-9 ? 1 : (target - a.landablePct) / span;
+      return a.maxSlopeDeg + t * (b.maxSlopeDeg - a.maxSlopeDeg);
+    }
+  }
+  return sorted[sorted.length - 1]!.maxSlopeDeg;
+}
+
+export interface MissionSiteLike {
+  sun: { longestHiddenHours: number; visibleFraction: number };
+  earth: { longestHiddenHours: number; visibleFraction: number };
+  landable?: readonly { maxSlopeDeg: number; landablePct: number }[] | null;
+  skyline?: { maxDeg: number; minDeg: number };
+}
+
+/**
+ * Build risk measurements from live `/mission/site` (Sun/Earth gaps + DEM landable curve).
+ * Roughness is not in that payload yet → soft estimate from slope so the gate stays defined.
+ */
+export function measurementsFromMissionSite(
+  site: MissionSiteLike,
+  limits: LandingRiskLimits,
+): RiskFactorMeasurement {
+  const slopeWorstDeg = site.landable?.length
+    ? slopeWorstFromLandable(site.landable)
+    : Math.max(0, -(site.skyline?.minDeg ?? 0));
+  // Heuristic until a roughness raster is exposed: ~2 cm per degree of worst slope, capped.
+  const roughnessWorstM = Math.min(limits.maxRoughnessM * 1.5, Math.max(0.02, slopeWorstDeg * 0.02));
+  return {
+    slopeWorstDeg,
+    roughnessWorstM,
+    maxDarkGapHours: site.sun.longestHiddenHours,
+    maxNoEarthGapHours: site.earth.longestHiddenHours,
+  };
+}
+
+/**
  * Synthetic factor measurements for UI/pipeline stubs until real DEM + ephemeris exist.
  * South-polar sites look better; equatorial look worse. Deterministic from lat/lon.
  */

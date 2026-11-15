@@ -5,7 +5,9 @@ import {
   evaluateLandingRisk,
   marginScore,
   maxContinuousGapHours,
+  measurementsFromMissionSite,
   RISK_WEIGHTS,
+  slopeWorstFromLandable,
 } from "../src/risk";
 
 const limits = {
@@ -79,5 +81,34 @@ describe("risk scoring", () => {
       return ok.reduce((a, b) => a + b, 0) / ok.length;
     };
     expect(mean(loose.values)).toBeGreaterThan(mean(tight.values));
+  });
+
+  it("slopeWorstFromLandable interpolates to ~99% landable", () => {
+    const worst = slopeWorstFromLandable([
+      { maxSlopeDeg: 5, landablePct: 67 },
+      { maxSlopeDeg: 8, landablePct: 96 },
+      { maxSlopeDeg: 10, landablePct: 100 },
+    ]);
+    expect(worst).toBeGreaterThan(8);
+    expect(worst).toBeLessThanOrEqual(10);
+  });
+
+  it("measurementsFromMissionSite uses Sun/Earth gaps and landable curve", () => {
+    const m = measurementsFromMissionSite(
+      {
+        sun: { longestHiddenHours: 13.1, visibleFraction: 0.8 },
+        earth: { longestHiddenHours: 0, visibleFraction: 1 },
+        landable: [
+          { maxSlopeDeg: 5, landablePct: 67 },
+          { maxSlopeDeg: 8, landablePct: 96 },
+          { maxSlopeDeg: 10, landablePct: 100 },
+        ],
+      },
+      limits,
+    );
+    expect(m.maxDarkGapHours).toBeCloseTo(13.1);
+    expect(m.maxNoEarthGapHours).toBe(0);
+    expect(m.slopeWorstDeg).toBeGreaterThan(8);
+    expect(m.roughnessWorstM).toBeGreaterThan(0);
   });
 });

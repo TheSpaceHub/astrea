@@ -1,7 +1,7 @@
 "use client";
 /**
- * Home: Unobstructed full-screen 3D Moon/Earth/Sun view with an aerospace-grade
- * telemetry HUD, launch window selector, 2D/3D selenographic risk map, and simulation dock.
+ * Home: full-screen 3D Moon with Sites/Layers panel. Landing viability uses
+ * contracts/risk.ts gates + margins (also POST /risk); globe keeps existing overlays.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sites, siteById, spacecraftById } from "@lunar/catalog";
@@ -10,11 +10,23 @@ import {
   bodiesTrack,
   bodiesTrackUtcs,
   moonAtUtcMs,
+  DEFAULT_LANDING_LIMITS,
+  evaluateLandingRisk,
+  landingLimitsFromSpacecraft,
+  measurementsFromMissionSite,
+  MISSION_WINDOW_MAX_DAYS,
+  placeholderMeasurements,
+  RISK_WEIGHTS,
   type BodiesResponse,
   type EphemerisResponse,
+  type LandingRiskLimits,
+  type LandingRiskResult,
   type LatLon,
   type Layer,
   type LaunchWindowsResponse,
+  type MissionMapResponse,
+  type MissionSiteResponse,
+  type RiskEvaluateResponse,
   type Site,
   type TrajectoryResponse,
 } from "@lunar/contracts";
@@ -28,15 +40,15 @@ import { liftoffTWR } from "@/data/rocketsData";
 import { fmtEn } from "@/data/rocketsDataEn";
 import {
   stayBodiesUtcs,
-  DEFAULT_RISK_WEIGHTS,
   DEFAULT_STAY_END_DATE,
   DEFAULT_STAY_START_DATE,
   FIXED_LAUNCH_SITE,
+  LIVE_METRIC_GRADIENT_CSS,
   RISK_LAYER_OPTIONS,
   SITE_CATEGORY_LABELS,
+  type RiskLayerMeta,
   computeSiteScore,
   computeStayWindowMetrics,
-  type ComputedSiteScore,
 } from "@/lib/mission-data";
 
 type PanelTab = "sites" | "risk";
@@ -65,7 +77,7 @@ const SHORT_LAYER_LABELS: Record<Layer["id"], string> = {
   illumination: "Solar",
   earth_visibility: "Earth DTE",
   slope: "Slope",
-  roughness: "Roughness",
+  roughness: "Rough",
   elevation: "Elevation",
 };
 
@@ -75,10 +87,44 @@ function formatLatLon(latDeg: number, lonDeg: number): string {
   return `${latStr} · ${lonStr}`;
 }
 
-function getScoreStroke(level: ComputedSiteScore["riskLevel"]): string {
-  if (level === "LOW") return "#94d2bd";
-  if (level === "MODERATE") return "#d6c7a1";
+const PASS_LEGEND_LABELS: Record<string, string> = {
+  pass: "meets all limits",
+  fail: "fails a limit",
+  tooSteep: "too steep",
+};
+
+function formatLegendValue(v: number | null | undefined): string {
+  if (v == null) return "";
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
+function getScoreStroke(viability: number, suitable: boolean): string {
+  if (!suitable || viability <= 0) return "#d98a82";
+  if (viability >= 70) return "#94d2bd";
+  if (viability >= 40) return "#d6c7a1";
   return "#d98a82";
+}
+
+function craftLandingLimits(
+  craft: ReturnType<typeof spacecraftById>,
+): LandingRiskLimits {
+  return craft
+    ? landingLimitsFromSpacecraft(craft)
+    : {
+        batteryAutonomyHours: DEFAULT_LANDING_LIMITS.batteryAutonomyHours,
+        maxCommsOutageHours: DEFAULT_LANDING_LIMITS.maxCommsOutageHours,
+        maxLandingSlopeDeg: DEFAULT_LANDING_LIMITS.maxLandingSlopeDeg,
+        maxRoughnessM: DEFAULT_LANDING_LIMITS.maxRoughnessM,
+        landingAccuracyM: DEFAULT_LANDING_LIMITS.landingAccuracyM,
+      };
+}
+
+/** Same gates + weighted margins as POST /risk (contracts/risk.ts). */
+function scoreLandingRisk(
+  site: Site,
+  limits: LandingRiskLimits,
+): LandingRiskResult {
+  return evaluateLandingRisk(limits, placeholderMeasurements(site.latDeg, site.lonDeg, limits));
 }
 
 interface LiveFlightTelemetry {
@@ -246,8 +292,6 @@ export default function HomePage() {
     customVehicle,
     setVehicleModalOpen,
     launchVehicle,
-    riskWeights,
-    setRiskWeights,
     activeLayerId,
     setActiveLayerId,
     stayStartDate,
@@ -290,7 +334,7 @@ export default function HomePage() {
       .then((r) => {
         if (alive) setLaunchOpportunity(r);
       })
-      .catch(console.error);
+      .catch(console.warn);
     return () => {
       alive = false;
     };
@@ -380,7 +424,10 @@ export default function HomePage() {
       .then((r) => {
         if (alive) setBodies(r);
       })
-      .catch(console.error);
+      .catch(() => {
+        // Live API blip / CORS — keep prior bodies; avoid Next.js console-error overlay.
+        if (alive) setBodies(null);
+      });
     return () => {
       alive = false;
     };
@@ -399,7 +446,9 @@ export default function HomePage() {
       .then((r) => {
         if (alive) setMoonTrack(r);
       })
-      .catch(console.error);
+      .catch(() => {
+        if (alive) setMoonTrack(null);
+      });
     return () => {
       alive = false;
     };
@@ -418,7 +467,7 @@ export default function HomePage() {
       .then((r) => {
         if (alive) setEph(r);
       })
-      .catch(console.error);
+      .catch(console.warn);
     return () => {
       alive = false;
     };
@@ -470,7 +519,7 @@ export default function HomePage() {
           setTraj(res);
         })
         .catch((err) => {
-          console.error(err);
+          console.warn(err);
           if (!cancelled) setTraj(null);
         })
         .finally(() => {
@@ -526,33 +575,224 @@ export default function HomePage() {
     return () => cancelAnimationFrame(rafId);
   }, [playing, speed]);
 
-  const allRankedSites = useMemo(
-    () =>
-      sites
-        .map((s) => ({
-          site: s,
-          score: computeSiteScore(s, riskWeights, 0, vehicleMaxSlope, {
-            startDate: stayStartDate,
-            endDate: stayEndDate,
-          }),
-        }))
-        .sort((a, b) => b.score.totalScore - a.score.totalScore),
-    [riskWeights, vehicleMaxSlope, stayStartDate, stayEndDate],
+  const landingLimits = useMemo(() => craftLandingLimits(activePreset), [activePreset]);
+  const surfaceStayHours = stayMetrics.stayDays * 24;
+
+  const selectedLandingRisk = useMemo(
+    () => scoreLandingRisk(site, landingLimits),
+    [site, landingLimits],
   );
+
+  /** Skyline / illumination helper for the Sites panel (not the landing-risk score). */
+  const selectedSiteSky = useMemo(
+    () =>
+      computeSiteScore(site, undefined, 0, vehicleMaxSlope, {
+        startDate: stayStartDate,
+        endDate: stayEndDate,
+      }),
+    [site, vehicleMaxSlope, stayStartDate, stayEndDate],
+  );
+
+  const [apiRisk, setApiRisk] = useState<RiskEvaluateResponse | null>(null);
+  const [apiRiskError, setApiRiskError] = useState<string | null>(null);
+  const [missionSite, setMissionSite] = useState<MissionSiteResponse | null>(null);
+  const [missionMap, setMissionMap] = useState<MissionMapResponse | null>(null);
+  const [missionMapError, setMissionMapError] = useState<string | null>(null);
+
+  const missionWindowDays = Math.min(
+    MISSION_WINDOW_MAX_DAYS,
+    Math.max(1 / 24, surfaceStayHours / 24),
+  );
+  const stayExceedsMissionWindow = surfaceStayHours / 24 > MISSION_WINDOW_MAX_DAYS;
+
+  const [liveRiskPending, setLiveRiskPending] = useState(false);
+  const [riskRetryNonce, setRiskRetryNonce] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setApiRiskError(null);
+    setApiRisk(null);
+    setMissionSite(null);
+    setLiveRiskPending(true);
+
+    // Debounced: date inputs fire on every edit and the live API queues requests (~40 s each).
+    const timer = setTimeout(() => {
+      if (api.mock) {
+        api
+          .risk({
+            site: { latDeg: site.latDeg, lonDeg: site.lonDeg },
+            landingUtc: stayMetrics.arrivalUtc,
+            surfaceStayHours,
+            spacecraftId: activePreset?.id ?? "placeholder-lander",
+            overrides: { ...landingLimits },
+          })
+          .then((r) => {
+            if (!cancelled) setApiRisk(r);
+          })
+          .catch((e) => {
+            if (!cancelled) setApiRiskError(String(e));
+          })
+          .finally(() => {
+            if (!cancelled) setLiveRiskPending(false);
+          });
+        return;
+      }
+      // One /mission/site call feeds both the mission panel and the landing score.
+      api
+        .missionSite({
+          site: { latDeg: site.latDeg, lonDeg: site.lonDeg },
+          startUtc: stayMetrics.arrivalUtc,
+          days: missionWindowDays,
+          constraints: {
+            maxDarkHours: landingLimits.batteryAutonomyHours,
+            maxBlackoutHours: landingLimits.maxCommsOutageHours,
+            maxSlopeDeg: landingLimits.maxLandingSlopeDeg,
+          },
+        })
+        .then((m) => {
+          if (cancelled) return;
+          setMissionSite(m);
+          const scored = evaluateLandingRisk(landingLimits, measurementsFromMissionSite(m, landingLimits));
+          setApiRisk({
+            ...scored,
+            placeholder: false,
+            notes: stayExceedsMissionWindow
+              ? `Scored from /mission/site (first ${MISSION_WINDOW_MAX_DAYS} d of the stay).`
+              : "Scored from /mission/site (Sun/Earth hidden gaps + DEM landable curve).",
+          });
+        })
+        .catch((e) => {
+          if (!cancelled) setApiRiskError(e instanceof Error ? e.message : String(e));
+        })
+        .finally(() => {
+          if (!cancelled) setLiveRiskPending(false);
+        });
+    }, 700);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, surfaceStayHours, missionWindowDays, stayExceedsMissionWindow, activePreset?.id, landingLimits, riskRetryNonce]);
+
+  // One whole-Moon /mission/map per stay window + craft limits: its `images` cover every live layer,
+  // so switching layer chips never triggers another (~40 s) server job.
+  const missionMapKey = [
+    stayMetrics.arrivalUtc,
+    missionWindowDays,
+    landingLimits.batteryAutonomyHours,
+    landingLimits.maxCommsOutageHours,
+    landingLimits.maxLandingSlopeDeg,
+  ].join("|");
+  const [loadedMissionMapKey, setLoadedMissionMapKey] = useState<string | null>(null);
+  const [failedMissionMapKey, setFailedMissionMapKey] = useState<string | null>(null);
+  const [mapInFlightKey, setMapInFlightKey] = useState<string | null>(null);
+  const mapInFlightRef = useRef<string | null>(null);
+  const latestMapKeyRef = useRef(missionMapKey);
+  latestMapKeyRef.current = missionMapKey;
+  const wantMissionMap = !api.mock && (panelTab === "risk" || showRiskOverlay3D);
+  const missionMapIsCurrent = missionMap !== null && loadedMissionMapKey === missionMapKey;
+  // The server shares one GPU: a map running alongside /mission/site made the site score take ~3 min.
+  const mapWaitingForScore = wantMissionMap && !missionMapIsCurrent && liveRiskPending;
+  const missionMapBusy = mapInFlightKey === missionMapKey || mapWaitingForScore;
+
+  useEffect(() => {
+    if (!wantMissionMap || missionMapIsCurrent || liveRiskPending) return;
+    if (failedMissionMapKey === missionMapKey) return;
+    // One map job at a time; a finished stale job clears mapInFlightKey and re-runs this effect.
+    if (mapInFlightRef.current !== null) return;
+
+    const requestKey = missionMapKey;
+    const req = {
+      startUtc: stayMetrics.arrivalUtc,
+      days: missionWindowDays,
+      layer: "pass",
+      top: 20,
+      maxImageWidth: 2048,
+      constraints: {
+        maxDarkHours: landingLimits.batteryAutonomyHours,
+        maxBlackoutHours: landingLimits.maxCommsOutageHours,
+        maxSlopeDeg: landingLimits.maxLandingSlopeDeg,
+      },
+    } as const;
+    const isBusy429 = (err: unknown) => /429|another map is being computed/i.test(String(err));
+    const finish = () => {
+      mapInFlightRef.current = null;
+      setMapInFlightKey(null);
+    };
+    const load = (attempt: number) => {
+      api
+        .missionMap(req)
+        .then((m) => {
+          setMissionMap(m);
+          setLoadedMissionMapKey(requestKey);
+          setMissionMapError(null);
+          finish();
+        })
+        .catch((e) => {
+          const stillWanted = latestMapKeyRef.current === requestKey;
+          if (stillWanted && isBusy429(e) && attempt < 15) {
+            setMissionMapError(`Live map busy on the server — retry ${attempt + 1}/15…`);
+            setTimeout(() => load(attempt + 1), 3000);
+            return;
+          }
+          if (stillWanted) {
+            setMissionMapError(e instanceof Error ? e.message : String(e));
+            setFailedMissionMapKey(requestKey);
+          }
+          finish();
+        });
+    };
+
+    // Debounced like the site score so date edits don't stack server-side map jobs.
+    const timer = setTimeout(() => {
+      mapInFlightRef.current = requestKey;
+      setMapInFlightKey(requestKey);
+      setMissionMapError(null);
+      load(0);
+    }, 700);
+    return () => clearTimeout(timer);
+    // missionMapKey captures every request input.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantMissionMap, missionMapKey, missionMapIsCurrent, liveRiskPending, mapInFlightKey, failedMissionMapKey]);
+
+  const displayedRisk: LandingRiskResult = apiRisk
+    ? {
+        viability: apiRisk.viability,
+        risk: apiRisk.risk,
+        suitable: apiRisk.suitable,
+        failedGates: apiRisk.failedGates,
+        factors: apiRisk.factors,
+        weights: RISK_WEIGHTS,
+        diskRadiusM: apiRisk.diskRadiusM,
+      }
+    : selectedLandingRisk;
+  const riskScoring = !api.mock && liveRiskPending && !apiRisk;
+  const riskUnavailable = !api.mock && !liveRiskPending && !apiRisk;
+  const riskHeadline = riskScoring
+    ? "Scoring live…"
+    : riskUnavailable
+      ? "Live score unavailable"
+      : displayedRisk.suitable
+        ? `${Math.round(displayedRisk.viability)} / 100`
+        : `NO-GO · ${displayedRisk.failedGates.join(", ") || "gates"}`;
+
+  /** Catalog pins/list use local placeholders; selected site always matches Landing Viability (api/stay). */
+  const allRankedSites = useMemo(() => {
+    const scored = sites.map((s) => ({
+      site: s,
+      risk: s.id === site.id ? displayedRisk : scoreLandingRisk(s, landingLimits),
+    }));
+    return scored.sort((a, b) => {
+      if (a.risk.suitable !== b.risk.suitable) return a.risk.suitable ? -1 : 1;
+      return b.risk.viability - a.risk.viability;
+    });
+  }, [landingLimits, site.id, displayedRisk]);
 
   const rankedSites = useMemo(() => {
     if (categoryFilter === "all") return allRankedSites;
     return allRankedSites.filter((item) => item.site.category === categoryFilter);
   }, [allRankedSites, categoryFilter]);
-
-  const selectedSiteScore = useMemo(
-    () =>
-      computeSiteScore(site, riskWeights, 0, vehicleMaxSlope, {
-        startDate: stayStartDate,
-        endDate: stayEndDate,
-      }),
-    [site, riskWeights, vehicleMaxSlope, stayStartDate, stayEndDate],
-  );
 
   const activeVehicleName =
     activeArch && launchVehicle
@@ -590,10 +830,40 @@ export default function HomePage() {
     return computeLiveFlightTelemetry(traj, progress, totalPropellantKg, vehicleTwr, moonVelAt);
   }, [traj, progress, totalPropellantKg, vehicleTwr, moonTrackIndex]);
 
+  const layerOptions = api.mock
+    ? RISK_LAYER_OPTIONS.filter((l) => l.id !== "roughness")
+    : RISK_LAYER_OPTIONS;
   const activeLayerMeta =
-    RISK_LAYER_OPTIONS.find((l) => l.id === activeLayerId) ?? RISK_LAYER_OPTIONS[0];
+    layerOptions.find((l) => l.id === activeLayerId) ?? layerOptions[0];
   const nowSample = eph?.samples[0];
   const is3DHeatmapActive = showRiskOverlay3D || panelTab === "risk";
+  const layerIsLive = (meta: RiskLayerMeta) => !api.mock && Boolean(meta.apiImageLayer);
+  const activeLayerIsLive = layerIsLive(activeLayerMeta);
+  const liveLayerImage = useMemo(() => {
+    if (!activeLayerIsLive || !missionMap || !missionMapIsCurrent) return null;
+    const want = activeLayerMeta.apiImageLayer;
+    const img =
+      missionMap.images.find((i) => i.layer === want) ??
+      (want === "pass"
+        ? { layer: "pass", url: missionMap.imageUrl, description: missionMap.legend.description, min: null, max: null, note: null, colors: missionMap.legend.colors ?? null }
+        : null);
+    if (!img) return null;
+    const src = api.mapImageUrl(missionMap, img.url);
+    return src ? { ...img, src } : null;
+  }, [activeLayerIsLive, activeLayerMeta.apiImageLayer, missionMap, missionMapIsCurrent]);
+  // Live layers come only from /mission/map images; the synthetic globe paint is never shown in their place.
+  const globeLayer =
+    !is3DHeatmapActive || activeLayerIsLive
+      ? ("none" as const)
+      : activeLayerMeta.id === "roughness"
+        ? ("slope" as const)
+        : activeLayerMeta.id;
+  const globeLayerImageUrl = is3DHeatmapActive ? (liveLayerImage?.src ?? null) : null;
+  const globeHighlights = useMemo(
+    () =>
+      liveLayerImage?.layer === "pass" && missionMap ? missionMap.topSites.map((t) => t.site) : undefined,
+    [liveLayerImage?.layer, missionMap],
+  );
   const hasCustomDates =
     stayStartDate !== DEFAULT_STAY_START_DATE || stayEndDate !== DEFAULT_STAY_END_DATE;
   const showHomeAction =
@@ -705,7 +975,9 @@ export default function HomePage() {
           focus={effectiveFocus}
           launchSite={activeLaunchSite}
           isLaunching={launched && playing}
-          activeLayer={is3DHeatmapActive && activeLayerId !== "roughness" ? activeLayerId : "none"}
+          activeLayer={globeLayer}
+          layerImageUrl={globeLayerImageUrl}
+          layerHighlights={globeHighlights}
           showGrid={advanced}
           subSolar={stayMetrics.subSolar}
           subEarth={stayMetrics.subEarth}
@@ -745,7 +1017,7 @@ export default function HomePage() {
                 className={panelTab === "risk" ? "active" : ""}
                 onClick={() => setPanelTab("risk")}
               >
-                Risk Map
+                Layers
               </button>
             </div>
 
@@ -789,7 +1061,25 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                <ScorePieChart score={selectedSiteScore} weights={riskWeights} />
+                <LandingRiskPieChart risk={displayedRisk} />
+                <p className="layer-desc" style={{ marginTop: 6 }}>
+                  {apiRisk && !apiRisk.placeholder ? (
+                    <span className="tag">live</span>
+                  ) : riskScoring ? (
+                    <span className="tag">scoring…</span>
+                  ) : (
+                    <span className="tag">placeholder</span>
+                  )}{" "}
+                  {riskScoring
+                    ? "Querying /mission/site (~30–60 s). Values shown are a local placeholder until it returns."
+                    : (apiRisk?.notes ??
+                      "Landing viability from craft gates + margins (slope / roughness / power / comms).")}
+                </p>
+                {apiRiskError && (
+                  <p className="layer-desc" style={{ color: "#d98a82" }}>
+                    Risk API: {apiRiskError}
+                  </p>
+                )}
               </section>
 
               {/* Minimal Mission Summary */}
@@ -822,10 +1112,22 @@ export default function HomePage() {
                 <div className="mission-kv-row">
                   <span className="kv-label">Surface Sky</span>
                   <span className="kv-val">
-                    Sun {selectedSiteScore.sunlitPct}% ({selectedSiteScore.meanSunElDeg >= 0 ? "+" : ""}
-                    {selectedSiteScore.meanSunElDeg}°) · DTE {selectedSiteScore.earthVisPct}% (
-                    {selectedSiteScore.meanEarthElDeg >= 0 ? "+" : ""}
-                    {selectedSiteScore.meanEarthElDeg}°)
+                    {missionSite ? (
+                      <>
+                        Sun {(missionSite.sun.visibleFraction * 100).toFixed(0)}% · dark ≤{" "}
+                        {missionSite.sun.longestHiddenHours.toFixed(1)} h · DTE{" "}
+                        {(missionSite.earth.visibleFraction * 100).toFixed(0)}% · blackout ≤{" "}
+                        {missionSite.earth.longestHiddenHours.toFixed(1)} h
+                        {missionSite.skyline ? ` · skyline ${missionSite.skyline.source}` : ""}
+                      </>
+                    ) : (
+                      <>
+                        Sun {selectedSiteSky.sunlitPct}% ({selectedSiteSky.meanSunElDeg >= 0 ? "+" : ""}
+                        {selectedSiteSky.meanSunElDeg}°) · DTE {selectedSiteSky.earthVisPct}% (
+                        {selectedSiteSky.meanEarthElDeg >= 0 ? "+" : ""}
+                        {selectedSiteSky.meanEarthElDeg}°)
+                      </>
+                    )}
                   </span>
                 </div>
 
@@ -909,7 +1211,7 @@ export default function HomePage() {
                 </div>
 
                 <div className="site-list-pro">
-                  {rankedSites.map(({ site: s, score }, idx) => (
+                  {rankedSites.map(({ site: s, risk }, idx) => (
                     <button
                       key={s.id}
                       type="button"
@@ -918,7 +1220,12 @@ export default function HomePage() {
                     >
                       <span className="pro-rank">{String(idx + 1).padStart(2, "0")}</span>
                       <span className="pro-site-name">{s.name}</span>
-                      <span className="pro-score-val">{score.totalScore}</span>
+                      <span
+                        className="pro-score-val"
+                        style={{ color: getScoreStroke(risk.viability, risk.suitable) }}
+                      >
+                        {risk.suitable ? Math.round(risk.viability) : "NO"}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -941,76 +1248,207 @@ export default function HomePage() {
               </div>
 
               <div className="layer-row">
-                {RISK_LAYER_OPTIONS.map((layer) => (
+                {layerOptions.map((layer) => (
                   <button
                     key={layer.id}
                     type="button"
-                    className={activeLayerId === layer.id ? "chip active" : "chip"}
+                    className={activeLayerMeta.id === layer.id ? "chip active" : "chip"}
                     onClick={() => setActiveLayerId(layer.id)}
                   >
                     {SHORT_LAYER_LABELS[layer.id]}
-                    {layer.isPlaceholder ? "*" : ""}
+                    {layer.isPlaceholder && !layerIsLive(layer) ? "*" : ""}
                   </button>
                 ))}
               </div>
 
               <p className="layer-desc">
-                {activeLayerMeta.isPlaceholder && <span className="tag">placeholder</span>}{" "}
-                {activeLayerMeta.description}
+                {liveLayerImage ? (
+                  <span className="tag">live</span>
+                ) : activeLayerIsLive && missionMapBusy ? (
+                  <span className="tag">loading</span>
+                ) : !activeLayerIsLive && activeLayerMeta.isPlaceholder ? (
+                  <span className="tag">placeholder</span>
+                ) : null}{" "}
+                {activeLayerIsLive ? activeLayerMeta.liveDescription : activeLayerMeta.description}
               </p>
+              {activeLayerIsLive && missionMapError && !liveLayerImage && (
+                <p className="layer-desc" style={{ color: "#d98a82" }}>
+                  {missionMapError}
+                </p>
+              )}
 
-              {/* Interactive 2D Selenographic Map matching the 3D Moon Heatmap */}
-              <SelenographicRiskMap
-                layerId={activeLayerId}
-                rankedSites={allRankedSites}
-                selectedSiteId={site.id}
-                onSelectSite={setSiteId}
-                subSolar={stayMetrics.subSolar}
-                subEarth={stayMetrics.subEarth}
-              />
-
-              <div className="legend-bar-wrap">
-                <div className="legend-bar" style={{ background: activeLayerMeta.gradientCss }} />
-                <div className="legend-labels">
-                  <span>{activeLayerMeta.legendLow}</span>
-                  <span className="legend-units">{activeLayerMeta.units}</span>
-                  <span>{activeLayerMeta.legendHigh}</span>
-                </div>
-              </div>
-
-              {/* Clean Weighting Controls */}
-              <section className="weights-card" aria-label="Mission weighting">
-                <div className="section-head-row">
-                  <span className="micro-label">SCORING WEIGHTS</span>
-                  <button
-                    type="button"
-                    className="btn-reset-link"
-                    onClick={() => setRiskWeights(DEFAULT_RISK_WEIGHTS)}
+              {liveLayerImage && missionMap ? (
+                <LiveLayerMap
+                  src={liveLayerImage.src}
+                  alt={liveLayerImage.description}
+                  region={missionMap.region}
+                  aspectRatio={`${missionMap.imageWidth} / ${missionMap.imageHeight}`}
+                  sites={sites}
+                  selectedSiteId={site.id}
+                  onSelectSite={setSiteId}
+                  highlights={globeHighlights ?? []}
+                  footerLeft={
+                    liveLayerImage.layer === "pass"
+                      ? `${missionMap.cells.passing.toLocaleString()} / ${missionMap.cells.total.toLocaleString()} cells pass`
+                      : site.name
+                  }
+                  footerRight={riskHeadline}
+                  footerColor={
+                    riskScoring || riskUnavailable
+                      ? undefined
+                      : getScoreStroke(displayedRisk.viability, displayedRisk.suitable)
+                  }
+                />
+              ) : activeLayerIsLive ? (
+                <div className="risk-map-box">
+                  <div
+                    className="risk-map-canvas-wrap"
+                    style={{
+                      aspectRatio: "2 / 1",
+                      display: "grid",
+                      placeItems: "center",
+                      padding: "1rem",
+                      textAlign: "center",
+                      opacity: 0.85,
+                    }}
                   >
-                    Reset
-                  </button>
+                    <p className="layer-desc" style={{ margin: 0 }}>
+                      {mapWaitingForScore
+                        ? "Scoring the selected site first; the whole-Moon map starts right after (the server runs one job at a time)."
+                        : missionMapBusy
+                        ? "Computing the whole-Moon map for this stay (~40 s). Every live layer comes from this one job."
+                        : missionMapError
+                          ? "Live map unavailable. Landing Viability below is still scored live."
+                          : "Waiting for the live map…"}
+                    </p>
+                  </div>
+                  <div className="risk-map-footer">
+                    <span className="risk-map-footer-site">{site.name}</span>
+                    <span
+                      className="risk-map-footer-score"
+                      style={{
+                        color:
+                          riskScoring || riskUnavailable
+                            ? undefined
+                            : getScoreStroke(displayedRisk.viability, displayedRisk.suitable),
+                      }}
+                    >
+                      {riskHeadline}
+                    </span>
+                  </div>
                 </div>
+              ) : (
+                <SelenographicRiskMap
+                  layerId={activeLayerMeta.id}
+                  rankedSites={allRankedSites}
+                  selectedSiteId={site.id}
+                  onSelectSite={setSiteId}
+                  subSolar={stayMetrics.subSolar}
+                  subEarth={stayMetrics.subEarth}
+                />
+              )}
 
-                <WeightSlider
-                  label="Solar Illumination"
-                  value={riskWeights.illumination}
-                  onChange={(v) => setRiskWeights({ ...riskWeights, illumination: v })}
-                />
-                <WeightSlider
-                  label="Earth Direct Link"
-                  value={riskWeights.earthVisibility}
-                  onChange={(v) => setRiskWeights({ ...riskWeights, earthVisibility: v })}
-                />
-                <WeightSlider
-                  label="Terrain Slope Safety"
-                  value={riskWeights.slopeSafety}
-                  onChange={(v) => setRiskWeights({ ...riskWeights, slopeSafety: v })}
-                />
-                <WeightSlider
-                  label="Transfer Δv Cost"
-                  value={riskWeights.deltaV}
-                  onChange={(v) => setRiskWeights({ ...riskWeights, deltaV: v })}
-                />
+              {liveLayerImage ? (
+                liveLayerImage.colors ? (
+                  <div className="legend-bar-wrap">
+                    <div className="legend-labels" style={{ justifyContent: "flex-start", gap: 12, flexWrap: "wrap" }}>
+                      {Object.entries(liveLayerImage.colors).map(([key, color]) => (
+                        <span key={key} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                          <span
+                            style={{
+                              display: "inline-block",
+                              width: 10,
+                              height: 10,
+                              borderRadius: 2,
+                              background: color,
+                              border: "1px solid rgba(255,255,255,0.25)",
+                            }}
+                          />
+                          {PASS_LEGEND_LABELS[key] ?? key}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="legend-bar-wrap">
+                    <div className="legend-bar" style={{ background: LIVE_METRIC_GRADIENT_CSS }} />
+                    <div className="legend-labels">
+                      <span>{formatLegendValue(liveLayerImage.min)}</span>
+                      <span className="legend-units">{activeLayerMeta.liveUnits ?? liveLayerImage.description}</span>
+                      <span>{formatLegendValue(liveLayerImage.max)}</span>
+                    </div>
+                  </div>
+                )
+              ) : !activeLayerIsLive ? (
+                <div className="legend-bar-wrap">
+                  <div className="legend-bar" style={{ background: activeLayerMeta.gradientCss }} />
+                  <div className="legend-labels">
+                    <span>{activeLayerMeta.legendLow}</span>
+                    <span className="legend-units">{activeLayerMeta.units}</span>
+                    <span>{activeLayerMeta.legendHigh}</span>
+                  </div>
+                </div>
+              ) : null}
+
+              <section className="weights-card" aria-label="Landing risk factors">
+                <div className="section-head-row">
+                  <span className="micro-label">LANDING VIABILITY</span>
+                  <span className="micro-label" style={{ opacity: 0.7 }}>
+                    {riskHeadline}
+                  </span>
+                </div>
+                {riskScoring && (
+                  <p className="layer-desc" style={{ marginTop: 0 }}>
+                    Querying /mission/site for {site.name} · {stayStartDate} → {stayEndDate}. The live
+                    backend takes ~30–60 s per change.
+                  </p>
+                )}
+                {riskUnavailable && apiRiskError && (
+                  <p className="layer-desc" style={{ marginTop: 0, color: "#d98a82" }}>
+                    {apiRiskError}{" "}
+                    <button type="button" className="chip" onClick={() => setRiskRetryNonce((n) => n + 1)}>
+                      Retry
+                    </button>
+                  </p>
+                )}
+                <p className="layer-desc" style={{ marginTop: 0 }}>
+                  Gates then weighted margins (slope {Math.round(RISK_WEIGHTS.slope * 100)}% · roughness{" "}
+                  {Math.round(RISK_WEIGHTS.roughness * 100)}% · power {Math.round(RISK_WEIGHTS.power * 100)}% ·
+                  comms {Math.round(RISK_WEIGHTS.comms * 100)}%). Disk {displayedRisk.diskRadiusM} m · stay{" "}
+                  {surfaceStayHours} h
+                  {stayExceedsMissionWindow
+                    ? ` (scored first ${MISSION_WINDOW_MAX_DAYS} d)`
+                    : ""}
+                  .
+                  {apiRisk?.placeholder ? " · placeholder DEM/ephemeris" : ""}
+                </p>
+                <div
+                  className="mission-kv-list"
+                  style={riskScoring || riskUnavailable ? { opacity: 0.35 } : undefined}
+                  aria-busy={riskScoring}
+                >
+                  {(
+                    [
+                      ["Slope", displayedRisk.factors.slope, "°"],
+                      ["Roughness", displayedRisk.factors.roughness, " m"],
+                      ["Dark gap", displayedRisk.factors.power, " h"],
+                      ["No-Earth", displayedRisk.factors.comms, " h"],
+                    ] as const
+                  ).map(([label, factor, unit]) => (
+                    <div key={label} className="mission-kv-row">
+                      <span className="kv-label">{label}</span>
+                      <span
+                        className="kv-val"
+                        style={{ color: factor.gateFailed ? "#d98a82" : undefined }}
+                      >
+                        {factor.worst.toFixed(unit === " m" ? 2 : 1)}
+                        {unit} / {factor.limit}
+                        {unit}
+                        {factor.gateFailed ? " · FAIL" : ` · ${Math.round(factor.score)}`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </section>
             </div>
           )}
@@ -1266,51 +1704,54 @@ export default function HomePage() {
 
 /* ---------- UI Subcomponents ---------- */
 
-function ScorePieChart({
-  score,
-  weights,
-}: {
-  score: ComputedSiteScore;
-  weights: typeof DEFAULT_RISK_WEIGHTS;
-}) {
+function LandingRiskPieChart({ risk }: { risk: LandingRiskResult }) {
   const items = [
     {
-      key: "illumination",
-      label: "Sunlight",
-      value: score.profile.illuminationScore,
-      weight: weights.illumination,
-      color: "#d6c7a1",
-    },
-    {
-      key: "earth",
-      label: "Earth Link",
-      value: score.profile.earthVisibilityScore,
-      weight: weights.earthVisibility,
-      color: "#7ea3c4",
-    },
-    {
       key: "slope",
-      label: "Terrain",
-      value: score.profile.slopeSafetyScore,
-      weight: weights.slopeSafety,
+      label: "Slope",
+      value: risk.factors.slope.score,
+      weight: RISK_WEIGHTS.slope,
       color: "#82b09a",
+      failed: risk.factors.slope.gateFailed,
     },
     {
-      key: "deltav",
-      label: "Transfer Δv",
-      value: score.profile.deltaVScore,
-      weight: weights.deltaV,
-      color: "#9e95c4",
+      key: "roughness",
+      label: "Roughness",
+      value: risk.factors.roughness.score,
+      weight: RISK_WEIGHTS.roughness,
+      color: "#d6c7a1",
+      failed: risk.factors.roughness.gateFailed,
+    },
+    {
+      key: "power",
+      label: "Power",
+      value: risk.factors.power.score,
+      weight: RISK_WEIGHTS.power,
+      color: "#d6a56a",
+      failed: risk.factors.power.gateFailed,
+    },
+    {
+      key: "comms",
+      label: "Comms",
+      value: risk.factors.comms.score,
+      weight: RISK_WEIGHTS.comms,
+      color: "#7ea3c4",
+      failed: risk.factors.comms.gateFailed,
     },
   ] as const;
 
-  const weightSum = items.reduce((acc, item) => acc + Math.max(5, item.weight), 0);
+  const weightSum = items.reduce((acc, item) => acc + item.weight, 0);
   const slicesWithContrib = items.map((item) => ({
     ...item,
-    contrib: Math.max(1, item.value * Math.max(5, item.weight)),
-    weightPct: Math.round((Math.max(5, item.weight) / weightSum) * 100),
+    contrib: risk.suitable
+      ? Math.max(1, item.value * item.weight)
+      : item.failed
+        ? Math.max(1, item.weight)
+        : Math.max(0.5, item.weight * 0.35),
+    weightPct: Math.round((item.weight / weightSum) * 100),
   }));
   const totalContrib = slicesWithContrib.reduce((acc, s) => acc + s.contrib, 0);
+  const centerLabel = risk.suitable ? String(Math.round(risk.viability)) : "0";
 
   let currentAngle = -Math.PI / 2;
   const cx = 42;
@@ -1336,16 +1777,17 @@ function ScorePieChart({
   return (
     <div
       className="score-pie-wrap"
-      aria-label={`Site suitability breakdown, total score ${score.totalScore}`}
+      aria-label={`Landing viability ${centerLabel} of 100`}
     >
       <svg width="84" height="84" viewBox="0 0 84 84" role="img" aria-hidden="true">
         {wedges.map((wedge) => (
           <path
             key={wedge.key}
             d={wedge.d}
-            fill={wedge.color}
+            fill={wedge.failed ? "#d98a82" : wedge.color}
             stroke="#080a0f"
             strokeWidth="1.5"
+            opacity={risk.suitable || wedge.failed ? 1 : 0.55}
           />
         ))}
         <circle cx={cx} cy={cy} r={15} fill="#080a0f" />
@@ -1355,23 +1797,32 @@ function ScorePieChart({
           textAnchor="middle"
           dominantBaseline="central"
           className="pie-center-score"
+          fill={getScoreStroke(risk.viability, risk.suitable)}
         >
-          {score.totalScore}
+          {centerLabel}
         </text>
       </svg>
 
       <div className="pie-legend">
         {slicesWithContrib.map((slice) => (
           <div key={slice.key} className="pie-legend-row">
-            <span className="pie-dot" style={{ backgroundColor: slice.color }} />
+            <span
+              className="pie-dot"
+              style={{ backgroundColor: slice.failed ? "#d98a82" : slice.color }}
+            />
             <span className="pie-label">{slice.label}</span>
             <span className="pie-weight">{slice.weightPct}%</span>
-            <strong className="pie-val">{slice.value}</strong>
+            <strong className="pie-val">{slice.failed ? "FAIL" : Math.round(slice.value)}</strong>
           </div>
         ))}
         <p className="layer-desc">
-          <span className="tag">placeholder</span> Slope, Δv and terrain scores are hand-set per site; Sun and Earth
-          use smooth-sphere geometry.
+          {risk.suitable ? (
+            <>Landing viability from craft gates + margins (slope / roughness / power / comms).</>
+          ) : (
+            <>
+              <span className="tag">no-go</span> Failed: {risk.failedGates.join(", ") || "—"}.
+            </>
+          )}
         </p>
       </div>
     </div>
@@ -1432,6 +1883,77 @@ function sampleColorRamp(stops: RgbStop[], tRaw: number): [number, number, numbe
   return [last[1], last[2], last[3]];
 }
 
+/** Server-rendered /mission/map layer with catalog pins; region is equirectangular, north up. */
+function LiveLayerMap({
+  src,
+  alt,
+  region,
+  aspectRatio,
+  sites: catalogSites,
+  selectedSiteId,
+  onSelectSite,
+  highlights,
+  footerLeft,
+  footerRight,
+  footerColor,
+}: {
+  src: string;
+  alt: string;
+  region: MissionMapResponse["region"];
+  aspectRatio: string;
+  sites: Site[];
+  selectedSiteId: string;
+  onSelectSite: (id: string) => void;
+  highlights: readonly LatLon[];
+  footerLeft: string;
+  footerRight: string;
+  footerColor?: string;
+}) {
+  const lonSpan = region.lonMaxDeg - region.lonMinDeg || 360;
+  const latSpan = region.latMaxDeg - region.latMinDeg || 180;
+  const place = (p: LatLon) => ({
+    left: `${((p.lonDeg - region.lonMinDeg) / lonSpan) * 100}%`,
+    top: `${Math.min(98, Math.max(2, ((region.latMaxDeg - p.latDeg) / latSpan) * 100))}%`,
+  });
+
+  return (
+    <div className="risk-map-box">
+      <div className="risk-map-canvas-wrap" style={{ aspectRatio }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={alt} className="risk-map-canvas" style={{ width: "100%", height: "100%", objectFit: "fill" }} />
+        {highlights.map((p, i) => (
+          <span
+            key={`hl-${i}`}
+            className="map-site-pin"
+            style={{ ...place(p), backgroundColor: "#2ecc71", width: 7, height: 7, pointerEvents: "none" }}
+            title={`Passing cell ${formatLatLon(p.latDeg, p.lonDeg)}`}
+          />
+        ))}
+        {catalogSites.map((s) => {
+          const isSelected = s.id === selectedSiteId;
+          return (
+            <button
+              key={s.id}
+              type="button"
+              className={`map-site-pin ${isSelected ? "selected" : ""}`}
+              style={{ ...place(s), backgroundColor: isSelected ? "#ffffff" : "rgba(255,255,255,0.55)" }}
+              onClick={() => onSelectSite(s.id)}
+              title={`${s.name} (${formatLatLon(s.latDeg, s.lonDeg)})`}
+              aria-label={`Select ${s.name}`}
+            />
+          );
+        })}
+      </div>
+      <div className="risk-map-footer">
+        <span className="risk-map-footer-site">{footerLeft}</span>
+        <span className="risk-map-footer-score" style={{ color: footerColor }}>
+          {footerRight}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function SelenographicRiskMap({
   layerId,
   rankedSites,
@@ -1441,7 +1963,7 @@ function SelenographicRiskMap({
   subEarth = null,
 }: {
   layerId: Layer["id"];
-  rankedSites: Array<{ site: Site; score: ComputedSiteScore }>;
+  rankedSites: Array<{ site: Site; risk: LandingRiskResult }>;
   selectedSiteId: string;
   onSelectSite: (id: string) => void;
   subSolar?: LatLon | null;
@@ -1643,7 +2165,7 @@ function SelenographicRiskMap({
               ? illumNorm
               : layerId === "earth_visibility"
                 ? earthVis
-                : layerId === "slope"
+                : layerId === "slope" || layerId === "roughness"
                   ? slopeNorm
                   : elevNorm;
 
@@ -1721,11 +2243,11 @@ function SelenographicRiskMap({
         <span className="map-hemisphere-tag center">NEAR SIDE · 0°</span>
         <span className="map-hemisphere-tag right">FAR</span>
 
-        {rankedSites.map(({ site: s, score }) => {
+        {rankedSites.map(({ site: s, risk }) => {
           const leftPct = ((s.lonDeg + 180) / 360) * 100;
           const topPct = Math.min(96, Math.max(4, ((90 - s.latDeg) / 180) * 100));
           const isSelected = s.id === selectedSiteId;
-          const pinColor = getScoreStroke(score.riskLevel);
+          const pinColor = getScoreStroke(risk.viability, risk.suitable);
           return (
             <button
               key={s.id}
@@ -1737,7 +2259,7 @@ function SelenographicRiskMap({
                 backgroundColor: pinColor,
               }}
               onClick={() => onSelectSite(s.id)}
-              title={`${s.name} · Placeholder score ${score.totalScore}/100 (${formatLatLon(s.latDeg, s.lonDeg)})`}
+              title={`${s.name} · viability ${risk.suitable ? Math.round(risk.viability) : 0}/100 (${formatLatLon(s.latDeg, s.lonDeg)})`}
               aria-label={`Select ${s.name}`}
             />
           );
@@ -1749,39 +2271,14 @@ function SelenographicRiskMap({
           <span className="risk-map-footer-site">{activeEntry.site.name}</span>
           <span
             className="risk-map-footer-score"
-            style={{ color: getScoreStroke(activeEntry.score.riskLevel) }}
+            style={{ color: getScoreStroke(activeEntry.risk.viability, activeEntry.risk.suitable) }}
           >
-            {activeEntry.score.totalScore}/100 · {activeEntry.score.riskLabel} (placeholder)
+            {activeEntry.risk.suitable
+              ? `${Math.round(activeEntry.risk.viability)}/100 · suitable`
+              : `NO-GO · ${activeEntry.risk.failedGates.join(", ") || "gates"}`}
           </span>
         </div>
       )}
     </div>
-  );
-}
-
-function WeightSlider({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  onChange: (v: number) => void;
-}) {
-  return (
-    <label className="weight-row">
-      <div className="weight-meta">
-        <span>{label}</span>
-        <strong>{value}%</strong>
-      </div>
-      <input
-        type="range"
-        min={0}
-        max={100}
-        step={5}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-      />
-    </label>
   );
 }

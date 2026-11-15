@@ -2,12 +2,16 @@
  * The only way the frontend talks to the backend. All physics runs in the API (services/api).
  * With no baseUrl it replays fixtures generated from that same API code (tools_write_fixtures.py):
  * real outputs, but only for the fixture requests (one site, one date range), not for any input.
+ *
+ * Live backends may still expose placeholder POST /risk — when /mission/site exists we compose
+ * real Sun/Earth/slope measurements and run evaluateLandingRisk on the client.
  */
 import * as S from "./schemas";
 import {
   DEFAULT_LANDING_LIMITS,
   buildParametricRiskMap,
   evaluateLandingRisk,
+  measurementsFromMissionSite,
   placeholderMeasurements,
   type LandingRiskLimits,
 } from "./risk";
@@ -32,6 +36,8 @@ export interface ApiClient {
   /** Absolute URL of a mission map image (null in mock mode: there is no image). Pass a layer's url
    *  from res.images, or nothing for the main image. */
   mapImageUrl(res: S.MissionMapResponse, url?: string): string | null;
+  /** Absolute URL for a possibly-relative mission map image path. */
+  missionMapImageUrl(imageUrl: string): string;
   risk(req: S.RiskEvaluateRequest): Promise<S.RiskEvaluateResponse>;
   /** Parametric south-polar viability map; regenerates when craft / window change. */
   riskMap(req: S.RiskMapRequest): Promise<S.RiskMapResponse>;
@@ -102,18 +108,104 @@ function mockRiskMap(req: S.RiskMapRequest): S.RiskMapResponse {
   });
 }
 
+function mockMissionSite(req: S.MissionSiteRequest): S.MissionSiteResponse {
+  const limits = {
+    ...DEFAULT_LANDING_LIMITS,
+    maxLandingSlopeDeg: req.constraints?.maxSlopeDeg ?? DEFAULT_LANDING_LIMITS.maxLandingSlopeDeg,
+    batteryAutonomyHours: req.constraints?.maxDarkHours ?? DEFAULT_LANDING_LIMITS.batteryAutonomyHours,
+    maxCommsOutageHours: req.constraints?.maxBlackoutHours ?? DEFAULT_LANDING_LIMITS.maxCommsOutageHours,
+  };
+  const m = placeholderMeasurements(req.site.latDeg, req.site.lonDeg, limits);
+  const start = Date.parse(req.startUtc);
+  const end = new Date(start + req.days * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  return S.MissionSiteResponse.parse({
+    site: req.site,
+    heightM: 0,
+    startUtc: req.startUtc,
+    endUtc: end,
+    skyline: { source: "stored", maxDeg: 0, minDeg: -2 },
+    sun: {
+      visibleFraction: Math.max(0, Math.min(1, 1 - m.maxDarkGapHours / (req.days * 24))),
+      longestHiddenHours: m.maxDarkGapHours,
+      hiddenPeriods: m.maxDarkGapHours > 0 ? 1 : 0,
+      events: [],
+    },
+    earth: {
+      visibleFraction: Math.max(0, Math.min(1, 1 - m.maxNoEarthGapHours / (req.days * 24))),
+      longestHiddenHours: m.maxNoEarthGapHours,
+      hiddenPeriods: m.maxNoEarthGapHours > 0 ? 1 : 0,
+      events: [],
+    },
+    landable: [
+      { maxSlopeDeg: Math.max(1, m.slopeWorstDeg - 2), landablePct: 70 },
+      { maxSlopeDeg: m.slopeWorstDeg, landablePct: 99 },
+      { maxSlopeDeg: m.slopeWorstDeg + 5, landablePct: 100 },
+    ],
+    meetsConstraints: true,
+  });
+}
+
+function scoreFromMission(
+  mission: S.MissionSiteResponse,
+  limits: LandingRiskLimits,
+): S.RiskEvaluateResponse {
+  const measured = measurementsFromMissionSite(mission, limits);
+  const scored = evaluateLandingRisk(limits, measured);
+  return S.RiskEvaluateResponse.parse({
+    ...scored,
+    placeholder: false,
+    notes:
+      "Scored from /mission/site (Sun/Earth hidden gaps + DEM landable curve). Roughness estimated from slope until a roughness layer is exposed.",
+  });
+}
+
 export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } = {}): ApiClient {
   const baseUrl = opts.baseUrl?.replace(/\/$/, "");
   const layersUrl = (opts.layersUrl ?? "/layers").replace(/\/$/, "");
 
+  // The proxy answers 502/503/504 (without CORS headers, so browsers report "Failed to fetch")
+  // while the backend restarts; those are worth a few retries.
+  const RETRY_DELAYS_MS = [2_000, 5_000, 10_000];
+  const isTransientStatus = (status: number) => status === 502 || status === 503 || status === 504;
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
   async function post<T>(path: string, body: unknown, schema: { parse(v: unknown): T }): Promise<T> {
-    const res = await fetch(`${baseUrl}${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) throw new Error(`${path} failed: ${res.status} ${await res.text()}`);
-    return schema.parse(await res.json());
+    for (let attempt = 0; ; attempt++) {
+      const canRetry = attempt < RETRY_DELAYS_MS.length;
+      let res: Response;
+      try {
+        res = await fetch(`${baseUrl}${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      } catch (err) {
+        if (canRetry) {
+          await sleep(RETRY_DELAYS_MS[attempt]!);
+          continue;
+        }
+        const why = err instanceof Error ? err.message : String(err);
+        const onLoopbackIp = typeof location !== "undefined" && location.hostname === "127.0.0.1";
+        throw new Error(
+          `${path} unreachable at ${baseUrl} (${why}) after ${attempt + 1} attempts. ` +
+            (onLoopbackIp
+              ? "Open the app as http://localhost:3000 — the API CORS allowlist does not include 127.0.0.1."
+              : "The API backend is probably restarting; try again in a minute."),
+        );
+      }
+      if (isTransientStatus(res.status) && canRetry) {
+        await sleep(RETRY_DELAYS_MS[attempt]!);
+        continue;
+      }
+      if (!res.ok) throw new Error(`${path} failed: ${res.status} ${await res.text()}`);
+      return schema.parse(await res.json());
+    }
+  }
+
+  function missionMapImageUrl(imageUrl: string): string {
+    if (/^https?:\/\//i.test(imageUrl)) return imageUrl;
+    if (!baseUrl) return imageUrl;
+    return `${baseUrl}${imageUrl.startsWith("/") ? "" : "/"}${imageUrl}`;
   }
 
   if (!baseUrl) {
@@ -123,14 +215,48 @@ export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } =
       bodies: async () => S.BodiesResponse.parse(bodiesFixture),
       trajectory: async () => S.TrajectoryResponse.parse(trajectoryFixture),
       launchWindows: async () => S.LaunchWindowsResponse.parse(launchWindowsFixture),
-      missionSite: async () => S.MissionSiteResponse.parse(missionSiteFixture),
+      missionSite: async (req) => mockMissionSite(S.MissionSiteRequest.parse(req)),
       missionMap: async () => S.MissionMapResponse.parse(missionMapFixture),
       mapImageUrl: () => null,
+      missionMapImageUrl,
       risk: async (req) => mockRisk(S.RiskEvaluateRequest.parse(req)),
       riskMap: async (req) => mockRiskMap(S.RiskMapRequest.parse(req)),
       layers: async () => S.LayerManifest.parse(layersFixture),
     };
   }
+
+  async function liveRisk(req: S.RiskEvaluateRequest): Promise<S.RiskEvaluateResponse> {
+    const parsed = S.RiskEvaluateRequest.parse(req);
+    const limits = resolveLimits(parsed.spacecraftId, parsed.overrides);
+    const days = Math.min(
+      S.MISSION_WINDOW_MAX_DAYS,
+      Math.max(1 / 24, parsed.surfaceStayHours / 24),
+    );
+    // Always score from /mission/site on live backends — POST /risk there is still placeholder.
+    const mission = await post(
+      "/mission/site",
+      {
+        site: parsed.site,
+        startUtc: parsed.landingUtc,
+        days,
+        constraints: {
+          maxDarkHours: limits.batteryAutonomyHours,
+          maxBlackoutHours: limits.maxCommsOutageHours,
+          maxSlopeDeg: limits.maxLandingSlopeDeg,
+        },
+      },
+      S.MissionSiteResponse,
+    );
+    const scored = scoreFromMission(mission, limits);
+    if (parsed.surfaceStayHours / 24 > S.MISSION_WINDOW_MAX_DAYS) {
+      return {
+        ...scored,
+        notes: `${scored.notes} Scored first ${S.MISSION_WINDOW_MAX_DAYS} d of a ${Math.round(parsed.surfaceStayHours / 24)} d stay (API window cap).`,
+      };
+    }
+    return scored;
+  }
+
   return {
     mock: false,
     ephemeris: (req) => post("/ephemeris", req, S.EphemerisResponse),
@@ -140,7 +266,8 @@ export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } =
     missionSite: (req) => post("/mission/site", req, S.MissionSiteResponse),
     missionMap: (req) => post("/mission/map", req, S.MissionMapResponse),
     mapImageUrl: (res, url) => `${baseUrl}${url ?? res.imageUrl}`,
-    risk: (req) => post("/risk", req, S.RiskEvaluateResponse),
+    missionMapImageUrl,
+    risk: liveRisk,
     riskMap: (req) => post("/risk/map", req, S.RiskMapResponse),
     layers: async () => {
       const res = await fetch(`${layersUrl}/manifest.json`);

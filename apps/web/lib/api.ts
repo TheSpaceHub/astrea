@@ -1,7 +1,19 @@
 import { createApiClient } from "@lunar/contracts";
 
-/** One client for the whole app. Empty NEXT_PUBLIC_API_URL = mock data from fixtures. */
+/**
+ * Colleague live API (DEM / skyline / Sun–Earth via /mission/*).
+ * Override with NEXT_PUBLIC_API_URL only if you need another host; set it to "" to force mocks.
+ */
+const LIVE_API = "https://3-134-32-98.sslip.io";
+
+const configured = process.env.NEXT_PUBLIC_API_URL;
+const baseUrl =
+  configured === ""
+    ? undefined
+    : (configured?.replace(/\/$/, "") || LIVE_API);
+
+/** One client for the whole app. Defaults to the live sslip.io API. */
 export const api = createApiClient({
-  baseUrl: process.env.NEXT_PUBLIC_API_URL || undefined,
+  baseUrl,
   layersUrl: process.env.NEXT_PUBLIC_LAYERS_URL || "/layers",
 });
