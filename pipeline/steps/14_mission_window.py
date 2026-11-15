@@ -779,10 +779,28 @@ def meets(res, lim):
     return ok & (res[:, 5] != 1) & ~(res[:, 11] == 1)
 
 
-def solve_chunk(store, r0, r1, c0, c1, tracks, t_a, t_b, lim, max_slope, cascade=True, stats=None):
-    """Decide every cell of a window. Returns lat, lon, out (n, 5 = BANDS), exact res (n, 12) or NaN."""
-    rows = np.repeat(np.arange(r0, r1), c1 - c0)
-    cols = np.tile(np.arange(c0, c1), r1 - r0)
+def grid_rc(r0, r1, c0, c1, stride=1):
+    """Rows and columns of the cells solved in [r0, r1) x [c0, c1): all of them (stride 1), or the
+    centre cell of each stride x stride block of the global grid (a coarser map whose cells are
+    still exact 1 km cells with their own skylines)."""
+    if stride == 1:
+        return np.arange(r0, r1), np.arange(c0, c1)
+    off = stride // 2
+    rr = np.arange(-(-(r0 - off) // stride) * stride + off, r1, stride)
+    cc = np.arange(-(-(c0 - off) // stride) * stride + off, c1, stride)
+    # a window thinner than a block keeps all its cells along that axis
+    return (rr if rr.size else np.arange(r0, r1)), (cc if cc.size else np.arange(c0, c1))
+
+
+def solve_chunk(store, r0, r1, c0, c1, tracks, t_a, t_b, lim, max_slope, cascade=True, stats=None, stride=1):
+    """Decide every cell of a window (or, with stride > 1, the grid_rc cells of it, row-major).
+    Returns lat, lon, out (n, 5 = BANDS), exact res (n, 12) or NaN."""
+    rr, cc = grid_rc(r0, r1, c0, c1, stride)
+    rows = np.repeat(rr, cc.size)
+    cols = np.tile(cc, rr.size)
+    sel = (rows - r0) * (c1 - c0) + (cols - c0) if stride > 1 else None  # cells within the full window
+    if stride > 1 and cascade:
+        raise ValueError("the cascade works on full windows (stride 1)")
     lat, lon = S13.cell_latlon(rows, cols)
     hgt = TERRAIN()[rows, cols].astype(np.float64)
     n = rows.size
@@ -791,6 +809,8 @@ def solve_chunk(store, r0, r1, c0, c1, tracks, t_a, t_b, lim, max_slope, cascade
     sun, earth = tracks
     have_limits = lim[0] < NO_LIMIT or lim[1] > -1 or lim[2] < NO_LIMIT or lim[3] > -1
     todo = landable_ok(r0, r1, c0, c1, max_slope)
+    if sel is not None:
+        todo = todo[sel]
     out[~todo, 4] = 0
     t0 = time.perf_counter()
     if cascade and have_limits:
@@ -837,7 +857,7 @@ def solve_chunk(store, r0, r1, c0, c1, tracks, t_a, t_b, lim, max_slope, cascade
         fill = None
     if und.size:
         t2 = time.perf_counter()
-        hor_und = store.read(r0, r1, c0, c1, az_mask, fill, sel=und)
+        hor_und = store.read(r0, r1, c0, c1, az_mask, fill, sel=und if sel is None else sel[und])
         if stats is not None:
             stats["t_read"] += time.perf_counter() - t2
         t3 = time.perf_counter()
@@ -859,6 +879,116 @@ def solve_chunk(store, r0, r1, c0, c1, tracks, t_a, t_b, lim, max_slope, cascade
             stats["t_solve"] += time.perf_counter() - t3
             stats["evals"] += float(np.nansum(res[:, 3]) + np.nansum(res[:, 9]))
     return lat, lon, out, exact
+
+
+@njit(parallel=True, cache=True)
+def _gather_values(idx, offsets, values, new_off, out):
+    for q in prange(idx.shape[0]):
+        s = offsets[idx[q]]
+        d = new_off[q]
+        for j in range(new_off[q + 1] - d):
+            out[d + j] = values[s + j]
+
+
+class GridSkylines:
+    """The reduced skylines of only the global grid_rc(stride) cells (the map grid): ~1/stride^2 of the
+    data, so every API worker can keep all of it on the GPU (~0.4 GB at stride 5 instead of 10.5 GB)."""
+
+    def __init__(self, store, stride):
+        self.stride = stride
+        self.off = stride // 2
+        self.rr, self.cc = grid_rc(0, S13.H, 0, S13.W, stride)
+        self.bands = {}
+        self.dev = {}
+        for a in range(0, S13.H, S13.BAND_ROWS):
+            br = self.rr[(self.rr >= a) & (self.rr < a + S13.BAND_ROWS)]
+            if not br.size or not store.has_band(a):
+                continue
+            b = store._reduced(a)
+            idx = ((br - a)[:, None] * S13.W + self.cc[None, :]).ravel().astype(np.int64)
+            narcs = np.asarray(b["narcs"][idx])
+            arcs = np.ascontiguousarray(b["arcs"][idx])
+            counts = np.zeros(idx.size, np.int64)
+            for k in range(arcs.shape[1]):
+                counts += np.where(narcs > k, arcs[:, k, 1], 0)
+            new_off = np.zeros(idx.size + 1, np.int64)
+            np.cumsum(counts, out=new_off[1:])
+            vals = np.empty(int(new_off[-1]), np.int16)
+            _gather_values(idx, np.asarray(b["offsets"]).astype(np.int64), b["values"], new_off, vals)
+            self.bands[a] = {"lo": np.asarray(b["lo"][idx]), "narcs": narcs, "arcs": arcs,
+                             "offsets": new_off, "values": vals, "row0": int(br[0])}
+
+    def on_grid(self, rows, cols) -> bool:
+        return bool(((rows - self.off) % self.stride == 0).all() and ((cols - self.off) % self.stride == 0).all())
+
+    def device(self, a):
+        if a not in self.dev:
+            cuda = _gpu()["cuda"]
+            self.dev[a] = {k: cuda.to_device(v) for k, v in self.bands[a].items() if k != "row0"}
+        return self.dev[a]
+
+    def upload_all(self):
+        for a in self.bands:
+            self.device(a)
+
+    def index(self, a, rows, cols):
+        """Positions of grid cells (rows, cols in band a) in this band's arrays."""
+        return (rows - self.bands[a]["row0"]) // self.stride * self.cc.size + (cols - self.off) // self.stride
+
+    def nbytes(self) -> int:
+        return sum(v.nbytes for b in self.bands.values() for k, v in b.items() if k != "row0")
+
+
+def grid_store(store, stride):
+    """The GridSkylines of a reduced store, built once per store and stride."""
+    grids = store.__dict__.setdefault("_grids", {})
+    if stride not in grids:
+        grids[stride] = GridSkylines(store, stride)
+    return grids[stride]
+
+
+def solve_grid(store, r0, r1, c0, c1, stride, tracks, t_a, t_b):
+    """Exact metrics for the grid_rc cells of a region (no limits, nothing stopped early), row-major:
+    rows, cols, lat, lon, out (n, 4) float32 = sun lit fraction, longest dark h, earth visible
+    fraction, longest blackout h (NaN where the skyline is unknown). With reduced skylines on the GPU
+    all cells are rebuilt into one buffer and solved in one launch (no per-band round trips);
+    otherwise band by band with solve_chunk. Same kernels and inputs either way, same numbers."""
+    rr, cc = grid_rc(r0, r1, c0, c1, stride)
+    rows = np.repeat(rr, cc.size)
+    cols = np.tile(cc, rr.size)
+    lat, lon = S13.cell_latlon(rows, cols)
+    n = rows.size
+    nolim = np.array([NO_LIMIT, -1.0, NO_LIMIT, -1.0])
+    grid = grid_store(store, stride) if (BACKEND == "cuda" and store.mode == "reduced" and stride > 1) else None
+    if grid is not None and n >= Skylines.GPU_MIN_CELLS and grid.on_grid(rr, cc):
+        g = _gpu()
+        cuda = g["cuda"]
+        d_hor = cuda.device_array((n, S13.N_AZ), dtype=np.int16)
+        threads = 128
+        for a in range((int(rr[0]) // S13.BAND_ROWS) * S13.BAND_ROWS, int(rr[-1]) + 1, S13.BAND_ROWS):
+            k0, k1 = int(np.searchsorted(rr, a)) * cc.size, int(np.searchsorted(rr, a + S13.BAND_ROWS)) * cc.size
+            if k1 == k0:
+                continue
+            b = grid.device(a)
+            idx = cuda.to_device(grid.index(a, rows[k0:k1], cols[k0:k1]).astype(np.int64))
+            g["expand"][(k1 - k0 + threads - 1) // threads, threads](idx, b["lo"], b["narcs"], b["arcs"], b["values"],
+                                                                     b["offsets"], d_hor[k0:k1])
+        res = np.empty((n, 12))
+        solve_cells(lat, lon, TERRAIN()[rows, cols].astype(np.float64), d_hor, S13.HORIZON_SCALE,
+                    tracks[0].args(), tracks[1].args(), t_a, t_b, nolim, res)
+        out = np.full((n, 4), np.nan, dtype=np.float32)
+        full = (res[:, 5] != 1) & (res[:, 11] != 1) & np.isfinite(res[:, 0])
+        for col, k in ((0, 0), (1, 1), (2, 6), (3, 7)):
+            out[full, col] = res[full, k] / (60 if k in (1, 7) else 1)
+        return rows, cols, lat, lon, out
+    out = np.empty((n, 4), dtype=np.float32)
+    for ra, rb in chunks(r0, r1):
+        k0, k1 = np.searchsorted(rr, ra), np.searchsorted(rr, rb)
+        if k1 == k0:
+            continue
+        _, _, o, _ = solve_chunk(store, ra, rb, c0, c1, tracks, t_a, t_b, nolim, None, False, None, stride=stride)
+        out[k0 * cc.size:k1 * cc.size] = o[:, :4]
+    return rows, cols, lat, lon, out
 
 
 # ---------------------------------------------------------------- modes

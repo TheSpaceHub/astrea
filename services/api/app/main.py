@@ -35,8 +35,7 @@ def _warm_up() -> None:
     except Exception:
         pass
     try:
-        m = mission_window._step14()
-        m.TERRAIN()
+        mission_window.warm(mission_window._step14())
     except Exception:
         pass
 
