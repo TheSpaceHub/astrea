@@ -64,13 +64,18 @@ function SurfaceViewer() {
     landingPending, setLandingPending, surfaceMode, setSurfaceMode,
   } = useAppState();
   const mode = surfaceMode ?? "pip";
-  const { startUtc, endUtc } = useMemo(
-    () => windowFor(viewUtc, stay.arrivalUtc, stay.surfaceEndUtc),
-    [viewUtc, stay.arrivalUtc, stay.surfaceEndUtc],
-  );
   const viewport = useRef<HTMLDivElement>(null);
+  // Anchor the ephemeris window when the viewer opens (or when stay changes) so scrubbing
+  // the time slider never shifts startUtc/endUtc and never triggers a blank reload.
+  const anchorViewUtcRef = useRef(viewUtc);
+  const { startUtc, endUtc } = useMemo(
+    () => windowFor(anchorViewUtcRef.current, stay.arrivalUtc, stay.surfaceEndUtc),
+    [stay.arrivalUtc, stay.surfaceEndUtc],
+  );
   const [rawEph, setRawEph] = useState<EphemerisResponse | null>(null);
   const [ephFailed, setEphFailed] = useState(false);
+  const [localUtc, setLocalUtc] = useState(viewUtc);
+  const commitTimerRef = useRef<number | null>(null);
   const [terrain, setTerrain] = useState<SiteTerrain | null>(null);
   const [terrainError, setTerrainError] = useState<string | null>(null);
   const [source, setSource] = useState<PoseSource | null>(null);
@@ -98,13 +103,17 @@ function SurfaceViewer() {
     return () => { cancelled = true; };
   }, [site.latDeg, site.lonDeg, startUtc, endUtc, step]);
 
-  // The mock fixtures are one Apollo 11 month. For any other site, answer the same window with
-  // the repo's moon-centric model instead of showing another site's sky.
+  // Always keep a fast local moon-centric ephemeris ready immediately so the slider and sky
+  // never block or go black while the DE440 backend responds.
+  const localModelEph = useMemo(
+    () => modelEphemeris(site, startUtc, endUtc, step),
+    [site, startUtc, endUtc, step],
+  );
   const { eph, ephSource } = useMemo(() => {
     if (rawEph && isForSite(rawEph, site)) return { eph: rawEph, ephSource: api.mock ? "contract fixture" : "API (DE440)" };
-    if (rawEph || ephFailed) return { eph: modelEphemeris(site, startUtc, endUtc, step), ephSource: "repo model (moon-centric)" };
-    return { eph: null, ephSource: "loading…" };
-  }, [rawEph, ephFailed, site, startUtc, endUtc, step]);
+    if (rawEph || ephFailed) return { eph: localModelEph, ephSource: "repo model (moon-centric)" };
+    return { eph: localModelEph, ephSource: "repo model (loading DE440…)" };
+  }, [rawEph, ephFailed, site, localModelEph]);
 
   useEffect(() => {
     let cancelled = false;
@@ -133,14 +142,29 @@ function SurfaceViewer() {
     };
   }, []);
 
-  const samples = eph?.samples ?? [];
+  // Keep localUtc in sync with external viewUtc updates (e.g. touchdown landing).
+  useEffect(() => {
+    setLocalUtc(viewUtc);
+  }, [viewUtc]);
+
+  useEffect(() => () => {
+    if (commitTimerRef.current !== null) window.clearTimeout(commitTimerRef.current);
+  }, []);
+
+  const samples = eph.samples;
   const n = samples.length;
-  // The sample shown is the one nearest the app's viewing time.
-  const i = n ? (nearestIndex(samples, viewUtc) ?? 0) : 0;
+  // The sample shown is the one nearest the local scrub time (60fps without app-wide re-renders).
+  const i = n ? (nearestIndex(samples, localUtc) ?? 0) : 0;
   const sample = samples[i] ?? null;
   const setTimeIndex = (k: number) => {
     const s = samples[Math.max(0, Math.min(n - 1, k))];
-    if (s) setViewUtc(s.utc);
+    if (!s) return;
+    setLocalUtc(s.utc);
+    if (commitTimerRef.current !== null) window.clearTimeout(commitTimerRef.current);
+    commitTimerRef.current = window.setTimeout(() => {
+      commitTimerRef.current = null;
+      setViewUtc(s.utc);
+    }, 120);
   };
 
   // On opening: face the Sun (or Earth when the Sun is down). The viewing time is the app's and is
