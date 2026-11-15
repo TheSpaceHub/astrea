@@ -2876,3 +2876,32 @@ nav.side-nav.floating + main .panel { padding-top: calc(var(--nav-h) + 14px); }
     transform: rotate(360deg);
   }
 }
+
+/* Collapsible landing-site list (Sites tab) */
+.hud-collapse-toggle {
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-shrink: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hud-collapse-toggle:hover { color: #ffffff; }
+.hud-chevron {
+  display: inline-block;
+  width: 10px;
+  font-size: 10px;
+  color: var(--hud-dim);
+  transition: transform 0.18s ease;
+}
+.hud-chevron.open { transform: rotate(90deg); }
+.hud-collapse-current {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

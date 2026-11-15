@@ -349,6 +349,8 @@ export default function HomePage() {
   const [panelTab, setPanelTab] = useState<PanelTab>("sites");
   const [panelOpen, setPanelOpen] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
+  /** The landing-site list is collapsed by default; the header toggles it. */
+  const [sitesOpen, setSitesOpen] = useState(false);
 
   // Launch & camera state
   const [preparingLaunch, setPreparingLaunch] = useState(false);
@@ -1150,9 +1152,18 @@ export default function HomePage() {
 
               <section className="hud-section hud-list-section" aria-label="Candidate landing sites">
                 <div className="hud-title-row">
-                  <h3 className="hud-title">
+                  <button
+                    type="button"
+                    className="hud-title hud-collapse-toggle"
+                    onClick={() => setSitesOpen((o) => !o)}
+                    aria-expanded={sitesOpen}
+                    aria-controls="hud-site-list"
+                  >
+                    <span className={`hud-chevron ${sitesOpen ? "open" : ""}`} aria-hidden>▸</span>
                     Landing sites <span className="hud-count">{rankedSites.length}</span>
-                  </h3>
+                    {!sitesOpen && <span className="hud-title-meta hud-collapse-current">{site.name}</span>}
+                  </button>
+                  {sitesOpen && (
                   <select
                     aria-label="Filter category"
                     className="hud-select"
@@ -1166,15 +1177,17 @@ export default function HomePage() {
                       </option>
                     ))}
                   </select>
+                  )}
                 </div>
 
-                <div className="hud-site-list">
+                {sitesOpen && (
+                <div className="hud-site-list" id="hud-site-list">
                   {rankedSites.map(({ site: s, risk, live }, idx) => (
                     <button
                       key={s.id}
                       type="button"
                       className={`hud-site-row ${s.id === site.id ? "selected" : ""}`}
-                      onClick={() => setSiteId(s.id)}
+                      onClick={() => { setSiteId(s.id); setSitesOpen(false); }}
                       title={s.name}
                     >
                       <span className="hud-rank">{String(idx + 1).padStart(2, "0")}</span>
@@ -1189,6 +1202,7 @@ export default function HomePage() {
                     </button>
                   ))}
                 </div>
+                )}
               </section>
             </div>
           )}
