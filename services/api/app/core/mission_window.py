@@ -20,7 +20,6 @@ import sys
 import threading
 import time
 import uuid
-from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -39,10 +38,14 @@ class MissionBusy(RuntimeError):
 
 
 _LOCK = threading.Lock()
-_MAP_SLOT = threading.Lock()  # at most one map at a time; a second request is refused (429), not queued
 _STATE: dict = {}
-_IMAGES: OrderedDict[str, bytes] = OrderedDict()
-MAX_IMAGES = 400  # PNGs kept in memory (each map request makes about 10)
+# Map images and data files live on disk (RAM-backed /dev/shm where available), so every API worker
+# process can serve what any other one computed. Oldest files are deleted beyond these counts.
+STORE_DIR = Path(os.environ.get("MISSION_STORE_DIR") or
+                 ("/dev/shm/lunar-mission" if Path("/dev/shm").is_dir() else "/tmp/lunar-mission"))
+_IMAGES = "png"
+_FILES = "tif"
+MAX_IMAGES = 400  # PNGs kept (each map request makes about 12)
 MAX_FILES = 32    # GeoTIFF data files kept (one per map request)
 LAYERS = {
     "pass": "all constraints met",
@@ -55,9 +58,13 @@ LAYERS = {
     "sunLongestDarkHours": "longest continuous darkness, hours",
     "earthVisibleFraction": "fraction of the window with Earth's centre above the skyline",
     "earthLongestBlackoutHours": "longest continuous comms blackout, hours",
+    "slopeMeanDeg": "mean slope of the 59/60 m terrain in the cell, degrees (time-independent)",
+    "slopeMaxDeg": "steepest 59/60 m slope in the cell, degrees (time-independent)",
+    "roughnessM": "RMS height about the cell's best-fit plane, from its 59/60 m elevations, metres (time-independent)",
 }
+SURFACE_BANDS = {"slopeMeanDeg": (1, 0.01), "slopeMaxDeg": (2, 0.01), "roughnessM": (3, 0.01)}  # band, scale
+WORSE_WHEN_HIGH = {"sunLongestDarkHours", "earthLongestBlackoutHours", "slopeMeanDeg", "slopeMaxDeg", "roughnessM"}
 METRIC_COL = {"sunLitFraction": 0, "sunLongestDarkHours": 1, "earthVisibleFraction": 2, "earthLongestBlackoutHours": 3}
-_FILES: OrderedDict[str, bytes] = OrderedDict()
 
 
 def _pipeline_dir() -> Path:
@@ -152,14 +159,19 @@ def site(req) -> dict:
 
 def map_query(req) -> dict:
     """Pass/fail and metrics over a region for a window; stores a PNG and returns its id."""
-    if not _MAP_SLOT.acquire(blocking=False):
-        raise MissionBusy("another map is being computed; try again in a few seconds")
-    try:
-        return _map_query(req)
-    except SystemExit as exc:
-        raise MissionDataUnavailable(str(exc)) from exc
-    finally:
-        _MAP_SLOT.release()
+    import fcntl
+    STORE_DIR.mkdir(parents=True, exist_ok=True)
+    # one map at a time across all worker processes (the GPU and RAM are sized for one); a second
+    # request is refused (429), not queued
+    with open(STORE_DIR / "map.lock", "w") as slot:
+        try:
+            fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise MissionBusy("another map is being computed; try again in a few seconds") from None
+        try:
+            return _map_query(req)
+        except SystemExit as exc:
+            raise MissionDataUnavailable(str(exc)) from exc
 
 
 def _site(req) -> dict:
@@ -232,10 +244,15 @@ def _metric_rgba(v: np.ndarray, layer: str) -> tuple[np.ndarray, dict]:
     fin = np.isfinite(v)
     if not fin.any():
         return rgba, {"min": None, "max": None}
-    lo, hi = (0.0, 1.0) if "Fraction" in layer else (0.0, float(np.nanpercentile(v[fin], 99)) or 1.0)
+    if "Fraction" in layer:
+        lo, hi = 0.0, 1.0
+    elif layer.startswith("slope"):
+        lo, hi = 0.0, 30.0
+    else:
+        lo, hi = 0.0, float(np.nanpercentile(v[fin], 99)) or 1.0
     x = np.clip((v - lo) / max(hi - lo, 1e-9), 0, 1)
-    if "Hours" in layer:
-        x = 1 - x  # more hours of darkness / blackout = worse = darker
+    if layer in WORSE_WHEN_HIGH:
+        x = 1 - x  # more darkness / blackout / slope / roughness = worse = darker
     stops = np.array([[30, 30, 60], [37, 99, 235], [245, 158, 11], [254, 240, 138]], dtype=np.float64)
     pos = x * (len(stops) - 1)
     i = np.clip(np.floor(pos).astype(int), 0, len(stops) - 2)
@@ -256,19 +273,43 @@ def _sample_index(H: int, W: int, mx: int) -> tuple[np.ndarray, np.ndarray]:
     return (np.floor((np.arange(h2) + 0.5) * H / h2).astype(int), np.floor((np.arange(w2) + 0.5) * W / w2).astype(int))
 
 
-def _store_bytes(cache: OrderedDict, data: bytes) -> str:
+def _store_bytes(kind: str, data: bytes) -> str:
     key = uuid.uuid4().hex
-    cache[key] = data
-    while len(cache) > (MAX_FILES if cache is _FILES else MAX_IMAGES):
-        cache.popitem(last=False)
+    STORE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = STORE_DIR / f".{key}.{kind}"
+    tmp.write_bytes(data)
+    tmp.replace(STORE_DIR / f"{key}.{kind}")  # atomic: readers never see a partial file
+    aged = []
+    for p in STORE_DIR.glob(f"*.{kind}"):
+        try:
+            aged.append((p.stat().st_mtime, p))
+        except FileNotFoundError:  # removed meanwhile by another worker
+            pass
+    aged.sort()
+    for _, p in aged[:max(0, len(aged) - (MAX_FILES if kind == _FILES else MAX_IMAGES))]:
+        p.unlink(missing_ok=True)
     return key
 
 
-def _png(rgba: np.ndarray) -> str:
+def _load_bytes(kind: str, key: str) -> bytes | None:
+    if not (len(key) == 32 and all(c in "0123456789abcdef" for c in key)):
+        return None
+    try:
+        return (STORE_DIR / f"{key}.{kind}").read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def _png_bytes(rgba: np.ndarray) -> bytes:
+    """Lossless PNG with fast compression (level 1): ~2x faster than maximum, same pixels."""
     from PIL import Image
     buf = io.BytesIO()
-    Image.fromarray(rgba, "RGBA").save(buf, "PNG", optimize=True)
-    return _store_bytes(_IMAGES, buf.getvalue())
+    Image.fromarray(rgba, "RGBA").save(buf, "PNG", compress_level=1)
+    return buf.getvalue()
+
+
+def _png(rgba: np.ndarray) -> str:
+    return _store_bytes(_IMAGES, _png_bytes(rgba))
 
 
 def _geotiff(bands: dict[str, np.ndarray], region: dict) -> str:
@@ -281,31 +322,58 @@ def _geotiff(bands: dict[str, np.ndarray], region: dict) -> str:
     tr = from_bounds(region["lonMinDeg"], region["latMinDeg"], region["lonMaxDeg"], region["latMaxDeg"], w, h)
     with MemoryFile() as mf:
         with mf.open(driver="GTiff", width=w, height=h, count=len(names), dtype="float32", nodata=np.nan,
-                     crs="+proj=longlat +R=1737400 +no_defs", transform=tr, compress="deflate", predictor=3) as ds:
+                     crs="+proj=longlat +R=1737400 +no_defs", transform=tr, compress="zstd", zstd_level=1,
+                     predictor=3, num_threads="all_cpus") as ds:
             for k, n in enumerate(names, 1):
                 ds.write(bands[n].astype(np.float32), k)
                 ds.set_band_description(k, n)
         return _store_bytes(_FILES, mf.read())
 
 
-def _top_sites(m, cand, rank_keys, lat_all, lon_all, W, req, vals):
-    """Best passing cells: the best per 1 deg tile first (so one cluster cannot fill the list), then
-    greedily kept spacingKm apart. `vals` holds each cell's exact metrics (lit, dark h, earth, blackout h)."""
-    S13 = m.S13
-    if cand.size == 0 or req.top == 0:
+def _surface(m, r0: int, r1: int, c0: int, c1: int) -> dict[str, np.ndarray]:
+    """Slope and roughness per cell for the window (flattened, NaN where unknown); {} if the 1 km
+    surface map (pipeline step 15 --surface) is not on this server."""
+    path = m.S15.SURFACE
+    if not path.exists():
+        return {}
+    import rasterio
+    from rasterio.windows import Window
+    with rasterio.open(path) as ds:
+        a = ds.read(window=Window(c0, r0, c1 - c0, r1 - r0)).astype(np.float32)
+        a[a == ds.nodata] = np.nan
+    return {name: a[band - 1].ravel() * scale for name, (band, scale) in SURFACE_BANDS.items()}
+
+
+def _top_sites(m, all_ok, vals, lat_all, lon_all, r0, c0, H, W, window_h, req):
+    """Best passing cells: the best cell of each 1 deg tile (one vectorised pass over the grid, no sort
+    over millions of cells), then the tile winners in order of quality, kept spacingKm apart.
+    Quality: Sun lit fraction first, then shorter darkness, more Earth, shorter blackout."""
+    PPD = m.S13.PPD
+    if req.top == 0 or not all_ok.any():
         return []
-    order = cand[np.lexsort(rank_keys[::-1])]
-    tile = (order // W) // S13.PPD * 1000 + (order % W) // S13.PPD
-    _, first = np.unique(tile, return_index=True)
+    sun, dark, earth, blk = (vals[:, k] for k in range(4))
+    score = sun - 1e-3 * dark / window_h + 1e-6 * earth - 1e-9 * blk / window_h
+    score = np.where(all_ok, score, -np.inf).reshape(H, W)
+    pt, pl = r0 % PPD, c0 % PPD  # pad so blocks line up with absolute 1 deg tiles
+    Hp, Wp = -(-(H + pt) // PPD) * PPD, -(-(W + pl) // PPD) * PPD
+    grid = np.full((Hp, Wp), -np.inf, dtype=np.float64)
+    grid[pt:pt + H, pl:pl + W] = score
+    blocks = grid.reshape(Hp // PPD, PPD, Wp // PPD, PPD).transpose(0, 2, 1, 3).reshape(Hp // PPD, Wp // PPD, PPD * PPD)
+    best = blocks.argmax(-1)
+    best_score = np.take_along_axis(blocks, best[..., None], -1)[..., 0]
+    ti, tj = np.nonzero(np.isfinite(best_score))
+    rr = ti * PPD + best[ti, tj] // PPD - pt
+    cc = tj * PPD + best[ti, tj] % PPD - pl
+    idx = rr * W + cc
+    idx = idx[np.argsort(-best_score[ti, tj], kind="stable")]
     picked = []
-    for i in order[np.sort(first)]:
+    for i in idx:
         la, lo = float(lat_all[i]), float(lon_all[i])
         if any(m._dist_km(la, lo, p[0], p[1]) < req.spacingKm for p in picked):
             continue
         picked.append((la, lo, [float(x) for x in vals[i]]))
         if len(picked) >= req.top:
             break
-    picked.sort(key=lambda p: (-p[2][0], p[2][1], -p[2][2], p[2][3]))
     return [{"site": {"latDeg": la, "lonDeg": lo}, "sunLitFraction": v[0], "sunLongestDarkHours": v[1],
              "earthVisibleFraction": v[2], "earthLongestBlackoutHours": v[3]} for la, lo, v in picked]
 
@@ -357,42 +425,51 @@ def _map_query(req) -> dict:
         all_ok = known.copy()
         for v in conds.values():
             all_ok &= v
-        cand = np.nonzero(all_ok)[0]
-        rank = (-sun[cand], dark[cand], -earth[cand], blk[cand])
-        top = _top_sites(m, cand, rank, lat_all, lon_all, W, req, out[:, :4])
+        n_pass = int(all_ok.sum())
+        surface = _surface(m, r0, r1, c0, c1)
+        top = _top_sites(m, all_ok, out[:, :4], lat_all, lon_all, r0, c0, H, W, req.days * 24.0, req)
     region = {"latMinDeg": 90 - r1 / S13.PPD, "latMaxDeg": 90 - r0 / S13.PPD,
               "lonMinDeg": -180 + c0 / S13.PPD, "lonMaxDeg": -180 + c1 / S13.PPD}
     ri, ci = _sample_index(H, W, req.maxImageWidth)
     pick = lambda v: v.reshape(H, W)[np.ix_(ri, ci)]
-    images = []
-    for layer in ["pass", *conds, *METRIC_COL]:
+    rendered = []
+    for layer in ["pass", *conds, *METRIC_COL, *surface]:
         if layer == "pass":
             rgba, leg = _bool_rgba(pick(all_ok), pick(known)), {"colors": BOOL_COLORS}
         elif layer in conds:
             rgba, leg = _bool_rgba(pick(conds[layer]), np.ones_like(pick(known)) if layer == "passSlope" else pick(known)), \
                 {"colors": {"pass": BOOL_COLORS["pass"], "fail": BOOL_COLORS["fail"]}}
+        elif layer in surface:
+            rgba, leg = _metric_rgba(pick(surface[layer]), layer)
         else:
             rgba, leg = _metric_rgba(pick(out[:, METRIC_COL[layer]]), layer)
-        images.append({"layer": layer, "url": f"/mission/map/{_png(rgba)}.png", "description": LAYERS[layer], **leg})
+        rendered.append((layer, rgba, leg))
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(8, len(rendered))) as pool:  # PNG encoding releases the GIL
+        pngs = list(pool.map(lambda r: _png_bytes(r[1]), rendered))
+    images = [{"layer": layer, "url": f"/mission/map/{_store_bytes(_IMAGES, png)}.png", "description": LAYERS[layer], **leg}
+              for (layer, _, leg), png in zip(rendered, pngs)]
     main_img = next((i for i in images if i["layer"] == req.layer), images[0])
     bands = {n: pick(out[:, k]) for n, k in METRIC_COL.items()}
     bands["pass"] = np.where(pick(known), pick(all_ok).astype(np.float32), np.nan)
     if slope_ok is not None:
         bands["landable"] = pick(slope_ok).astype(np.float32)
+    for name, v in surface.items():
+        bands[name] = pick(v)
     legend = {k: v for k, v in main_img.items() if k not in ("layer", "url")}
     return {
         "startUtc": _iso(start), "endUtc": _iso(end), "layer": main_img["layer"], "region": region,
         "imageUrl": main_img["url"], "imageWidth": int(ci.size), "imageHeight": int(ri.size), "legend": legend,
         "images": images, "dataUrl": f"/mission/data/{_geotiff(bands, region)}.tif",
-        "cells": {"total": int(H * W), "passing": int(cand.size),
+        "cells": {"total": int(H * W), "passing": n_pass,
                   "excludedBySlope": int((~slope_ok).sum()) if slope_ok is not None else 0},
         "backend": m.BACKEND, "seconds": round(time.perf_counter() - t0, 2), "topSites": top,
     }
 
 
 def data_file(data_id: str) -> bytes | None:
-    return _FILES.get(data_id)
+    return _load_bytes(_FILES, data_id)
 
 
 def image(image_id: str) -> bytes | None:
-    return _IMAGES.get(image_id)
+    return _load_bytes(_IMAGES, image_id)
