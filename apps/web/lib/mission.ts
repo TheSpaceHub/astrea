@@ -1,13 +1,13 @@
 /**
  * Landing mission parameters and the go / marginal / no-go check for a site and date.
  * Owner: W1. The launch vehicle is fixed (SLS Block 1); what the user tunes is the landing:
- * battery, slope tolerance and landing precision. The surface stay is the home "Lunar Stay"
+ * battery, slope tolerance, landing precision, comms outage and roughness. The surface stay is the home "Lunar Stay"
  * dates (arrival → departure), not a parameter here.
  *
  * Pure functions except `maxSlopeInFootprint`, which reads the slope texture in the browser.
  * Thresholds for "marginal" are PLACEHOLDER engineering margins, not NASA requirements.
  */
-import type { EphemerisSample, LatLon } from "@lunar/contracts";
+import type { EphemerisSample, LandingRiskLimits, LatLon } from "@lunar/contracts";
 import { MOON_RADIUS_KM } from "@lunar/contracts";
 
 /** The only selectable launch vehicle (team decision). Other architectures stay in the data. */
@@ -20,12 +20,18 @@ export interface MissionParams {
   maxSlopeDeg: number;
   /** Landing precision: radius of the landing footprint, metres. */
   precisionM: number;
+  /** Longest tolerable stretch without a direct-to-Earth link, hours. */
+  maxCommsOutageH: number;
+  /** Maximum tolerable surface roughness, metres. */
+  maxRoughnessM: number;
 }
 
 export const MISSION_LIMITS = {
   batteryH: { min: 10, max: 100, step: 1 },
   maxSlopeDeg: { min: 0, max: 20, step: 0.5 },
   precisionM: { min: 50, max: 5000, step: 50 },
+  maxCommsOutageH: { min: 1, max: 336, step: 1 },
+  maxRoughnessM: { min: 0.05, max: 2, step: 0.05 },
 } as const;
 
 /** Days on the Moon, chosen with the launch date and time in the vehicle selector. */
@@ -78,6 +84,8 @@ export const MISSION_DEFAULT: MissionParams = {
   batteryH: 24,
   maxSlopeDeg: 8,
   precisionM: 100,
+  maxCommsOutageH: 6,
+  maxRoughnessM: 0.5,
 };
 
 /** Above this share of a limit the verdict drops to "marginal". PLACEHOLDER. */
@@ -97,6 +105,19 @@ export function sanitizeMission(x: unknown): MissionParams {
     batteryH: pick("batteryH"),
     maxSlopeDeg: pick("maxSlopeDeg"),
     precisionM: pick("precisionM"),
+    maxCommsOutageH: pick("maxCommsOutageH"),
+    maxRoughnessM: pick("maxRoughnessM"),
+  };
+}
+
+/** Gates for the landing risk score (contracts/risk.ts), taken from the mission setup. */
+export function landingLimitsFromMission(p: MissionParams): LandingRiskLimits {
+  return {
+    batteryAutonomyHours: p.batteryH,
+    maxCommsOutageHours: p.maxCommsOutageH,
+    maxLandingSlopeDeg: p.maxSlopeDeg,
+    maxRoughnessM: p.maxRoughnessM,
+    landingAccuracyM: p.precisionM,
   };
 }
 
