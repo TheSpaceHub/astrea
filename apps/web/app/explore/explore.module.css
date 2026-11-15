@@ -89,6 +89,43 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   color: #eef0f4;
+  touch-action: pan-x;
+}
+.timebar input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  touch-action: pan-x;
+  cursor: pointer;
+}
+.timebar input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+}
+.timebar input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: #eef0f4;
+  border: 2px solid #0b0c10;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+.timebar input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+}
+.timebar input[type="range"]::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #eef0f4;
+  border: 2px solid #0b0c10;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
 }
 .exit {
   padding: 7px 12px; border-radius: 0;
@@ -126,10 +163,16 @@
   100% { opacity: 0; backdrop-filter: blur(0); }
 }
 
-@media (max-width: 760px) {
-  .panel { top: auto; bottom: calc(84px + env(safe-area-inset-bottom)); left: 10px; right: 10px; width: auto; max-height: 36dvh; }
-  .timebar { left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom)); }
-  .exit { min-height: 36px; padding: 8px 12px; }
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  .panel { display: none; }
+  .timebar {
+    left: max(10px, env(safe-area-inset-left));
+    right: max(10px, env(safe-area-inset-right));
+    bottom: max(8px, env(safe-area-inset-bottom));
+    padding: 5px 10px 4px;
+    background: rgba(14, 15, 19, 0.62);
+  }
+  .exit { min-height: 36px; min-width: 36px; padding: 6px 10px; font-size: 16px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
 }
 
 /* ---------- surface viewer: floating preview <-> full screen (one element, animated) ---------- */
