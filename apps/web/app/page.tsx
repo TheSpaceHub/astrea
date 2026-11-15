@@ -1827,9 +1827,9 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* Bottom-left flight readout (mission clock, velocity, acceleration), in the nav column. */}
+      {/* Bottom-right flight readout (mission clock, velocity, acceleration), beside the side panel. */}
       {liveTelemetry && (launched || preparingLaunch || progress > 0) && (
-        <aside className="launch-visor" aria-label="Flight readout">
+        <aside className={`launch-visor${panelOpen ? " beside-panel" : ""}`} aria-label="Flight readout">
           <dl className="visor-grid">
             <dt>Time</dt>
             <dd>{preparingLaunch && progress === 0 ? "T-00:02" : liveTelemetry.clock}</dd>

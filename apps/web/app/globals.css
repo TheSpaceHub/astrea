@@ -2389,8 +2389,8 @@ main:has(> .stage) {
 /* Bottom-left flight readout, in the nav column (same left edge and width as the squares). */
 .launch-visor {
   position: absolute;
-  left: 32px;
-  bottom: 24px;
+  right: 12px;
+  bottom: 12px;
   z-index: 12;
   width: 168px;
   padding: 12px 14px;
@@ -2401,6 +2401,11 @@ main:has(> .stage) {
   backdrop-filter: blur(20px) saturate(135%);
   -webkit-backdrop-filter: blur(20px) saturate(135%);
   font-variant-numeric: tabular-nums;
+}
+
+/* Just left of the side panel (.minimal-panel.hud-panel: right 12px, width 368px), bottoms aligned. */
+.launch-visor.beside-panel {
+  right: calc(12px + 368px + 12px);
 }
 
 /* Label above value: fits the 168px column. */
@@ -3629,10 +3634,12 @@ input[type="range"].dock-scrubber {
     max-height: none;
     margin: 0 10px 10px;
   }
-  .launch-visor {
+  .launch-visor,
+  .launch-visor.beside-panel {
     order: 5;
     position: relative;
     left: auto;
+    right: auto;
     bottom: auto;
     width: auto;
     margin: 0 10px 10px;
