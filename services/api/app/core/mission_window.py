@@ -436,6 +436,14 @@ def warm(m) -> None:
     # one site: compiles the CPU solver (built from generated source, so numba cannot cache it on disk)
     _site(SimpleNamespace(site=SimpleNamespace(latDeg=-89.45, lonDeg=-137.0), startUtc="2030-01-01T00:00:00Z", days=1.0,
                           constraints=None))
+    # one short Earth contact route: compiles the routing and contact kernels before any request does
+    # (a first request compiling them blocks its worker long enough to be restarted)
+    try:
+        from . import comms_route
+        comms_route.route(SimpleNamespace(site=SimpleNamespace(latDeg=-89.45, lonDeg=-137.0), utc="2030-01-01T00:00:00Z",
+                                          speedKmh=4.0, maxSlopeDeg=20.0, minContactMin=5.0, maxTravelHours=0.5, horizonDays=1.0))
+    except MissionDataUnavailable:
+        pass
 
 
 def _top_sites(m, all_ok, vals, lat_all, lon_all, rows, cols, window_h, req):

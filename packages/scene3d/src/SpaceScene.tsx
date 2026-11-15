@@ -8,7 +8,7 @@
  * procedurally generated CanvasTextures until W2/W4 real imagery is integrated.
  */
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Line, OrbitControls } from "@react-three/drei";
+import { Html, Line, OrbitControls } from "@react-three/drei";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as THREE from "three";
 import {
@@ -62,6 +62,8 @@ export interface SpaceSceneProps {
   onSelectPoint?: (p: LatLon) => void;
   /** Double-click on the Moon: stand on that point. */
   onStandOnPoint?: (p: LatLon) => void;
+  /** Sites being compared: a coloured ring on the Moon in each one's dock colour. */
+  compareMarkers?: readonly { latDeg: number; lonDeg: number; color: string }[];
   /** "moon" for real Moon view, "earth" for transfer orbit view, "arrival" for translucent landing view. */
   focus?: SpaceCameraFocus;
   /** Fixed Earth launch pad coordinates (defaults to Kennedy Space Center LC-39A). */
@@ -1702,6 +1704,8 @@ interface RealisticBodiesProps {
   selectedPoint?: LatLon | null;
   onSelectPoint?: (p: LatLon) => void;
   onStandOnPoint?: (p: LatLon) => void;
+  /** Sites being compared: a coloured ring on the Moon in each one's dock colour. */
+  compareMarkers?: readonly { latDeg: number; lonDeg: number; color: string }[];
 }
 
 /** Inverse of moonFixedToGroup + latLonToMoonFixed: a point in the Moon group's local space -> lat/lon. */
@@ -1852,8 +1856,10 @@ function RealisticBodies({
   selectedPoint,
   onSelectPoint,
   onStandOnPoint,
+  compareMarkers,
 }: RealisticBodiesProps) {
   const { gl } = useThree();
+  const [hoverSiteId, setHoverSiteId] = useState<string | null>(null);
 
   const createMoonUniforms = () => ({
     uSunObj: { value: new THREE.Vector3(1, 0, 0) },
@@ -2132,32 +2138,76 @@ function RealisticBodies({
           const pos = moonFixedToGroup(latLonToMoonFixed(s.latDeg, s.lonDeg, isSelected ? 0 : 8000));
           return (
             <group key={s.id} position={pos}>
+              <mesh>
+                <sphereGeometry args={[isSelected ? 0.034 : 0.018, 14, 14]} />
+                <meshBasicMaterial color={isSelected ? "#ffffff" : "#fbbf24"} toneMapped={false} />
+              </mesh>
+              {/* invisible, larger hit target so the small dot stays easy to hover and click */}
               <mesh
                 onClick={(e: ThreeEvent<MouseEvent>) => {
                   e.stopPropagation();
                   onSelectSite?.(s.id);
                 }}
+                onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+                  e.stopPropagation();
+                  setHoverSiteId(s.id);
+                }}
+                onPointerOut={() => setHoverSiteId((h) => (h === s.id ? null : h))}
               >
-                <sphereGeometry args={[isSelected ? 0.058 : 0.032, 14, 14]} />
-                <meshBasicMaterial color={isSelected ? "#ffffff" : "#fbbf24"} toneMapped={false} />
+                <sphereGeometry args={[0.05, 10, 10]} />
+                <meshBasicMaterial transparent opacity={0} depthWrite={false} />
               </mesh>
+              {hoverSiteId === s.id && (
+                <Html position={[0, 0, 0]} style={{ pointerEvents: "none" }} zIndexRange={[20, 0]}>
+                  <div
+                    style={{
+                      transform: "translate(10px, -50%)",
+                      padding: "4px 8px",
+                      borderRadius: 6,
+                      background: "rgba(8, 11, 18, 0.88)",
+                      border: "1px solid rgba(255, 255, 255, 0.12)",
+                      color: "#e8edf3",
+                      fontSize: 11,
+                      lineHeight: 1.35,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <div style={{ fontWeight: 600 }}>{s.name}</div>
+                    <div style={{ opacity: 0.7 }}>
+                      {`${Math.abs(s.latDeg).toFixed(2)}°${s.latDeg >= 0 ? "N" : "S"} · ${Math.abs(s.lonDeg).toFixed(2)}°${s.lonDeg >= 0 ? "E" : "W"}`}
+                    </div>
+                  </div>
+                </Html>
+              )}
               {isSelected && (
                 <mesh>
-                  <sphereGeometry args={[0.115, 16, 16]} />
+                  <sphereGeometry args={[0.068, 16, 16]} />
                   <meshBasicMaterial color="#fbbf24" transparent opacity={0.38} depthWrite={false} toneMapped={false} />
                 </mesh>
               )}
             </group>
           );
         })}
+        {(compareMarkers ?? []).map((c) => (
+          <group key={`cmp-${c.latDeg},${c.lonDeg}`} position={moonFixedToGroup(latLonToMoonFixed(c.latDeg, c.lonDeg, 4000))}>
+            <mesh>
+              <sphereGeometry args={[0.03, 14, 14]} />
+              <meshBasicMaterial color={c.color} toneMapped={false} />
+            </mesh>
+            <mesh>
+              <sphereGeometry args={[0.06, 16, 16]} />
+              <meshBasicMaterial color={c.color} transparent opacity={0.35} depthWrite={false} toneMapped={false} />
+            </mesh>
+          </group>
+        ))}
         {selectedPoint && !sites.some((s) => s.id === selectedSiteId) && (
           <group position={moonFixedToGroup(latLonToMoonFixed(selectedPoint.latDeg, selectedPoint.lonDeg, 0))}>
             <mesh>
-              <sphereGeometry args={[0.058, 14, 14]} />
+              <sphereGeometry args={[0.034, 14, 14]} />
               <meshBasicMaterial color="#ffffff" toneMapped={false} />
             </mesh>
             <mesh>
-              <sphereGeometry args={[0.115, 16, 16]} />
+              <sphereGeometry args={[0.068, 16, 16]} />
               <meshBasicMaterial color="#38bdf8" transparent opacity={0.38} depthWrite={false} toneMapped={false} />
             </mesh>
           </group>
@@ -2207,6 +2257,7 @@ export function SpaceScene({
   activeLayer = "none",
   layerImageUrl = null,
   layerHighlights,
+  compareMarkers,
   showGrid = false,
   subSolar = null,
   subEarth = null,
@@ -2731,6 +2782,7 @@ export function SpaceScene({
         selectedPoint={selectedPoint}
         onSelectPoint={onSelectPoint}
         onStandOnPoint={onStandOnPoint}
+        compareMarkers={compareMarkers}
       />
 
       {/* Transfer Trajectory (velocity-proportional dashed path + zero-alloc gold traveled arc) */}

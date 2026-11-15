@@ -1191,6 +1191,71 @@ def site_events(track, t_a, t_b, f, hor_deg):
     return events
 
 
+@njit(cache=True, parallel=True)
+def first_contact(coef, omega, lon_rate, lat_rate, lat, lon, hgt, hor, scale, t_from, t_to, need, out):
+    """Per cell: the first time >= t_from[c] (minutes) from which the body stays above the skyline for at
+    least `need` minutes, and when it sets after that (both NaN when none before t_to; the set time is t_to
+    when it stays up). Same safe steps and bisection as site_events, for many cells at once (Earth contact
+    search, /mission/comms-route)."""
+    n_az = hor.shape[1]
+    for c in prange(lat.shape[0]):
+        out[c, 0] = np.nan
+        out[c, 1] = np.nan
+        t = t_from[c]
+        if not (t < t_to):
+            continue
+        f = _frame(lat[c], lon[c], hgt[c])
+        h = hor[c]
+        hmax = -90.0
+        hmin = 90.0
+        smax = 0.0
+        for i in range(n_az):
+            v = h[i] * scale
+            hmax = max(hmax, v)
+            hmin = min(hmin, v)
+            smax = max(smax, abs(h[(i + 1) % n_az] - h[i]) * scale)
+        erate0 = lat_rate + f[12] * lon_rate
+        ch = math.cos(math.radians(min(max(abs(hmax), abs(hmin)) + 1.0, 85.0)))
+        lband = min(omega, erate0 / ch) + smax * omega / ch
+        g, e = _g(coef, t, f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], h, scale)
+        start = t if g >= 0 else -1.0
+        found = -1.0
+        while t < t_to:
+            ce = max(math.cos(math.radians(e)), 1e-6)
+            rate = min(omega, erate0 / ce)
+            step = (e - hmax) / rate if e > hmax else (hmin - e) / rate if e < hmin else abs(g) / lband
+            t2 = min(t + max(step, MIN_STEP_MIN), t_to)
+            g2, e2 = _g(coef, t2, f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], h, scale)
+            if (g2 >= 0) != (g >= 0):
+                a_ = t
+                b_ = t2
+                for _ in range(40):
+                    mid = 0.5 * (a_ + b_)
+                    gm, em = _g(coef, mid, f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], h, scale)
+                    if (gm >= 0) == (g >= 0):
+                        a_ = mid
+                    else:
+                        b_ = mid
+                x = 0.5 * (a_ + b_)
+                if g2 >= 0:
+                    start = x
+                else:
+                    if found >= 0:
+                        out[c, 1] = x
+                        break
+                    if start >= 0 and x - start >= need:
+                        out[c, 0] = start
+                        out[c, 1] = x
+                        break
+                    start = -1.0
+            elif g2 >= 0 and found < 0 and start >= 0 and t2 - start >= need:
+                found = start
+                out[c, 0] = start
+            t, g, e = t2, g2, e2
+        if found >= 0 and np.isnan(out[c, 1]):
+            out[c, 1] = t_to
+
+
 def mode_site(a, start, end, store):
     lat, lon = (float(v) for v in a.site.split(","))
     row = min(S13.H - 1, max(0, int((90 - lat) * S13.PPD)))

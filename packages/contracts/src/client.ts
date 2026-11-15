@@ -34,6 +34,8 @@ export interface ApiClient {
   missionMap(req: S.MissionMapRequest): Promise<S.MissionMapResponse>;
   /** The same map over one lunar nodal cycle (18.6 y), precomputed: long-term site selection. */
   missionLongTerm(req: S.MissionLongTermRequest): Promise<S.MissionMapResponse>;
+  /** Earliest Earth contact from a site: terrain-aware walk, wait in place, or both. */
+  commsRoute(req: S.CommsRouteRequest): Promise<S.CommsRouteResponse>;
   /** Absolute URL of a mission map image (null in mock mode: there is no image). Pass a layer's url
    *  from res.images, or nothing for the main image. */
   mapImageUrl(res: S.MissionMapResponse, url?: string): string | null;
@@ -219,6 +221,13 @@ export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } =
       missionSite: async (req) => mockMissionSite(S.MissionSiteRequest.parse(req)),
       missionMap: async () => S.MissionMapResponse.parse(missionMapFixture),
       missionLongTerm: async () => S.MissionMapResponse.parse(missionMapFixture),
+      commsRoute: async (req) => {
+        const r = S.CommsRouteRequest.parse(req);
+        return S.CommsRouteResponse.parse({
+          site: r.site, utc: r.utc, speedKmh: r.speedKmh, maxSlopeDeg: r.maxSlopeDeg, minContactMin: r.minContactMin,
+          maxTravelHours: r.maxTravelHours, reachKm: (r.speedKmh * r.maxTravelHours), earthUpNow: true, here: null, best: null, cellsSearched: 0, slopeMap: "mock", seconds: 0,
+        });
+      },
       mapImageUrl: () => null,
       missionMapImageUrl,
       risk: async (req) => mockRisk(S.RiskEvaluateRequest.parse(req)),
@@ -268,6 +277,7 @@ export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } =
     missionSite: (req) => post("/mission/site", req, S.MissionSiteResponse),
     missionMap: (req) => post("/mission/map", req, S.MissionMapResponse),
     missionLongTerm: (req) => post("/mission/longterm", req, S.MissionMapResponse),
+    commsRoute: (req) => post("/mission/comms-route", req, S.CommsRouteResponse),
     mapImageUrl: (res, url) => `${baseUrl}${url ?? res.imageUrl}`,
     missionMapImageUrl,
     risk: liveRisk,

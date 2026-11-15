@@ -11,7 +11,7 @@
  */
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import type { EphemerisResponse } from "@lunar/contracts";
+import type { CommsRouteResponse, EphemerisResponse } from "@lunar/contracts";
 import type { SiteTerrain } from "@lunar/scene3d";
 import {
   createDeviceOrientationSource,
@@ -81,14 +81,12 @@ function SurfaceViewer() {
   const [source, setSource] = useState<PoseSource | null>(null);
   const [gyroActive, setGyroActive] = useState(false);
   const [gyroError, setGyroError] = useState<string | null>(null);
-  const [hudVisible, setHudVisible] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const activeSourceRef = useRef<PoseSource | null>(null);
   const autoGyroTriedRef = useRef(false);
   const gyroAttemptIdRef = useRef(0);
   const [landing, setLanding] = useState<Landing>("none");
-  const [surveyMesh, setSurveyMesh] = useState(false);
   const [skyGuides, setSkyGuides] = useState(true);
   const arrivalApplied = useRef(false);
   const step = clampStepMinutes(startUtc, endUtc, BASE_STEP_MIN);
@@ -148,19 +146,66 @@ function SurfaceViewer() {
     setLocalUtc(viewUtc);
   }, [viewUtc]);
 
+  const scrubRafRef = useRef<number | null>(null);
+  const pendingUtcRef = useRef<string | null>(null);
+
   useEffect(() => () => {
     if (commitTimerRef.current !== null) window.clearTimeout(commitTimerRef.current);
+    if (scrubRafRef.current !== null) window.cancelAnimationFrame(scrubRafRef.current);
   }, []);
 
   const samples = eph.samples;
   const n = samples.length;
-  // The sample shown is the one nearest the local scrub time (60fps without app-wide re-renders).
+  // The sample shown is the one nearest the local scrub time (1 update per animation frame).
   const i = n ? (nearestIndex(samples, localUtc) ?? 0) : 0;
   const sample = samples[i] ?? null;
+
+  // Earth contact route for the shown instant (rounded to 10 min, so scrubbing asks rarely) and speed.
+  const [speedKmh, setSpeedKmh] = useState(4);
+  const [comms, setComms] = useState<CommsRouteResponse | null>(null);
+  const [commsLoading, setCommsLoading] = useState(false);
+  const [commsError, setCommsError] = useState<string | null>(null);
+  const commsUtc = sample
+    ? new Date(Math.round(Date.parse(sample.utc) / 600_000) * 600_000).toISOString().replace(/\.\d{3}Z$/, "Z")
+    : null;
+  useEffect(() => {
+    if (!commsUtc) return;
+    let alive = true;
+    setCommsLoading(true);
+    const timer = window.setTimeout(() => {
+      api
+        .commsRoute({ site: { latDeg: site.latDeg, lonDeg: site.lonDeg }, utc: commsUtc, speedKmh })
+        .then((r) => {
+          if (!alive) return;
+          setComms(r);
+          setCommsError(null);
+        })
+        .catch((e) => {
+          if (!alive) return;
+          setComms(null);
+          setCommsError(e instanceof Error ? e.message : String(e));
+        })
+        .finally(() => alive && setCommsLoading(false));
+    }, 350);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [site.latDeg, site.lonDeg, commsUtc, speedKmh]);
+  const commsRoute = comms?.best && !comms.earthUpNow ? { path: comms.best.path, headingDeg: comms.best.headingDeg } : null;
+
   const setTimeIndex = (k: number) => {
     const s = samples[Math.max(0, Math.min(n - 1, k))];
     if (!s) return;
-    setLocalUtc(s.utc);
+    pendingUtcRef.current = s.utc;
+    if (scrubRafRef.current === null) {
+      scrubRafRef.current = window.requestAnimationFrame(() => {
+        scrubRafRef.current = null;
+        if (pendingUtcRef.current !== null) {
+          setLocalUtc(pendingUtcRef.current);
+        }
+      });
+    }
     if (commitTimerRef.current !== null) window.clearTimeout(commitTimerRef.current);
     commitTimerRef.current = window.setTimeout(() => {
       commitTimerRef.current = null;
@@ -201,19 +246,17 @@ function SurfaceViewer() {
     setLanding("dust");
   }, [landing, terrain, sample, source]);
 
-  // Esc: full screen -> preview -> closed.
+  // Esc closes the viewer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (mode === "full") setSurfaceMode("pip");
-      else setSurfaceMode(null);
+      if (e.key === "Escape") setSurfaceMode(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mode, setSurfaceMode]);
+  }, [setSurfaceMode]);
 
-  function backToGlobe(nextMode: "pip" | null) {
-    setSurfaceMode(nextMode);
+  function backToGlobe() {
+    setSurfaceMode(null);
     if (pathname !== "/") router.push("/");
   }
 
@@ -314,7 +357,7 @@ function SurfaceViewer() {
             </Suspense>
             <SurfaceWorld
               sample={sample} samples={samples} siteId={site.id} siteLatDeg={site.latDeg} siteLonDeg={site.lonDeg}
-              terrain={terrain} surveyMesh={surveyMesh} skyGuides={skyGuides}
+              terrain={terrain} surveyMesh={false} skyGuides={skyGuides} commsRoute={commsRoute}
             />
             {landing === "dust" && <TouchdownDust durationS={DUST_S} eyeHeightM={SURFACE_EYE_HEIGHT_M} />}
           </FirstPersonView>
@@ -346,21 +389,25 @@ function SurfaceViewer() {
 
       {full && (
         <>
-          {!isMobile && hudVisible && eph && sample && (
+          {!isMobile && eph && sample && (
             <SurfaceTelemetry
               site={site} eph={eph} index={i} onJump={setTimeIndex}
               ephemerisSource={ephSource} terrainSource={terrain?.label ?? terrainError}
-              surveyMesh={surveyMesh} onSurveyMesh={setSurveyMesh} skyGuides={skyGuides} onSkyGuides={setSkyGuides}
+              skyGuides={skyGuides} onSkyGuides={setSkyGuides}
+              comms={comms} commsLoading={commsLoading} commsError={commsError}
+              speedKmh={speedKmh} onSpeedKmh={setSpeedKmh}
             />
           )}
-          {(isMobile || hudVisible) && (
+          {(
             <div className={styles.timebar}>
               <TimeSlider index={i} count={n} utc={sample?.utc} compact={isMobile} onChange={setTimeIndex} />
             </div>
           )}
           <div className={`${styles.fullActions} ${isMobile ? styles.fullActionsMobile : ""}`}>
-            <button type="button" className={styles.exit} onClick={() => backToGlobe(null)} aria-label="Exit" title="Exit">
-              {isMobile ? "←" : "Exit"}
+            <button type="button" className={styles.exit} onClick={backToGlobe} aria-label="Back" title="Back">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M19 12H5M11 6l-6 6 6 6" />
+              </svg>
             </button>
             {isMobile && (
               <button
@@ -376,39 +423,6 @@ function SurfaceViewer() {
                   <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
                 </svg>
               </button>
-            )}
-            {!isMobile && (
-              <>
-                <button type="button" className={styles.exit} onClick={() => backToGlobe("pip")} title="Back to the floating preview">Minimise</button>
-                <button
-                  type="button"
-                  className={`${styles.exit} ${gyroActive ? styles.actionActive : ""}`}
-                  onClick={toggleGyro}
-                  aria-pressed={gyroActive}
-                  title="Look around by moving your phone (gyroscope / gimbal)"
-                >
-                  {gyroActive ? "Gyro: On" : "Gyro"}
-                </button>
-                {gyroActive && (
-                  <button
-                    type="button"
-                    className={styles.exit}
-                    onClick={() => aimAtSkyTarget(source)}
-                    title="Recenter view toward the Sun or Earth"
-                  >
-                    Recenter
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={`${styles.exit} ${!hudVisible ? styles.actionActive : ""}`}
-                  onClick={() => setHudVisible((v) => !v)}
-                  aria-pressed={!hudVisible}
-                  title="Toggle telemetry HUD"
-                >
-                  {hudVisible ? "Hide HUD" : "Show HUD"}
-                </button>
-              </>
             )}
           </div>
           {isMobile && settingsOpen && (

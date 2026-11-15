@@ -6,7 +6,7 @@
  * own DEMs: the LROC NAC DTM at Apollo 17, the Site 04 DTM at Esqueleton Point, and the
  * global LOLA raster everywhere else. Sun and Earth sit where the ephemeris samples say.
  */
-import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html, Line, useTexture } from "@react-three/drei";
 import {
@@ -60,6 +60,8 @@ export interface SurfaceWorldProps {
   apollo17Elevations?: Float32Array | null;
   apollo17OuterElevations?: Float32Array | null;
   terrainUrl?: string | null;
+  /** Earth contact route: path (lat/lon) from the site to the target, and the first-leg heading. */
+  commsRoute?: { path: { latDeg: number; lonDeg: number }[]; headingDeg: number } | null;
 }
 
 /** Sky bodies sit inside the Starfield sphere (75 km) and outside all visible terrain (40–50 km). */
@@ -729,13 +731,32 @@ function BodyLabel({ name, azDeg, elDeg, color, visible }: { name: string; azDeg
   );
 }
 
-function SkyGuides({ sample, samples }: { sample: EphemerisSample; samples: EphemerisSample[] }) {
-  const index = Math.max(0, samples.findIndex((s) => s.utc === sample.utc));
+const CARDINALS: [string, number][] = [["N", 0], ["E", 90], ["S", 180], ["W", 270]];
+
+const CardinalLabels = memo(function CardinalLabels() {
+  return (
+    <>
+      {CARDINALS.map(([label, az]) => (
+        <Html key={label} position={skyPoint(az, 0.35, GUIDE_M)} center zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
+          <div style={{ ...LABEL_STYLE, transform: "none", color: "#e4e7ee", padding: "1px 5px", fontWeight: 700 }}>{label}</div>
+        </Html>
+      ))}
+    </>
+  );
+});
+
+const SkyGuides = memo(function SkyGuides({ sample, samples }: { sample: EphemerisSample; samples: EphemerisSample[] }) {
   const halfSpan = 15 * 86_400_000;
+  // Recompute body paths only when `samples` changes (or if a multi-month array is scrubbed across windows).
+  const totalSpanMs = samples.length > 1
+    ? Math.abs(Date.parse(samples[samples.length - 1].utc) - Date.parse(samples[0].utc))
+    : 0;
+  const pathAnchorIndex = totalSpanMs <= halfSpan * 2
+    ? Math.floor(samples.length / 2)
+    : Math.max(0, samples.findIndex((s) => s.utc === sample.utc));
   const horizon = useMemo(() => Array.from({ length: 181 }, (_, k) => skyPoint(k * 2, 0, GUIDE_M)), []);
-  const sunPath = useMemo(() => bodyPath(samples, index, "sun", halfSpan), [samples, index, halfSpan]);
-  const earthPath = useMemo(() => bodyPath(samples, index, "earth", halfSpan), [samples, index, halfSpan]);
-  const cardinals: [string, number][] = [["N", 0], ["E", 90], ["S", 180], ["W", 270]];
+  const sunPath = useMemo(() => bodyPath(samples, pathAnchorIndex, "sun", halfSpan), [samples, pathAnchorIndex, halfSpan]);
+  const earthPath = useMemo(() => bodyPath(samples, pathAnchorIndex, "earth", halfSpan), [samples, pathAnchorIndex, halfSpan]);
   return (
     <group renderOrder={2}>
       <Line points={horizon} color="#d8dde6" lineWidth={1} transparent opacity={0.4} depthWrite={false} />
@@ -743,16 +764,12 @@ function SkyGuides({ sample, samples }: { sample: EphemerisSample; samples: Ephe
       {earthPath.length > 1 && <Line points={earthPath} color="#8fc0ff" lineWidth={1} transparent opacity={0.5} depthWrite={false} />}
       <ProjectionLine azDeg={sample.sun.azDeg} elDeg={sample.sun.elDeg} color="#ffcf7a" />
       <ProjectionLine azDeg={sample.earth.azDeg} elDeg={sample.earth.elDeg} color="#8fc0ff" />
-      {cardinals.map(([label, az]) => (
-        <Html key={label} position={skyPoint(az, 0.35, GUIDE_M)} center zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
-          <div style={{ ...LABEL_STYLE, transform: "none", color: "#e4e7ee", padding: "1px 5px", fontWeight: 700 }}>{label}</div>
-        </Html>
-      ))}
+      <CardinalLabels />
       <BodyLabel name="SUN" azDeg={sample.sun.azDeg} elDeg={sample.sun.elDeg} color="#ffd88f" visible={sample.sun.visible} />
       <BodyLabel name="EARTH" azDeg={sample.earth.azDeg} elDeg={sample.earth.elDeg} color="#a9d0ff" visible={sample.earth.visible} />
     </group>
   );
-}
+});
 
 /* ---------- touchdown dust: ballistic regolith in 1/6 g, no air drag ---------- */
 
@@ -899,6 +916,7 @@ function AstronautShadow({ sunAzDeg }: { sunAzDeg: number }) {
 export function SurfaceWorld({
   sample, samples = null, siteLatDeg = 20.191, siteLonDeg = 30.772, terrain = null,
   surveyMesh = true, skyGuides = true, apollo17Elevations = null, apollo17OuterElevations = null,
+  commsRoute = null,
 }: SurfaceWorldProps) {
   const ground = useMemo(
     () => terrain ?? legacyApollo(apollo17Elevations, apollo17OuterElevations),
@@ -925,9 +943,9 @@ export function SurfaceWorld({
       <ambientLight intensity={0.003} />
       <hemisphereLight args={["#9fb6dc", "#141517", sunUp ? 0.012 + 0.015 * (1 - sunFade) : earthUp ? 0.07 : 0.008]} />
       <directionalLight position={sunLight} intensity={sunUp ? 4.4 * sunFade : 0} color="#fafafa" castShadow={sunUp}
-        shadow-mapSize-width={2048} shadow-mapSize-height={2048}
-        shadow-camera-left={-85} shadow-camera-right={85}
-        shadow-camera-top={85} shadow-camera-bottom={-85}
+        shadow-mapSize-width={1024} shadow-mapSize-height={1024}
+        shadow-camera-left={-18} shadow-camera-right={18}
+        shadow-camera-top={18} shadow-camera-bottom={-18}
         shadow-camera-near={10} shadow-camera-far={14000}
         shadow-bias={-0.00015} shadow-normalBias={0.01} />
       <directionalLight position={earthLight} intensity={earthUp ? (sunUp ? 0.07 : 0.22) : 0} color="#a9c4ff" />
@@ -942,6 +960,90 @@ export function SurfaceWorld({
         <Earth position={earth} />
       </Suspense>
       {skyGuides && sample && samples && samples.length > 0 && <SkyGuides sample={sample} samples={samples} />}
+      {commsRoute && commsRoute.path.length > 1 && (
+        <CommsRouteGuide route={commsRoute} terrain={ground} latDeg={siteLatDeg} lonDeg={siteLonDeg} />
+      )}
+    </>
+  );
+}
+
+/** Selenographic point -> east/north metres on the site's tangent plane. */
+function latLonToEnu(siteLat: number, siteLon: number, lat: number, lon: number): [number, number] {
+  const sl = Math.sin(siteLat * DEG), cl = Math.cos(siteLat * DEG);
+  const so = Math.sin(siteLon * DEG), co = Math.cos(siteLon * DEG);
+  const pl = Math.cos(lat * DEG);
+  const dx = MOON_RADIUS_M * (pl * Math.cos(lon * DEG) - cl * co);
+  const dy = MOON_RADIUS_M * (pl * Math.sin(lon * DEG) - cl * so);
+  const dz = MOON_RADIUS_M * (Math.sin(lat * DEG) - sl);
+  return [-so * dx + co * dy, -sl * co * dx - sl * so * dy + cl * dz];
+}
+
+/** Ground height (m, scene up) under east/north from the terrain tiles, curvature included. */
+function groundHeight(terrain: SiteTerrain | null, east: number, north: number): number {
+  const drop = (east * east + north * north) / (2 * MOON_RADIUS_M);
+  if (!terrain) return -drop;
+  for (const tile of [terrain.near, terrain.mid, terrain.far]) {
+    if (!tile) continue;
+    const half = tile.extentM / 2;
+    if (Math.abs(east) > half || Math.abs(north) > half) continue;
+    const fc = ((east + half) / tile.extentM) * (tile.width - 1);
+    const fr = ((half - north) / tile.extentM) * (tile.height - 1);
+    const c0 = Math.max(0, Math.min(tile.width - 2, Math.floor(fc)));
+    const r0 = Math.max(0, Math.min(tile.height - 2, Math.floor(fr)));
+    const u = fc - c0, v = fr - r0;
+    const h = tile.heights;
+    const w = tile.width;
+    const z =
+      (h[r0 * w + c0] * (1 - u) + h[r0 * w + c0 + 1] * u) * (1 - v) +
+      (h[(r0 + 1) * w + c0] * (1 - u) + h[(r0 + 1) * w + c0 + 1] * u) * v;
+    return z - drop;
+  }
+  return -drop;
+}
+
+/** The walk to Earth contact: a gold path draped on the ground (faint where hills hide it), an arrow at
+ *  the observer's feet along the first leg, and a beacon over the target. */
+function CommsRouteGuide({ route, terrain, latDeg, lonDeg }: {
+  route: { path: { latDeg: number; lonDeg: number }[]; headingDeg: number };
+  terrain: SiteTerrain | null; latDeg: number; lonDeg: number;
+}) {
+  const { points, target } = useMemo(() => {
+    const enu = route.path.map((p) => latLonToEnu(latDeg, lonDeg, p.latDeg, p.lonDeg));
+    const pts: Vec3[] = [];
+    for (let i = 0; i < enu.length - 1; i += 1) {
+      const [e0, n0] = enu[i];
+      const [e1, n1] = enu[i + 1];
+      const len = Math.hypot(e1 - e0, n1 - n0);
+      const steps = Math.max(1, Math.ceil(len / 15)); // follow the ground every ~15 m
+      for (let k = 0; k < steps; k += 1) {
+        const t = k / steps;
+        const e = e0 + (e1 - e0) * t;
+        const n = n0 + (n1 - n0) * t;
+        pts.push(enuToScene([e, n, groundHeight(terrain, e, n) + 0.35]));
+      }
+    }
+    const [te, tn] = enu[enu.length - 1];
+    const tz = groundHeight(terrain, te, tn);
+    pts.push(enuToScene([te, tn, tz + 0.35]));
+    return { points: pts, target: { e: te, n: tn, z: tz } };
+  }, [route, terrain, latDeg, lonDeg]);
+  const h = route.headingDeg * DEG;
+  const ae = Math.sin(h) * 7;
+  const an = Math.cos(h) * 7;
+  const arrowPos = enuToScene([ae, an, groundHeight(terrain, ae, an) + 0.25]);
+  const beaconTop = enuToScene([target.e, target.n, target.z + 400]);
+  const beaconBase = enuToScene([target.e, target.n, target.z]);
+  return (
+    <>
+      <Line points={points} color="#fbbf24" lineWidth={3} transparent opacity={0.95} toneMapped={false} />
+      <Line points={points} color="#fbbf24" lineWidth={1.5} transparent opacity={0.28} depthTest={false} toneMapped={false} />
+      <Line points={[beaconBase, beaconTop]} color="#fbbf24" lineWidth={2} transparent opacity={0.8} toneMapped={false} />
+      <group position={arrowPos} rotation={[0, -h, 0]}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]}>
+          <coneGeometry args={[0.55, 1.6, 3]} />
+          <meshBasicMaterial color="#fbbf24" toneMapped={false} />
+        </mesh>
+      </group>
     </>
   );
 }

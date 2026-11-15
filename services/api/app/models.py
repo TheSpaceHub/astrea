@@ -287,6 +287,49 @@ class MissionMapResponse(Model):
     topSites: list[TopSite]
 
 
+class CommsRouteRequest(Model):
+    """Earliest Earth contact from a site: walk (terrain-aware), wait, or both."""
+    site: LatLon
+    utc: str
+    speedKmh: float = Field(4.0, gt=0, le=60)
+    maxSlopeDeg: float = Field(20.0, gt=0, le=40)
+    minContactMin: float = Field(5.0, gt=0, le=240)
+    maxTravelHours: float = Field(8.0, gt=0, le=24)  # how far to look: speed x this
+    horizonDays: float = Field(14.0, gt=0, le=30)
+
+
+class CommsOption(Model):
+    contactUtc: str
+    earthUpUntilUtc: str
+    earthUpHours: float
+    contactInHours: float
+
+
+class CommsWalk(CommsOption):
+    target: LatLon
+    walkKm: float
+    walkHours: float
+    waitAfterArrivalHours: float
+    headingDeg: float
+    path: list[LatLon]
+
+
+class CommsRouteResponse(Model):
+    site: LatLon
+    utc: str
+    speedKmh: float
+    maxSlopeDeg: float
+    minContactMin: float
+    maxTravelHours: float
+    reachKm: float
+    earthUpNow: bool
+    here: Optional[CommsOption] = None   # waiting where you stand (None: no contact inside the horizon)
+    best: Optional[CommsWalk] = None     # the earliest contact elsewhere (None when here is as good or nothing found)
+    cellsSearched: int
+    slopeMap: str
+    seconds: float
+
+
 # ---- /risk
 RiskGateId = Literal["slope", "roughness", "power", "comms"]
 

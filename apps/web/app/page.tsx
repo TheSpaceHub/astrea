@@ -33,6 +33,7 @@ import { useAppState } from "@/lib/app-state";
 import { SpaceScene } from "@/components/scenes";
 import { MissionCheck } from "@/components/MissionCheck";
 import { InfoHotspot, StatusDot } from "@/components/InfoHotspot";
+import { COMPARE_COLORS, COMPARE_MAX, CompareDock, type CompareSite } from "@/components/CompareDock";
 import { landingLimitsFromMission, MISSION_DEFAULT } from "@/lib/mission";
 import { getCachedScore, saveScore, scoreKey, type ScoreMission } from "@/lib/live-score-cache";
 import { skyAt } from "@/lib/mission-store";
@@ -43,7 +44,6 @@ import {
   FIXED_LAUNCH_SITE,
   LIVE_METRIC_GRADIENT_CSS,
   RISK_LAYER_OPTIONS,
-  SITE_CATEGORY_LABELS,
   type RiskLayerMeta,
   computeSiteScore,
 } from "@/lib/mission-data";
@@ -54,7 +54,6 @@ type PanelTab = "sites" | "risk";
 const toLocalInput = (utc: string) => utc.slice(0, 16);
 const fromLocalInput = (v: string) => `${v.length === 16 ? v : v.slice(0, 16)}:00Z`;
 
-type CategoryFilter = "all" | Site["category"];
 
 const SHORT_LAYER_LABELS: Record<Layer["id"], string> = {
   risk: "Risk",
@@ -80,6 +79,12 @@ function formatLatLon(latDeg: number, lonDeg: number): string {
   const latStr = `${Math.abs(latDeg).toFixed(1)}°${latDeg >= 0 ? "N" : "S"}`;
   const lonStr = `${Math.abs(lonDeg).toFixed(1)}°${lonDeg >= 0 ? "E" : "W"}`;
   return `${latStr} · ${lonStr}`;
+}
+
+/** Hours as "41 h" up to two days, then days ("12.3 d"). */
+function formatSpanHours(h: number): string {
+  if (!Number.isFinite(h)) return "—";
+  return h < 48 ? `${Math.round(h)} h` : `${(h / 24).toFixed(h < 240 ? 1 : 0)} d`;
 }
 
 const PASS_LEGEND_LABELS: Record<string, string> = {
@@ -349,7 +354,6 @@ export default function HomePage() {
 
   const [panelTab, setPanelTab] = useState<PanelTab>("sites");
   const [panelOpen, setPanelOpen] = useState(true);
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
   /** The landing-site list is collapsed by default; the header toggles it. */
   const [sitesOpen, setSitesOpen] = useState(false);
 
@@ -487,7 +491,9 @@ export default function HomePage() {
   // scrub instant moves (globe lighting from skyAt, no API); releasing or pausing commits it as
   // the view time, which is when /bodies is asked again.
   const viewStartMs = Date.parse(timeline.launchUtc);
-  const viewEndMs = Math.max(viewStartMs + 3_600_000, Date.parse(stayMetrics.surfaceEndUtc));
+  const viewEndMs = longTermAnalysis
+    ? viewStartMs + 28 * 86_400_000
+    : Math.max(viewStartMs + 3_600_000, Date.parse(stayMetrics.surfaceEndUtc));
   const [scrubUtc, setScrubUtc] = useState<string | null>(null);
   const [viewPlaying, setViewPlaying] = useState(false);
   const scrubMsRef = useRef<number | null>(null);
@@ -496,6 +502,50 @@ export default function HomePage() {
   const scrubSky = useMemo(() => (scrubUtc ? skyAt(scrubUtc) : null), [scrubUtc]);
   const globeSky = scrubSky ?? viewSky;
   const isoAt = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+  // Dense samples over the whole slider span, so scrubbing moves the Sun, Earth and Moon smoothly
+  // (interpolated locally; no request per frame), with or without a trajectory.
+  const [viewTrackRes, setViewTrackRes] = useState<BodiesResponse | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const stepMin = Math.max(60, Math.ceil((viewEndMs - viewStartMs) / 60_000 / 600));
+    api
+      .bodies({ utc: bodiesTrackUtcs(isoAt(viewStartMs), isoAt(viewEndMs), stepMin) })
+      .then((r) => {
+        if (alive) setViewTrackRes(r);
+      })
+      .catch(() => {
+        if (alive) setViewTrackRes(null);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewStartMs, viewEndMs]);
+  const viewTrack = useMemo(() => bodiesTrack(viewTrackRes), [viewTrackRes]);
+  const shownBodies = useMemo<BodiesResponse | null>(() => {
+    if (!viewTrack) return null;
+    const t = Date.parse(shownViewUtc);
+    const { tMs, samples } = viewTrack;
+    const n = samples.length;
+    if (t < tMs[0] || t > tMs[n - 1]) return null;
+    const moon = moonAtUtcMs(viewTrack, t);
+    let i = 0;
+    while (i < n - 2 && tMs[i + 1] <= t) i++;
+    const j = Math.min(n - 1, i + 1);
+    const u = tMs[j] > tMs[i] ? (t - tMs[i]) / (tMs[j] - tMs[i]) : 0;
+    const a = samples[i].sunPosKm;
+    const b = samples[j].sunPosKm;
+    return {
+      frame: "ECI_J2000",
+      samples: [{
+        utc: shownViewUtc,
+        moonPosKm: moon.moonPosKm,
+        sunPosKm: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u],
+        moonQuat: moon.moonQuat,
+      }],
+    };
+  }, [viewTrack, shownViewUtc]);
 
   function moveScrub(ms: number) {
     scrubMsRef.current = ms;
@@ -740,15 +790,20 @@ export default function HomePage() {
     if (mapInFlightRef.current !== null) return;
 
     const requestKey = missionMapKey;
+    // Long term: the battery / comms limits are for one stay; over 18.6 years the longest darkness
+    // and blackout exceed them almost everywhere, which left no passing cells. There only the slope
+    // limit filters, and sites are ranked by the cycle averages.
     const common = {
       layer: "pass",
       top: 20,
       maxImageWidth: 2048,
-      constraints: {
-        maxDarkHours: landingLimits.batteryAutonomyHours,
-        maxBlackoutHours: landingLimits.maxCommsOutageHours,
-        maxSlopeDeg: landingLimits.maxLandingSlopeDeg,
-      },
+      constraints: longTermAnalysis
+        ? { maxSlopeDeg: landingLimits.maxLandingSlopeDeg }
+        : {
+            maxDarkHours: landingLimits.batteryAutonomyHours,
+            maxBlackoutHours: landingLimits.maxCommsOutageHours,
+            maxSlopeDeg: landingLimits.maxLandingSlopeDeg,
+          },
     } as const;
     const request = () =>
       longTermAnalysis
@@ -835,10 +890,7 @@ export default function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [landingLimits, site.id, displayedRisk, apiRisk, scoreMission, savedScores]);
 
-  const rankedSites = useMemo(() => {
-    if (categoryFilter === "all") return allRankedSites;
-    return allRankedSites.filter((item) => item.site.category === categoryFilter);
-  }, [allRankedSites, categoryFilter]);
+  const rankedSites = allRankedSites;
 
   const autoFocus: SpaceCameraFocus = launched
     ? progress >= 0.44
@@ -903,8 +955,8 @@ export default function HomePage() {
   const globeLayerImageUrl = is3DHeatmapActive ? (liveLayerImage?.src ?? null) : null;
   const globeHighlights = useMemo(
     () =>
-      liveLayerImage?.layer === "pass" && missionMap ? missionMap.topSites.map((t) => t.site) : undefined,
-    [liveLayerImage?.layer, missionMap],
+      liveLayerImage && missionMap ? missionMap.topSites.map((t) => t.site) : undefined,
+    [liveLayerImage, missionMap],
   );
   function handleLaunchClick() {
     clearLaunchTimer();
@@ -948,6 +1000,37 @@ export default function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLaunchPending, trajLoading, traj, twrInvalid]);
 
+  // ---- Site comparison (dock at the bottom; colours match the rings on the Moon) ----
+  const [compare, setCompare] = useState<CompareSite[]>([]);
+  const siteKey = `${site.latDeg.toFixed(5)},${site.lonDeg.toFixed(5)}`;
+  const inCompare = compare.some((c) => c.key === siteKey);
+  function addToCompare() {
+    if (inCompare || compare.length >= COMPARE_MAX) return;
+    const used = new Set(compare.map((c) => c.color));
+    const color = COMPARE_COLORS.find((c) => !used.has(c)) ?? COMPARE_COLORS[0];
+    const name = site.id === "custom" ? formatLatLon(site.latDeg, site.lonDeg) : site.name;
+    setCompare((cs) => [...cs, { key: siteKey, name, latDeg: site.latDeg, lonDeg: site.lonDeg, color }]);
+  }
+  // Viability per compared site: live for the selected site or a cached live score, else the estimate.
+  const compareRisk = useMemo(() => {
+    const out: Record<string, { value: number; live: boolean }> = {};
+    for (const c of compare) {
+      if (c.key === siteKey) {
+        if (!riskScoring) out[c.key] = { value: displayedRisk.viability, live: Boolean(apiRisk && !apiRisk.placeholder) };
+        continue;
+      }
+      const p = { latDeg: c.latDeg, lonDeg: c.lonDeg };
+      const saved = api.mock ? undefined : getCachedScore(scoreKey(p, scoreMission));
+      const cat = sites.find((x) => Math.abs(x.latDeg - c.latDeg) < 1e-6 && Math.abs(x.lonDeg - c.lonDeg) < 1e-6);
+      out[c.key] = saved
+        ? { value: saved.risk.viability, live: true }
+        : { value: scoreLandingRisk(cat ?? ({ ...site, ...p } as Site), landingLimits).viability, live: false };
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compare, siteKey, riskScoring, displayedRisk, apiRisk, scoreMission, landingLimits, savedScores]);
+  const compareMarkers = useMemo(() => compare.map(({ latDeg, lonDeg, color }) => ({ latDeg, lonDeg, color })), [compare]);
+
   function resetFlight() {
     clearLaunchTimer();
     setPlaying(false);
@@ -963,7 +1046,7 @@ export default function HomePage() {
     <div className="fullbleed-shell">
       <div className="stage fullbleed-stage">
         <SpaceScene
-          bodies={launched ? bodies : (viewBodies ?? bodies)}
+          bodies={launched && !afterLanding ? bodies : (shownBodies ?? viewBodies ?? bodies)}
           moonTrack={moonTrack}
           timeIndex={0}
           trajectory={shownTraj}
@@ -983,6 +1066,7 @@ export default function HomePage() {
           activeLayer={globeLayer}
           layerImageUrl={globeLayerImageUrl}
           layerHighlights={globeHighlights}
+          compareMarkers={compareMarkers}
           subSolar={launched && !afterLanding ? stayMetrics.subSolar : globeSky.subSolar}
           subEarth={launched && !afterLanding ? stayMetrics.subEarth : globeSky.subEarth}
         />
@@ -1166,21 +1250,6 @@ export default function HomePage() {
                     Landing sites <span className="hud-count">{rankedSites.length}</span>
                     {!sitesOpen && <span className="hud-title-meta hud-collapse-current">{site.name}</span>}
                   </button>
-                  {sitesOpen && (
-                  <select
-                    aria-label="Filter category"
-                    className="hud-select"
-                    value={categoryFilter}
-                    onChange={(e) => setCategoryFilter(e.target.value as CategoryFilter)}
-                  >
-                    <option value="all">All ({allRankedSites.length})</option>
-                    {(["artemis_candidate", "apollo", "international", "clps"] as const).map((cat) => (
-                      <option key={cat} value={cat}>
-                        {SITE_CATEGORY_LABELS[cat]}
-                      </option>
-                    ))}
-                  </select>
-                  )}
                 </div>
 
                 {sitesOpen && (
@@ -1261,6 +1330,7 @@ export default function HomePage() {
                     selectedSiteId={site.id}
                     onSelectSite={setSiteId}
                     highlights={globeHighlights ?? []}
+                    onSelectHighlight={selectPoint}
                     footerLeft={
                       liveLayerImage.layer === "pass"
                         ? `${missionMap.cells.passing.toLocaleString()} / ${missionMap.cells.total.toLocaleString()} pass`
@@ -1350,6 +1420,48 @@ export default function HomePage() {
                   </div>
                 ) : null}
               </section>
+
+              {missionMap && missionMapIsCurrent && missionMap.topSites.length > 0 ? (
+                <section className="hud-section hud-list-section" aria-label="Best sites">
+                  <div className="hud-title-row">
+                    <h3
+                      className="hud-title"
+                      title={
+                        longTermAnalysis
+                          ? "Best passing cells over one lunar nodal cycle (18.6 y): Sun and Earth are averages over the cycle, darkness and blackout the longest in it. Ranked by Sun, then shorter darkness; kept apart."
+                          : "Best passing cells for this stay. Ranked by Sun, then shorter darkness; kept apart."
+                      }
+                    >
+                      Best sites <span className="hud-count">{missionMap.topSites.length}</span>
+                    </h3>
+                    {longTermAnalysis && <span className="hud-count">18.6 y average</span>}
+                  </div>
+                  <div className="hud-site-list">
+                    {missionMap.topSites.map((t, idx) => {
+                      const selected =
+                        Math.abs(site.latDeg - t.site.latDeg) < 1e-6 && Math.abs(site.lonDeg - t.site.lonDeg) < 1e-6;
+                      return (
+                        <button
+                          key={`${t.site.latDeg},${t.site.lonDeg}`}
+                          type="button"
+                          className={`hud-site-row hud-best-row ${selected ? "selected" : ""}`}
+                          onClick={() => selectPoint(t.site)}
+                          title={`Select ${formatLatLon(t.site.latDeg, t.site.lonDeg)}`}
+                        >
+                          <span className="hud-rank">{String(idx + 1).padStart(2, "0")}</span>
+                          <span className="hud-site-name">{formatLatLon(t.site.latDeg, t.site.lonDeg)}</span>
+                          <span className="hud-best-metrics">
+                            <span title="Sun lit fraction">☀ {Math.round(t.sunLitFraction * 100)}%</span>
+                            <span title="Longest darkness">◐ {formatSpanHours(t.sunLongestDarkHours)}</span>
+                            <span title="Earth visible fraction">⊕ {Math.round(t.earthVisibleFraction * 100)}%</span>
+                            <span title="Longest Earth blackout">⊘ {formatSpanHours(t.earthLongestBlackoutHours)}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              ) : null}
 
               <section className="hud-section" aria-label="Landing risk factors">
                 <div className="hud-title-row">
@@ -1569,6 +1681,32 @@ export default function HomePage() {
             </div>
           )}
         </div>
+      </div>
+
+      <div className={`compare-wrap${panelOpen ? " with-panel" : ""}${compare.length >= COMPARE_MAX ? " full" : ""}`}>
+        <CompareDock
+          sites={compare}
+          startUtc={stayMetrics.arrivalUtc}
+          days={Math.max(1 / 24, stayMetrics.stayDays)}
+          slopeDeg={landingLimits.maxLandingSlopeDeg}
+          risk={compareRisk}
+          onRemove={(key) => setCompare((cs) => cs.filter((c) => c.key !== key))}
+        />
+        <button
+          type="button"
+          className={`compare-btn ${compare.length >= COMPARE_MAX && !inCompare ? "full" : ""}`}
+          onClick={addToCompare}
+          aria-pressed={inCompare}
+          title={
+            inCompare
+              ? "This site is already in the comparison"
+              : compare.length >= COMPARE_MAX
+                ? `Up to ${COMPARE_MAX} sites; remove one to add another`
+                : `Add ${site.name} to the comparison`
+          }
+        >
+          {inCompare ? "Comparing" : "Compare"}
+        </button>
       </div>
 
       {/* Bottom-left flight readout while launched: mission clock, velocity, acceleration. */}
@@ -1939,6 +2077,7 @@ function LiveLayerMap({
   selectedSiteId,
   onSelectSite,
   highlights,
+  onSelectHighlight,
   footerLeft,
   footerRight,
   footerColor,
@@ -1951,6 +2090,7 @@ function LiveLayerMap({
   selectedSiteId: string;
   onSelectSite: (id: string) => void;
   highlights: readonly LatLon[];
+  onSelectHighlight: (p: LatLon) => void;
   footerLeft: string;
   footerRight: string;
   footerColor?: string;
@@ -1968,12 +2108,17 @@ function LiveLayerMap({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt={alt} className="risk-map-canvas" style={{ width: "100%", height: "100%", objectFit: "fill" }} />
         {highlights.map((p, i) => (
-          <span
+          <button
             key={`hl-${i}`}
-            className="map-site-pin"
-            style={{ ...place(p), backgroundColor: "#2ecc71", width: 7, height: 7, pointerEvents: "none" }}
-            title={`Passing cell ${formatLatLon(p.latDeg, p.lonDeg)}`}
-          />
+            type="button"
+            className="map-best-pin"
+            style={place(p)}
+            onClick={() => onSelectHighlight(p)}
+            title={`Best site #${i + 1} · ${formatLatLon(p.latDeg, p.lonDeg)}`}
+            aria-label={`Select best site ${i + 1}`}
+          >
+            {i + 1}
+          </button>
         ))}
         {catalogSites.map((s) => {
           const isSelected = s.id === selectedSiteId;
