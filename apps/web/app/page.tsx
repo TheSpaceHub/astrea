@@ -10,10 +10,8 @@ import {
   bodiesTrack,
   bodiesTrackUtcs,
   moonAtUtcMs,
-  DEFAULT_LANDING_LIMITS,
   evaluateLandingRisk,
-  landingLimitsFromSpacecraft,
-  measurementsFromMissionSite,
+  scoreLanding,
   MISSION_WINDOW_MAX_DAYS,
   placeholderMeasurements,
   RISK_WEIGHTS,
@@ -33,6 +31,7 @@ import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import { SpaceScene } from "@/components/scenes";
 import { MissionCheck } from "@/components/MissionCheck";
+import { landingLimitsFromMission, MISSION_DEFAULT } from "@/lib/mission";
 import { architectureById } from "@/data/lunarArchitectures";
 import { liftoffTWR } from "@/data/rocketsData";
 import { fmtEn } from "@/data/rocketsDataEn";
@@ -85,20 +84,6 @@ function getScoreStroke(viability: number, suitable: boolean): string {
   if (viability >= 70) return "#94d2bd";
   if (viability >= 40) return "#d6c7a1";
   return "#d98a82";
-}
-
-function craftLandingLimits(
-  craft: ReturnType<typeof spacecraftById>,
-): LandingRiskLimits {
-  return craft
-    ? landingLimitsFromSpacecraft(craft)
-    : {
-        batteryAutonomyHours: DEFAULT_LANDING_LIMITS.batteryAutonomyHours,
-        maxCommsOutageHours: DEFAULT_LANDING_LIMITS.maxCommsOutageHours,
-        maxLandingSlopeDeg: DEFAULT_LANDING_LIMITS.maxLandingSlopeDeg,
-        maxRoughnessM: DEFAULT_LANDING_LIMITS.maxRoughnessM,
-        landingAccuracyM: DEFAULT_LANDING_LIMITS.landingAccuracyM,
-      };
 }
 
 /** Same gates + weighted margins as POST /risk (contracts/risk.ts). */
@@ -476,7 +461,8 @@ export default function HomePage() {
     return () => cancelAnimationFrame(rafId);
   }, [playing, speed]);
 
-  const landingLimits = useMemo(() => craftLandingLimits(activePreset), [activePreset]);
+  const missionParams = launchVehicle?.mission ?? MISSION_DEFAULT;
+  const landingLimits = useMemo(() => landingLimitsFromMission(missionParams), [missionParams]);
   const surfaceStayHours = stayMetrics.stayDays * 24;
 
   const selectedLandingRisk = useMemo(
@@ -539,28 +525,32 @@ export default function HomePage() {
           });
         return;
       }
-      // One /mission/site call feeds both the mission panel and the landing score.
-      api
-        .missionSite({
+      // The centre /mission/site answer also feeds the mission panel.
+      const launchMs = Date.parse(stayMetrics.departureUtc);
+      scoreLanding(
+        {
           site: { latDeg: site.latDeg, lonDeg: site.lonDeg },
-          startUtc: stayMetrics.arrivalUtc,
-          days: missionWindowDays,
-          constraints: {
-            maxDarkHours: landingLimits.batteryAutonomyHours,
-            maxBlackoutHours: landingLimits.maxCommsOutageHours,
-            maxSlopeDeg: landingLimits.maxLandingSlopeDeg,
-          },
-        })
-        .then((m) => {
+          launchUtc: stayMetrics.departureUtc,
+          transferHours: (Date.parse(stayMetrics.arrivalUtc) - launchMs) / 3_600_000,
+          surfaceDays: surfaceStayHours / 24,
+          ...landingLimits,
+        },
+        api.missionSite,
+      )
+        .then((score) => {
           if (cancelled) return;
-          setMissionSite(m);
-          const scored = evaluateLandingRisk(landingLimits, measurementsFromMissionSite(m, landingLimits));
+          setMissionSite(score.samples[0] ?? null);
+          const points =
+            score.footprint.length > 1
+              ? ` Worst of ${score.footprint.length} footprint points at ±${Math.round(landingLimits.landingAccuracyM)} m.`
+              : "";
           setApiRisk({
-            ...scored,
+            ...score.result,
             placeholder: false,
-            notes: stayExceedsMissionWindow
-              ? `Scored from /mission/site (first ${MISSION_WINDOW_MAX_DAYS} d of the stay).`
-              : "Scored from /mission/site (Sun/Earth hidden gaps + DEM landable curve).",
+            notes:
+              (stayExceedsMissionWindow
+                ? `Scored from /mission/site (first ${MISSION_WINDOW_MAX_DAYS} d of the stay).`
+                : "Scored from /mission/site (Sun/Earth hidden gaps + DEM landable curve).") + points,
           });
         })
         .catch((e) => {
@@ -575,7 +565,7 @@ export default function HomePage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, surfaceStayHours, missionWindowDays, stayExceedsMissionWindow, activePreset?.id, landingLimits, riskRetryNonce, timelineReady]);
+  }, [site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, stayMetrics.departureUtc, surfaceStayHours, stayExceedsMissionWindow, activePreset?.id, landingLimits, riskRetryNonce, timelineReady]);
 
   // One whole-Moon /mission/map per stay window + craft limits: its `images` cover every live layer,
   // so switching layer chips never triggers another (~40 s) server job.
