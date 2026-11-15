@@ -977,7 +977,8 @@ export default function HomePage() {
           aria-label="Show telemetry panel"
           title="Show panel"
         >
-          ☰
+          <span>☰</span>
+          <span className="panel-toggle-label">Sites &amp; telemetry</span>
         </button>
       )}
 

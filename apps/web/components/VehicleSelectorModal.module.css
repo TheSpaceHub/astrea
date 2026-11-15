@@ -528,8 +528,13 @@
 }
 @media (max-width: 860px) {
   .root { padding: 0; }
-  .dialog { border: 0; height: 100vh; height: 100dvh; max-height: 100dvh; }
-  .split { grid-template-columns: 1fr; grid-template-rows: 34vh auto; overflow-y: auto; padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .dialog { border: 0; height: 100vh; height: 100dvh; max-height: 100dvh; overflow: hidden; }
+  .split {
+    grid-template-columns: 1fr;
+    grid-template-rows: 32vh auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
   .padCol { border-right: 0; }
   /* Stacked layout: fade the pad into space vertically instead */
   .padCol::after {
@@ -540,7 +545,7 @@
   }
   .spaceCol::after { display: none; }
   .spaceCol { grid-template-rows: auto auto; overflow: visible; }
-  .trajWrap { overflow: visible; }
+  .trajWrap { overflow: visible; padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   .footer {
     position: fixed;
     left: 0;
