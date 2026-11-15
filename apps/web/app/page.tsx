@@ -32,6 +32,7 @@ import { useAppState } from "@/lib/app-state";
 import { SpaceScene } from "@/components/scenes";
 import { MissionCheck } from "@/components/MissionCheck";
 import { landingLimitsFromMission, MISSION_DEFAULT } from "@/lib/mission";
+import { getCachedScore, saveScore, scoreKey, type ScoreMission } from "@/lib/live-score-cache";
 import { architectureById } from "@/data/lunarArchitectures";
 import { liftoffTWR } from "@/data/rocketsData";
 import { fmtEn } from "@/data/rocketsDataEn";
@@ -494,6 +495,19 @@ export default function HomePage() {
 
   const [liveRiskPending, setLiveRiskPending] = useState(false);
   const [riskRetryNonce, setRiskRetryNonce] = useState(0);
+  // Bumped when a live score is saved, so the sites list picks it up.
+  const [savedScores, setSavedScores] = useState(0);
+
+  // Everything a live score depends on besides the site (the cache key, with the site).
+  const scoreMission = useMemo<ScoreMission>(
+    () => ({
+      launchUtc: stayMetrics.departureUtc,
+      transferHours: (Date.parse(stayMetrics.arrivalUtc) - Date.parse(stayMetrics.departureUtc)) / 3_600_000,
+      surfaceDays: surfaceStayHours / 24,
+      limits: landingLimits,
+    }),
+    [stayMetrics.departureUtc, stayMetrics.arrivalUtc, surfaceStayHours, landingLimits],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -502,6 +516,16 @@ export default function HomePage() {
     setMissionSite(null);
     setLiveRiskPending(true);
     if (!timelineReady) return;
+
+    // Already scored for this mission (this visit or an earlier one): no request.
+    const key = scoreKey(site, scoreMission);
+    const cached = api.mock ? undefined : getCachedScore(key);
+    if (cached) {
+      setApiRisk(cached.risk);
+      setMissionSite(cached.missionSite);
+      setLiveRiskPending(false);
+      return;
+    }
 
     // Debounced: date inputs fire on every edit and the live API queues requests (~40 s each).
     const timer = setTimeout(() => {
@@ -526,32 +550,35 @@ export default function HomePage() {
         return;
       }
       // The centre /mission/site answer also feeds the mission panel.
-      const launchMs = Date.parse(stayMetrics.departureUtc);
       scoreLanding(
         {
           site: { latDeg: site.latDeg, lonDeg: site.lonDeg },
-          launchUtc: stayMetrics.departureUtc,
-          transferHours: (Date.parse(stayMetrics.arrivalUtc) - launchMs) / 3_600_000,
-          surfaceDays: surfaceStayHours / 24,
-          ...landingLimits,
+          launchUtc: scoreMission.launchUtc,
+          transferHours: scoreMission.transferHours,
+          surfaceDays: scoreMission.surfaceDays,
+          ...scoreMission.limits,
         },
         api.missionSite,
       )
         .then((score) => {
           if (cancelled) return;
-          setMissionSite(score.samples[0] ?? null);
+          const centre = score.samples[0] ?? null;
           const points =
             score.footprint.length > 1
               ? ` Worst of ${score.footprint.length} footprint points at ±${Math.round(landingLimits.landingAccuracyM)} m.`
               : "";
-          setApiRisk({
+          const risk: RiskEvaluateResponse = {
             ...score.result,
             placeholder: false,
             notes:
               (stayExceedsMissionWindow
                 ? `Scored from /mission/site (first ${MISSION_WINDOW_MAX_DAYS} d of the stay).`
                 : "Scored from /mission/site (Sun/Earth hidden gaps + DEM landable curve).") + points,
-          });
+          };
+          saveScore(key, risk, centre);
+          setSavedScores((n) => n + 1);
+          setMissionSite(centre);
+          setApiRisk(risk);
         })
         .catch((e) => {
           if (!cancelled) setApiRiskError(e instanceof Error ? e.message : String(e));
@@ -565,7 +592,7 @@ export default function HomePage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, stayMetrics.departureUtc, surfaceStayHours, stayExceedsMissionWindow, activePreset?.id, landingLimits, riskRetryNonce, timelineReady]);
+  }, [site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, surfaceStayHours, stayExceedsMissionWindow, activePreset?.id, landingLimits, scoreMission, riskRetryNonce, timelineReady]);
 
   // One whole-Moon /mission/map per stay window + craft limits: its `images` cover every live layer,
   // so switching layer chips never triggers another (~40 s) server job.
@@ -669,17 +696,25 @@ export default function HomePage() {
         ? `${Math.round(displayedRisk.viability)} / 100`
         : `NO-GO · ${displayedRisk.failedGates.join(", ") || "gates"}`;
 
-  /** Catalog pins/list use local placeholders; selected site always matches Landing Viability (api/stay). */
+  /**
+   * Sites list and pins: the selected site matches Landing Viability; the others use their saved
+   * live score for this mission when there is one, otherwise the local placeholder (marked).
+   */
   const allRankedSites = useMemo(() => {
-    const scored = sites.map((s) => ({
-      site: s,
-      risk: s.id === site.id ? displayedRisk : scoreLandingRisk(s, landingLimits),
-    }));
+    const scored = sites.map((s) => {
+      if (s.id === site.id) return { site: s, risk: displayedRisk, live: Boolean(apiRisk && !apiRisk.placeholder) };
+      const saved = api.mock ? undefined : getCachedScore(scoreKey(s, scoreMission));
+      return saved
+        ? { site: s, risk: { ...saved.risk, weights: RISK_WEIGHTS } as LandingRiskResult, live: true }
+        : { site: s, risk: scoreLandingRisk(s, landingLimits), live: false };
+    });
     return scored.sort((a, b) => {
       if (a.risk.suitable !== b.risk.suitable) return a.risk.suitable ? -1 : 1;
       return b.risk.viability - a.risk.viability;
     });
-  }, [landingLimits, site.id, displayedRisk]);
+    // savedScores: re-read the cache after a new live score is saved.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [landingLimits, site.id, displayedRisk, apiRisk, scoreMission, savedScores]);
 
   const rankedSites = useMemo(() => {
     if (categoryFilter === "all") return allRankedSites;
@@ -1037,7 +1072,7 @@ export default function HomePage() {
                 </div>
 
                 <div className="site-list-pro">
-                  {rankedSites.map(({ site: s, risk }, idx) => (
+                  {rankedSites.map(({ site: s, risk, live }, idx) => (
                     <button
                       key={s.id}
                       type="button"
@@ -1047,8 +1082,9 @@ export default function HomePage() {
                       <span className="pro-rank">{String(idx + 1).padStart(2, "0")}</span>
                       <span className="pro-site-name">{s.name}</span>
                       <span
-                        className="pro-score-val"
+                        className={`pro-score-val ${live ? "" : "estimate"}`}
                         style={{ color: getScoreStroke(risk.viability, risk.suitable) }}
+                        title={live ? "Live score from /mission/site" : "Local estimate; select the site for its live score"}
                       >
                         {risk.suitable ? Math.round(risk.viability) : "NO"}
                       </span>
