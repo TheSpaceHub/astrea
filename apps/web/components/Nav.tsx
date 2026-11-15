@@ -51,15 +51,15 @@ const ICONS = {
  *   yet it opens the setup first, and confirming that launches.
  */
 type Action =
-  | { kind: "mission"; label: string; icon: keyof typeof ICONS }
-  | { kind: "trajectory"; label: string; icon: keyof typeof ICONS }
-  | { kind: "page"; href: string; label: string; icon: keyof typeof ICONS };
+  | { kind: "mission"; label: string; text: string; icon: keyof typeof ICONS }
+  | { kind: "trajectory"; label: string; text: string; icon: keyof typeof ICONS }
+  | { kind: "page"; href: string; label: string; text: string; icon: keyof typeof ICONS };
 
 const MAIN_ACTIONS: readonly Action[] = [
-  { kind: "mission", label: "Mission setup", icon: "mission" },
-  { kind: "trajectory", label: "Show trajectory", icon: "launch" },
-  { kind: "page", href: "/explore", label: "Stand on the Moon", icon: "surface" },
-  { kind: "page", href: "/learn", label: "Learn", icon: "learn" },
+  { kind: "mission", label: "Mission setup", text: "Mission", icon: "mission" },
+  { kind: "trajectory", label: "Show trajectory", text: "Launch", icon: "launch" },
+  { kind: "page", href: "/explore", label: "Stand on the Moon", text: "Stand", icon: "surface" },
+  { kind: "page", href: "/learn", label: "Learn", text: "Learn", icon: "learn" },
 ];
 
 export function Nav() {
@@ -128,6 +128,7 @@ export function Nav() {
               <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 {ICONS[a.icon]}
               </svg>
+              <span className="nav-main-text">{a.text}</span>
             </Link>
           );
         })}
