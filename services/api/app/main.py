@@ -19,6 +19,7 @@ app = FastAPI(title="Lunar planner API", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+    allow_origin_regex=os.environ.get("CORS_ORIGIN_REGEX") or None,  # e.g. Vercel preview deployments
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -32,6 +33,11 @@ def kernels_missing(_: Request, exc: KernelsMissing) -> JSONResponse:
 @app.exception_handler(OutOfCoverage)
 def out_of_coverage(_: Request, exc: OutOfCoverage) -> JSONResponse:
     return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
+@app.exception_handler(mission_window.MissionBusy)
+def mission_busy(_: Request, exc: mission_window.MissionBusy) -> JSONResponse:
+    return JSONResponse(status_code=429, content={"detail": str(exc)}, headers={"Retry-After": "30"})
 
 
 @app.exception_handler(mission_window.MissionDataUnavailable)
@@ -99,6 +105,15 @@ def post_mission_map(req: MissionMapRequest) -> MissionMapResponse:
     if r and (r.latMinDeg >= r.latMaxDeg or r.lonMinDeg >= r.lonMaxDeg):
         raise HTTPException(422, "region: min must be below max")
     return MissionMapResponse(**mission_window.map_query(req))
+
+
+@app.get("/mission/data/{data_id}.tif")
+def get_mission_map_data(data_id: str) -> Response:
+    data = mission_window.data_file(data_id)
+    if data is None:
+        raise HTTPException(404, "data file expired or unknown (kept for the last 32 maps)")
+    return Response(content=data, media_type="image/tiff",
+                    headers={"Content-Disposition": f'attachment; filename="mission-map-{data_id[:8]}.tif"'})
 
 
 @app.get("/mission/map/{image_id}.png")
