@@ -89,20 +89,42 @@ function parseCoords(text: string): { latDeg: number; lonDeg: number } | null {
   return { latDeg: lat, lonDeg: lon };
 }
 
-/** Field under the logo: type coordinates, Enter selects that point on the Moon. */
+/** Coordinates as shown in the field: one decimal (display only; the point keeps full precision). */
+const fmtCoords = (p: { latDeg: number; lonDeg: number }) => `${p.latDeg.toFixed(1)}, ${p.lonDeg.toFixed(1)}`;
+
+/**
+ * Field under the logo. Shows the selected point (also when it is picked on the Moon or in a list);
+ * typing coordinates and pressing Enter selects that point. Submitting the shown text unchanged does
+ * nothing, so the rounded display never replaces the precise point.
+ */
 function CoordsField() {
-  const { selectPoint } = useAppState();
-  const [text, setText] = useState("");
+  const { point, selectPoint } = useAppState();
+  const shown = fmtCoords(point);
+  /** What the user is typing; null when not editing (the field then shows the selected point). */
+  const [draft, setDraft] = useState<string | null>(null);
   const [bad, setBad] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // A new point selected elsewhere (click on the Moon, a list) replaces an unsent edit.
+  useEffect(() => {
+    setDraft(null);
+    setBad(false);
+  }, [point.latDeg, point.lonDeg]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const p = parseCoords(text);
+    if (draft === null || draft.trim() === shown) {
+      setDraft(null);
+      inputRef.current?.blur();
+      return;
+    }
+    const p = parseCoords(draft);
     if (!p) {
       setBad(true);
       return;
     }
     setBad(false);
+    setDraft(null);
     selectPoint(p);
+    inputRef.current?.blur();
   };
   return (
     <form className={`nav-coords${bad ? " invalid" : ""}`} onSubmit={submit} role="search" aria-label="Go to coordinates">
@@ -111,12 +133,23 @@ function CoordsField() {
         <path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4" />
       </svg>
       <input
+        ref={inputRef}
         type="text"
-        inputMode="text"
-        value={text}
+        value={draft ?? shown}
         onChange={(e) => {
-          setText(e.target.value);
+          setDraft(e.target.value);
           if (bad) setBad(false);
+        }}
+        onFocus={(e) => e.target.select()}
+        onBlur={() => {
+          if (!bad) setDraft(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            setDraft(null);
+            setBad(false);
+            e.currentTarget.blur();
+          }
         }}
         placeholder="lat, lon"
         aria-label="Coordinates (latitude, longitude in degrees)"
