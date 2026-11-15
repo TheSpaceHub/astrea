@@ -22,7 +22,7 @@ from ..models import (
     EphemerisSummary,
     Horizon,
     LatLon,
-) 
+)
 from . import horizons_client, skyfield_eph
 from .angular import is_body_visible
 from .dem import observer_elevation_m
