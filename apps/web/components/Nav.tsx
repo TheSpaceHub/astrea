@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useAppState } from "@/lib/app-state";
 import { api } from "@/lib/api";
 
-/** Logo file in apps/web/public/brand. PLACEHOLDER mark until the final Astrea logo arrives. */
+/** Astrea wordmark, apps/web/public/brand. */
 const LOGO_SRC = "/brand/astrea-logo.svg";
 
 /**
@@ -46,8 +46,7 @@ export function Nav() {
     <nav className={isFullBleed ? "top-nav floating" : "top-nav"}>
       <Link href="/" className="brand" onClick={() => resetView()} aria-label="Astrea, home">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={LOGO_SRC} alt="" className="brand-logo" width={28} height={28} />
-        <span className="brand-name">Astrea</span>
+        <img src={LOGO_SRC} alt="Astrea" className="brand-logo" width={94} height={22} />
       </Link>
 
       <div className="nav-main" aria-label="Main navigation">
