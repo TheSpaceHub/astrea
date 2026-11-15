@@ -10,6 +10,7 @@
 import { useEffect, useState } from "react";
 import type { LatLon } from "@lunar/contracts";
 import { api } from "@/lib/api";
+import { InfoHotspot, StatusDot } from "@/components/InfoHotspot";
 import { useAppState } from "@/lib/app-state";
 import {
   MARGIN, MISSION_DEFAULT, clipToStay, evaluate, footprintPoints, lightStats, maxSlopeInFootprint, worstLight,
@@ -140,16 +141,17 @@ export function MissionCheck({ site, siteName, startUtc, endUtc }: MissionCheckP
       <div className="hud-title-row">
         <h3 className="hud-title">
           Landing check
-          <span className="hud-title-meta" title={siteName}>
-            {fmtDate(startUtc)}→{fmtDate(endUtc)}
-          </span>
+          <InfoHotspot label="How the landing check works" title="Landing check">
+            <span className="info-tip-row"><span>Stay</span><span>{fmtDate(startUtc)} → {fmtDate(endUtc)}</span></span>
+            {siteName && <span className="info-tip-row"><span>Site</span><span>{siteName}</span></span>}
+            <span>{footHint}</span>
+          </InfoHotspot>
+          {error && <StatusDot kind="error" title="Ephemeris API unreachable" />}
         </h3>
         <span className={`${s.badge} ${verdict ? "" : s.pending}`} aria-live="polite">
           {verdict ? LABEL[verdict.level] : "Checking…"}
         </span>
       </div>
-
-      {error && <p className="hud-error" title={error}>{error}</p>}
 
       {verdict && (
         <div className={s.metrics}>
@@ -207,12 +209,6 @@ export function MissionCheck({ site, siteName, startUtc, endUtc }: MissionCheckP
         </ul>
       )}
 
-      <p className={s.foot} title={footHint}>
-        <span>Footprint ±{fmtPrecision(mission.precisionM)}</span>
-        <span>{points} {points > 1 ? "points" : "point"}</span>
-        {stepLabel && <span>every {stepLabel}</span>}
-        {api.mock && <span>mock data</span>}
-      </p>
     </section>
   );
 }

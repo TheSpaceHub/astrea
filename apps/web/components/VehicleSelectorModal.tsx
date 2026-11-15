@@ -30,6 +30,7 @@ import {
   MISSION_DEFAULT, MISSION_LIMITS, STAY_LIMITS, TRANSFER_LABEL, sanitizeMission, timelineFromLaunch,
   type MissionParams,
 } from "@/lib/mission";
+import { InfoHotspot } from "./InfoHotspot";
 import { LaunchCalendar } from "./LaunchCalendar";
 import { LaunchpadScene } from "./LaunchpadScene";
 import { ROCKET_EXTENT, RocketDefs, RocketGraphic, useSvgPrefix } from "./RocketIllustrations";
@@ -88,9 +89,11 @@ function NumberControl({
   max,
   step,
   decimals = 0,
+  hint,
   onChange,
 }: {
   label: string;
+  hint?: string;
   unit: string;
   value: number;
   min: number;
@@ -126,7 +129,10 @@ function NumberControl({
   return (
     <div className={s.control}>
       <div className={s.controlHead}>
-        <span className={s.label}>{label}</span>
+        <span className={s.label}>
+          {label}
+          {hint && <InfoHotspot label={`About ${label}`}>{hint}</InfoHotspot>}
+        </span>
         <label className={s.controlInput}>
           <input
             type="text"
@@ -159,16 +165,9 @@ function NumberControl({
         style={{ "--fill": `${fill}%` } as CSSProperties}
         aria-label={label}
       />
-      <div className={s.scale}>
-        {Array.from({ length: 11 }, (_, i) => (
-          <span key={i} className={cx(s.scaleTick, i % 5 === 0 && s.scaleTickMajor)} style={{ left: `${i * 10}%` }} />
-        ))}
-        <span className={s.scaleLabel} style={{ left: 0 }}>
-          {fmt(min)}
-        </span>
-        <span className={cx(s.scaleLabel, s.scaleLabelEnd)} style={{ left: "100%" }}>
-          {fmt(max)}
-        </span>
+      <div className={s.scale} aria-hidden="true">
+        <span>{fmt(min)}</span>
+        <span>{fmt(max)}</span>
       </div>
     </div>
   );
@@ -714,12 +713,16 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                         <span className={s.unit}>kN</span>
                       </dd>
                     </div>
-                    <div className={s.row}>
-                      <dt>Lift-off TWR</dt>
-                      <dd className={cx(!lifts && s.caution)}>
-                        {fmt(ratio, 2)}
-                        {!lifts && <span className={s.note}>insufficient thrust</span>}
-                      </dd>
+                    <div className={cx(s.row, s.rowHero)}>
+                      <dt>
+                        TWR
+                        <InfoHotspot label="What is TWR?" title="Thrust-to-weight ratio">
+                          <span>Lift-off thrust divided by the vehicle&apos;s weight on the pad.</span>
+                          <span>It must be above <b>1</b> to leave the ground; most launchers fly at 1.2–1.6.</span>
+                          {!lifts && <span><b>Insufficient thrust:</b> this vehicle cannot lift off.</span>}
+                        </InfoHotspot>
+                      </dt>
+                      <dd className={cx(!lifts && s.caution)}>{fmt(ratio, 2)}</dd>
                     </div>
                   </dl>
                 </Block>
@@ -727,7 +730,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                 <Block title="Mission parameters" className={s.pos3} blockRef={setBlock(2)} at={geo?.boxes[2]}>
                   <div className={s.control}>
                     <div className={cx(s.controlHead, s.controlHeadStack)}>
-                      <span className={s.label}>Earliest launch date</span>
+                      <span className={s.label}>Launch date</span>
                       <LaunchCalendar
                         value={launchDate}
                         onChange={setLaunchDate}
@@ -740,7 +743,10 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                   </div>
                   <div className={s.control}>
                     <div className={s.controlHead}>
-                      <span className={s.label}>Earliest launch time</span>
+                      <span className={s.label}>
+                        Launch time
+                        <InfoHotspot label="About the launch time">Earliest launch instant (UTC). The planner takes the first trajectory window at or after it.</InfoHotspot>
+                      </span>
                       <TimeField value={launchTime} onChange={setLaunchTime} />
                     </div>
                   </div>
@@ -752,14 +758,16 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                     onChange={setStayDays}
                   />
                   <NumberControl
-                    label="Battery (no sunlight)"
+                    label="Battery"
+                    hint="Hours the lander can run on batteries without sunlight. Longer shadows at the site fail the landing check."
                     unit="h"
                     value={mission.batteryH}
                     {...MISSION_LIMITS.batteryH}
                     onChange={setParam("batteryH")}
                   />
                   <NumberControl
-                    label="Max. landing slope"
+                    label="Max. slope"
+                    hint="Steepest ground the lander can touch down on, measured on the LOLA DEM inside the landing footprint."
                     unit="°"
                     value={mission.maxSlopeDeg}
                     decimals={1}
@@ -767,21 +775,24 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                     onChange={setParam("maxSlopeDeg")}
                   />
                   <NumberControl
-                    label="Landing precision (radius)"
+                    label="Precision"
+                    hint="Radius of the landing ellipse. Light and slope are checked across this whole footprint, worst value wins."
                     unit="m"
                     value={mission.precisionM}
                     {...MISSION_LIMITS.precisionM}
                     onChange={setParam("precisionM")}
                   />
                   <NumberControl
-                    label="Max. comms outage (no Earth)"
+                    label="Comms outage"
+                    hint="Longest stretch the mission can go with Earth below the horizon (no direct link)."
                     unit="h"
                     value={mission.maxCommsOutageH}
                     {...MISSION_LIMITS.maxCommsOutageH}
                     onChange={setParam("maxCommsOutageH")}
                   />
                   <NumberControl
-                    label="Max. surface roughness"
+                    label="Roughness"
+                    hint="Largest surface roughness (m) accepted in the footprint."
                     unit="m"
                     value={mission.maxRoughnessM}
                     decimals={2}
