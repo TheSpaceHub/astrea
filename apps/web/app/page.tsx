@@ -10,10 +10,8 @@ import {
   bodiesTrack,
   bodiesTrackUtcs,
   moonAtUtcMs,
-  DEFAULT_LANDING_LIMITS,
   evaluateLandingRisk,
-  landingLimitsFromSpacecraft,
-  measurementsFromMissionSite,
+  scoreLanding,
   MISSION_WINDOW_MAX_DAYS,
   placeholderMeasurements,
   RISK_WEIGHTS,
@@ -33,12 +31,12 @@ import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import { SpaceScene } from "@/components/scenes";
 import { MissionCheck } from "@/components/MissionCheck";
+import { landingLimitsFromMission, MISSION_DEFAULT } from "@/lib/mission";
 import { architectureById } from "@/data/lunarArchitectures";
 import { liftoffTWR } from "@/data/rocketsData";
 import { fmtEn } from "@/data/rocketsDataEn";
 import {
   stayBodiesUtcs,
-  DEFAULT_DEPARTURE_UTC,
   FIXED_LAUNCH_SITE,
   LIVE_METRIC_GRADIENT_CSS,
   RISK_LAYER_OPTIONS,
@@ -82,24 +80,10 @@ function formatLegendValue(v: number | null | undefined): string {
 }
 
 function getScoreStroke(viability: number, suitable: boolean): string {
-  if (!suitable || viability <= 0) return "#fca5a5";
-  if (viability >= 70) return "#6ee7b7";
-  if (viability >= 40) return "#fcd34d";
-  return "#fca5a5";
-}
-
-function craftLandingLimits(
-  craft: ReturnType<typeof spacecraftById>,
-): LandingRiskLimits {
-  return craft
-    ? landingLimitsFromSpacecraft(craft)
-    : {
-        batteryAutonomyHours: DEFAULT_LANDING_LIMITS.batteryAutonomyHours,
-        maxCommsOutageHours: DEFAULT_LANDING_LIMITS.maxCommsOutageHours,
-        maxLandingSlopeDeg: DEFAULT_LANDING_LIMITS.maxLandingSlopeDeg,
-        maxRoughnessM: DEFAULT_LANDING_LIMITS.maxRoughnessM,
-        landingAccuracyM: DEFAULT_LANDING_LIMITS.landingAccuracyM,
-      };
+  if (!suitable || viability <= 0) return "#d98a82";
+  if (viability >= 70) return "#94d2bd";
+  if (viability >= 40) return "#d6c7a1";
+  return "#d98a82";
 }
 
 /** Same gates + weighted margins as POST /risk (contracts/risk.ts). */
@@ -282,10 +266,6 @@ export default function HomePage() {
     timeline,
     trajectory: traj,
     trajectoryLoading: trajLoading,
-    earliestLaunchUtc,
-    setEarliestLaunchUtc,
-    stayDays,
-    setStayDays,
     viewUtc,
     viewSky,
     setViewUtc,
@@ -293,8 +273,9 @@ export default function HomePage() {
     showRiskOverlay3D,
     setShowRiskOverlay3D,
     homeResetCount,
-    resetToHome,
     launchRequest,
+    trajectoryShown,
+    setTrajectoryShown,
   } = useAppState();
 
   // Heavy per-window queries wait for the trajectory, so they run once on the real landing time
@@ -358,14 +339,11 @@ export default function HomePage() {
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
 
   // Launch & camera state
-  const [hoveringLaunch, setHoveringLaunch] = useState(false);
   const [preparingLaunch, setPreparingLaunch] = useState(false);
   const [launched, setLaunched] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [speed, setSpeed] = useState<1 | 2 | 4>(1);
-  const [cameraOverride, setCameraOverride] = useState<SpaceCameraFocus | null>(null);
-  const hoverTimeoutRef = useRef<number | null>(null);
   const launchStartTimerRef = useRef<number | null>(null);
   const earthViewSinceRef = useRef<number | null>(null);
 
@@ -379,7 +357,6 @@ export default function HomePage() {
 
   useEffect(() => {
     return () => {
-      if (hoverTimeoutRef.current !== null) window.clearTimeout(hoverTimeoutRef.current);
       if (launchStartTimerRef.current !== null) window.clearTimeout(launchStartTimerRef.current);
     };
   }, []);
@@ -387,16 +364,10 @@ export default function HomePage() {
   // Respond cleanly to navbar Brand / Moon / Home reset actions
   useEffect(() => {
     if (homeResetCount === 0) return;
-    if (hoverTimeoutRef.current !== null) {
-      window.clearTimeout(hoverTimeoutRef.current);
-      hoverTimeoutRef.current = null;
-    }
     clearLaunchTimer();
     setLaunched(false);
     setPlaying(false);
     setProgress(0);
-    setCameraOverride(null);
-    setHoveringLaunch(false);
     setPanelTab("sites");
   }, [homeResetCount]);
 
@@ -464,7 +435,6 @@ export default function HomePage() {
     setLaunched(false);
     setPlaying(false);
     setProgress(0);
-    setCameraOverride(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [traj, trajLoading]);
 
@@ -491,7 +461,8 @@ export default function HomePage() {
     return () => cancelAnimationFrame(rafId);
   }, [playing, speed]);
 
-  const landingLimits = useMemo(() => craftLandingLimits(activePreset), [activePreset]);
+  const missionParams = launchVehicle?.mission ?? MISSION_DEFAULT;
+  const landingLimits = useMemo(() => landingLimitsFromMission(missionParams), [missionParams]);
   const surfaceStayHours = stayMetrics.stayDays * 24;
 
   const selectedLandingRisk = useMemo(
@@ -523,27 +494,9 @@ export default function HomePage() {
 
   const [liveRiskPending, setLiveRiskPending] = useState(false);
   const [riskRetryNonce, setRiskRetryNonce] = useState(0);
-  const liveRiskCacheRef = useRef<
-    Map<string, { risk: RiskEvaluateResponse; missionSite: MissionSiteResponse | null }>
-  >(new Map());
-  const [liveScoresBySite, setLiveScoresBySite] = useState<Record<string, LandingRiskResult>>({});
-
-  const liveSiteKey = `${site.id}|${stayMetrics.arrivalUtc}|${missionWindowDays}|${landingLimits.batteryAutonomyHours}|${landingLimits.maxCommsOutageHours}|${landingLimits.maxLandingSlopeDeg}|${landingLimits.maxRoughnessM}`;
-
-  useEffect(() => {
-    setLiveScoresBySite({});
-  }, [stayMetrics.arrivalUtc, missionWindowDays, landingLimits]);
 
   useEffect(() => {
     let cancelled = false;
-    const cached = liveRiskCacheRef.current.get(liveSiteKey);
-    if (cached) {
-      setApiRiskError(null);
-      setApiRisk(cached.risk);
-      setMissionSite(cached.missionSite);
-      setLiveRiskPending(false);
-      return;
-    }
     setApiRiskError(null);
     setApiRisk(null);
     setMissionSite(null);
@@ -562,13 +515,7 @@ export default function HomePage() {
             overrides: { ...landingLimits },
           })
           .then((r) => {
-            if (cancelled) return;
-            liveRiskCacheRef.current.set(liveSiteKey, { risk: r, missionSite: null });
-            setApiRisk(r);
-            setLiveScoresBySite((prev) => ({
-              ...prev,
-              [site.id]: { ...r, weights: RISK_WEIGHTS },
-            }));
+            if (!cancelled) setApiRisk(r);
           })
           .catch((e) => {
             if (!cancelled) setApiRiskError(String(e));
@@ -578,32 +525,33 @@ export default function HomePage() {
           });
         return;
       }
-      // One /mission/site call feeds both the mission panel and the landing score.
-      api
-        .missionSite({
+      // The centre /mission/site answer also feeds the mission panel.
+      const launchMs = Date.parse(stayMetrics.departureUtc);
+      scoreLanding(
+        {
           site: { latDeg: site.latDeg, lonDeg: site.lonDeg },
-          startUtc: stayMetrics.arrivalUtc,
-          days: missionWindowDays,
-          constraints: {
-            maxDarkHours: landingLimits.batteryAutonomyHours,
-            maxBlackoutHours: landingLimits.maxCommsOutageHours,
-            maxSlopeDeg: landingLimits.maxLandingSlopeDeg,
-          },
-        })
-        .then((m) => {
+          launchUtc: stayMetrics.departureUtc,
+          transferHours: (Date.parse(stayMetrics.arrivalUtc) - launchMs) / 3_600_000,
+          surfaceDays: surfaceStayHours / 24,
+          ...landingLimits,
+        },
+        api.missionSite,
+      )
+        .then((score) => {
           if (cancelled) return;
-          setMissionSite(m);
-          const scored = evaluateLandingRisk(landingLimits, measurementsFromMissionSite(m, landingLimits));
-          const evalRes: RiskEvaluateResponse = {
-            ...scored,
+          setMissionSite(score.samples[0] ?? null);
+          const points =
+            score.footprint.length > 1
+              ? ` Worst of ${score.footprint.length} footprint points at ±${Math.round(landingLimits.landingAccuracyM)} m.`
+              : "";
+          setApiRisk({
+            ...score.result,
             placeholder: false,
-            notes: stayExceedsMissionWindow
-              ? `Scored from /mission/site (first ${MISSION_WINDOW_MAX_DAYS} d of the stay).`
-              : "Scored from /mission/site (Sun/Earth hidden gaps + DEM landable curve).",
-          };
-          liveRiskCacheRef.current.set(liveSiteKey, { risk: evalRes, missionSite: m });
-          setApiRisk(evalRes);
-          setLiveScoresBySite((prev) => ({ ...prev, [site.id]: scored }));
+            notes:
+              (stayExceedsMissionWindow
+                ? `Scored from /mission/site (first ${MISSION_WINDOW_MAX_DAYS} d of the stay).`
+                : "Scored from /mission/site (Sun/Earth hidden gaps + DEM landable curve).") + points,
+          });
         })
         .catch((e) => {
           if (!cancelled) setApiRiskError(e instanceof Error ? e.message : String(e));
@@ -617,7 +565,7 @@ export default function HomePage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [liveSiteKey, site.id, site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, surfaceStayHours, missionWindowDays, stayExceedsMissionWindow, activePreset?.id, landingLimits, riskRetryNonce, timelineReady]);
+  }, [site.latDeg, site.lonDeg, stayMetrics.arrivalUtc, stayMetrics.departureUtc, surfaceStayHours, stayExceedsMissionWindow, activePreset?.id, landingLimits, riskRetryNonce, timelineReady]);
 
   // One whole-Moon /mission/map per stay window + craft limits: its `images` cover every live layer,
   // so switching layer chips never triggers another (~40 s) server job.
@@ -721,41 +669,29 @@ export default function HomePage() {
         ? `${Math.round(displayedRisk.viability)} / 100`
         : `NO-GO · ${displayedRisk.failedGates.join(", ") || "gates"}`;
 
-  /** Catalog pins/list use local placeholders; visited sites keep their live /mission/site score. */
+  /** Catalog pins/list use local placeholders; selected site always matches Landing Viability (api/stay). */
   const allRankedSites = useMemo(() => {
     const scored = sites.map((s) => ({
       site: s,
-      risk:
-        s.id === site.id
-          ? displayedRisk
-          : (liveScoresBySite[s.id] ?? scoreLandingRisk(s, landingLimits)),
+      risk: s.id === site.id ? displayedRisk : scoreLandingRisk(s, landingLimits),
     }));
     return scored.sort((a, b) => {
       if (a.risk.suitable !== b.risk.suitable) return a.risk.suitable ? -1 : 1;
       return b.risk.viability - a.risk.viability;
     });
-  }, [landingLimits, site.id, displayedRisk, liveScoresBySite]);
+  }, [landingLimits, site.id, displayedRisk]);
 
   const rankedSites = useMemo(() => {
     if (categoryFilter === "all") return allRankedSites;
     return allRankedSites.filter((item) => item.site.category === categoryFilter);
   }, [allRankedSites, categoryFilter]);
 
-  const activeVehicleName =
-    activeArch && launchVehicle
-      ? `${activeArch.code} · ${activeArch.name.split(" +")[0]} (${Math.round(launchVehicle.massT)} t)`
-      : isCustomVehicle
-        ? customVehicle.name
-        : (activePreset?.name.split(" (")[0] ?? spacecraftId);
-
   const autoFocus: SpaceCameraFocus = launched
     ? progress >= 0.44
       ? "arrival"
       : "earth"
-    : hoveringLaunch
-      ? "earth"
-      : "moon";
-  const effectiveFocus: SpaceCameraFocus = cameraOverride ?? autoFocus;
+    : "moon";
+  const effectiveFocus = autoFocus;
 
   useEffect(() => {
     if (effectiveFocus === "earth") {
@@ -777,9 +713,16 @@ export default function HomePage() {
     return computeLiveFlightTelemetry(traj, progress, totalPropellantKg, vehicleTwr, moonVelAt);
   }, [traj, progress, totalPropellantKg, vehicleTwr, moonTrackIndex]);
 
-  const layerOptions = RISK_LAYER_OPTIONS.filter(
-    (l) => l.id !== "elevation" && (!api.mock || l.id !== "roughness"),
-  );
+  // The trajectory is drawn only after a launch; the New Launch square hides it again.
+  const shownTraj = trajectoryShown ? traj : null;
+  useEffect(() => {
+    if (!trajectoryShown) resetFlight();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trajectoryShown]);
+
+  const layerOptions = api.mock
+    ? RISK_LAYER_OPTIONS.filter((l) => l.id !== "roughness")
+    : RISK_LAYER_OPTIONS;
   const activeLayerMeta =
     layerOptions.find((l) => l.id === activeLayerId) ?? layerOptions[0];
   const is3DHeatmapActive = showRiskOverlay3D || panelTab === "risk";
@@ -810,44 +753,10 @@ export default function HomePage() {
       liveLayerImage?.layer === "pass" && missionMap ? missionMap.topSites.map((t) => t.site) : undefined,
     [liveLayerImage?.layer, missionMap],
   );
-  const hasCustomDates = earliestLaunchUtc !== DEFAULT_DEPARTURE_UTC || stayDays !== 11;
-  const showHomeAction =
-    hasSelectedVehicle ||
-    launched ||
-    preparingLaunch ||
-    cameraOverride !== null ||
-    showRiskOverlay3D ||
-    panelTab === "risk" ||
-    hasCustomDates;
-
-  function handleLaunchMouseEnter() {
-    if (hoverTimeoutRef.current !== null) {
-      window.clearTimeout(hoverTimeoutRef.current);
-      hoverTimeoutRef.current = null;
-    }
-    if (!launched && traj) {
-      setCameraOverride(null);
-      setHoveringLaunch(true);
-    }
-  }
-
-  function handleLaunchMouseLeave() {
-    if (hoverTimeoutRef.current !== null) {
-      window.clearTimeout(hoverTimeoutRef.current);
-    }
-    hoverTimeoutRef.current = window.setTimeout(() => {
-      setHoveringLaunch(false);
-      hoverTimeoutRef.current = null;
-    }, 100);
-  }
-
   function handleLaunchClick() {
-    if (hoverTimeoutRef.current !== null) {
-      window.clearTimeout(hoverTimeoutRef.current);
-      hoverTimeoutRef.current = null;
-    }
     clearLaunchTimer();
     if (!traj || twrInvalid) return;
+    setTrajectoryShown(true);
     if (!hasSelectedVehicle) {
       setHasSelectedVehicle(true);
     }
@@ -857,8 +766,6 @@ export default function HomePage() {
     const waitMs = Math.max(0, 1100 - elapsedEarthMs);
 
     setProgress(0);
-    setCameraOverride(null);
-    setHoveringLaunch(false);
     setLaunched(true);
 
     if (waitMs <= 80) {
@@ -889,15 +796,9 @@ export default function HomePage() {
   }, [autoLaunchPending, trajLoading, traj, twrInvalid]);
 
   function resetFlight() {
-    if (hoverTimeoutRef.current !== null) {
-      window.clearTimeout(hoverTimeoutRef.current);
-      hoverTimeoutRef.current = null;
-    }
     clearLaunchTimer();
     setPlaying(false);
     setLaunched(false);
-    setHoveringLaunch(false);
-    setCameraOverride(null);
     setProgress(0);
   }
 
@@ -912,7 +813,7 @@ export default function HomePage() {
           bodies={launched ? bodies : (viewBodies ?? bodies)}
           moonTrack={moonTrack}
           timeIndex={0}
-          trajectory={traj}
+          trajectory={shownTraj}
           trajectoryProgress={progress}
           sites={sites}
           selectedSiteId={site.id}
@@ -1011,7 +912,7 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                <LandingRiskPieChart risk={displayedRisk} scoring={riskScoring} />
+                <LandingRiskPieChart risk={displayedRisk} />
                 <p className="layer-desc" style={{ marginTop: 6 }}>
                   {apiRisk && !apiRisk.placeholder ? (
                     <span className="tag">live</span>
@@ -1318,15 +1219,7 @@ export default function HomePage() {
               <section className="weights-card" aria-label="Landing risk factors">
                 <div className="section-head-row">
                   <span className="micro-label">LANDING VIABILITY</span>
-                  <span
-                    className="micro-label"
-                    style={{
-                      color:
-                        riskScoring || riskUnavailable
-                          ? "#e2e8f0"
-                          : getScoreStroke(displayedRisk.viability, displayedRisk.suitable),
-                    }}
-                  >
+                  <span className="micro-label" style={{ opacity: 0.7 }}>
                     {riskHeadline}
                   </span>
                 </div>
@@ -1337,7 +1230,7 @@ export default function HomePage() {
                   </p>
                 )}
                 {riskUnavailable && apiRiskError && (
-                  <p className="layer-desc" style={{ marginTop: 0, color: "#fca5a5" }}>
+                  <p className="layer-desc" style={{ marginTop: 0, color: "#d98a82" }}>
                     {apiRiskError}{" "}
                     <button type="button" className="chip" onClick={() => setRiskRetryNonce((n) => n + 1)}>
                       Retry
@@ -1357,7 +1250,7 @@ export default function HomePage() {
                 </p>
                 <div
                   className="mission-kv-list"
-                  style={riskScoring || riskUnavailable ? { opacity: 0.78 } : undefined}
+                  style={riskScoring || riskUnavailable ? { opacity: 0.35 } : undefined}
                   aria-busy={riskScoring}
                 >
                   {(
@@ -1372,7 +1265,7 @@ export default function HomePage() {
                       <span className="kv-label">{label}</span>
                       <span
                         className="kv-val"
-                        style={{ color: factor.gateFailed ? "#fca5a5" : "#e2e8f0" }}
+                        style={{ color: factor.gateFailed ? "#d98a82" : undefined }}
                       >
                         {factor.worst.toFixed(unit === " m" ? 2 : 1)}
                         {unit} / {factor.limit}
@@ -1388,33 +1281,10 @@ export default function HomePage() {
         </aside>
       )}
 
-      {/* Minimal Centered Floating Bottom Dock */}
-      <div className="minimal-dock">
-        <div className="dock-utility-row">
-          {/* The mission inputs (shared by the whole app): earliest launch, days on the Moon, viewing time. */}
-          <div className="dock-window-group" title={`${stayMetrics.phaseLabel} · launch ${timeline.launchUtc} · landing ${timeline.landingUtc}${timeline.solved ? "" : " (estimate)"}`}>
-            <label className="dock-window-label" htmlFor="earliest-launch">Launch ≥</label>
-            <input
-              id="earliest-launch"
-              type="datetime-local"
-              className="dock-date-input"
-              value={toLocalInput(earliestLaunchUtc)}
-              onChange={(e) => e.target.value && setEarliestLaunchUtc(fromLocalInput(e.target.value))}
-            />
-            <span className="dock-date-sep" aria-hidden="true">·</span>
-            <input
-              type="number"
-              className="dock-date-input"
-              style={{ width: "3.6em" }}
-              min={1}
-              max={180}
-              value={stayDays}
-              onChange={(e) => setStayDays(Number(e.target.value))}
-              aria-label="Days on the Moon"
-            />
-            <span className="dock-stay-badge">d on Moon</span>
-          </div>
-          <div className="dock-window-group" title="The instant shown on the globe and on the surface; it does not change any result">
+      {/* Time control, top centre: the instant on the globe and, once there is a trajectory, flight playback. */}
+      <div className={`time-bar-wrap ${panelOpen ? "with-panel" : ""}`}>
+        <div className="time-bar" role="group" aria-label="Time control">
+          <div className="time-bar-group" title="The instant shown on the globe and on the surface; it does not change any result">
             <label className="dock-window-label" htmlFor="view-time">View</label>
             <input
               id="view-time"
@@ -1431,228 +1301,71 @@ export default function HomePage() {
             </button>
           </div>
 
-          {showHomeAction && (
-            <button
-              type="button"
-              className="dock-home-btn"
-              onClick={resetToHome}
-              title="Return to initial home screen"
-            >
-              ← Home
-            </button>
+          {shownTraj && (
+            <div className="time-bar-group time-bar-playback">
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => {
+                  clearLaunchTimer();
+                  if (!launched) setLaunched(true);
+                  if (progress >= 0.995) {
+                    setProgress(0);
+                    setPlaying(true);
+                    return;
+                  }
+                  setPlaying((p) => !p);
+                }}
+                aria-label={playing ? "Pause" : "Play"}
+                title={playing ? "Pause" : "Play"}
+              >
+                {playing ? "⏸" : "▶"}
+              </button>
+              <button type="button" className="icon-btn" onClick={resetFlight} aria-label="Reset trajectory" title="Reset trajectory">
+                ↺
+              </button>
+              <button type="button" className="icon-btn" onClick={cycleSpeed} aria-label="Playback speed" title="Change speed">
+                {speed}×
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.002}
+                value={progress}
+                aria-label="Flight progress"
+                className="dock-scrubber"
+                onPointerDown={() => {
+                  clearLaunchTimer();
+                  setPlaying(false);
+                }}
+                onChange={(e) => {
+                  clearLaunchTimer();
+                  const val = Number(e.target.value);
+                  if (!launched && val > 0) setLaunched(true);
+                  setProgress(val);
+                }}
+              />
+            </div>
           )}
         </div>
-
-        <div className="dock-main-row">
-          <button
-            type="button"
-            className="btn-vehicle-compact"
-            onClick={() => setVehicleModalOpen(true)}
-          >
-            {hasSelectedVehicle ? activeVehicleName : "Select Spacecraft"}
-            {hasSelectedVehicle && !isCustomVehicle && activePreset && !activePreset.verified && (
-              <span className="tag" title="Lander mass and thrust in the catalog are placeholders, not checked against sources">
-                unverified specs
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className={`btn-launch-cta ${(traj || trajLoading) && !twrInvalid ? "ready" : ""}`}
-            onMouseEnter={handleLaunchMouseEnter}
-            onMouseLeave={handleLaunchMouseLeave}
-            onClick={() => {
-              // While the live solver is still computing, remember the click and launch on arrival.
-              if (trajLoading) setAutoLaunchPending(true);
-              else handleLaunchClick();
-            }}
-            disabled={twrInvalid || (!traj && !trajLoading)}
-            aria-busy={trajLoading}
-            title={
-              twrInvalid
-                ? "Lift-off TWR is ≤ 1.0 — reduce mass in Spacecraft configurator"
-                : trajLoading
-                  ? "Computing the trajectory with the live solver (about 10 s). Click to launch as soon as it is ready."
-                  : !traj
-                    ? "No trajectory: is the API running?"
-                    : undefined
-            }
-          >
-            {twrInvalid
-              ? "TWR < 1"
-              : trajLoading
-                ? autoLaunchPending
-                  ? "Computing…"
-                  : "Launch"
-                : !traj
-                  ? "No trajectory"
-                  : preparingLaunch
-                  ? "Aligning…"
-                  : progress >= 1
-                    ? "Relaunch"
-                    : launched && playing
-                      ? "In Flight"
-                      : "Launch"}
-          </button>
-        </div>
-
-        {traj && (
-          <div className="dock-playback-row">
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => {
-                clearLaunchTimer();
-                if (!launched) setLaunched(true);
-                if (progress >= 0.995) {
-                  setProgress(0);
-                  setCameraOverride(null);
-                  setPlaying(true);
-                  return;
-                }
-                setPlaying((p) => !p);
-              }}
-              aria-label={playing ? "Pause" : "Play"}
-              title={playing ? "Pause" : "Play"}
-            >
-              {playing ? "⏸" : "▶"}
-            </button>
-
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={resetFlight}
-              aria-label="Reset trajectory"
-              title="Reset trajectory"
-            >
-              ↺
-            </button>
-
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={cycleSpeed}
-              aria-label="Playback speed"
-              title="Change speed"
-            >
-              {speed}×
-            </button>
-
-            <div className="view-pills" role="group" aria-label="Camera view">
-              {([
-                { id: "moon", label: "Moon", title: "Real Moon view" },
-                { id: "earth", label: "Full", title: "Full trajectory & orbit view" },
-                { id: "arrival", label: "Arrival", title: "Translucent Moon & landing view" },
-              ] as const).map((view) => (
-                <button
-                  key={view.id}
-                  type="button"
-                  className={`view-pill ${effectiveFocus === view.id ? "active" : ""}`}
-                  onClick={() => setCameraOverride(view.id)}
-                  title={view.title}
-                >
-                  {view.label}
-                </button>
-              ))}
-            </div>
-
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.002}
-              value={progress}
-              aria-label="Flight progress"
-              className="dock-scrubber"
-              onPointerDown={() => {
-                clearLaunchTimer();
-                setPlaying(false);
-              }}
-              onChange={(e) => {
-                clearLaunchTimer();
-                const val = Number(e.target.value);
-                if (!launched && val > 0) setLaunched(true);
-                setProgress(val);
-              }}
-            />
-
-            <span className="dock-dv">{traj.totalDeltaVKmS.toFixed(1)} km/s</span>
-          </div>
-        )}
       </div>
 
-      {/* Bottom-Left Live Launch Telemetry Visor */}
+      {/* Bottom-left flight readout while launched: mission clock, velocity, acceleration, propellant left. */}
       {liveTelemetry && (launched || preparingLaunch || progress > 0) && (
-        <aside className="launch-visor" aria-label="Launch telemetry visor">
-          <div className="visor-head">
-            <span className="visor-phase-wrap">
-              <span
-                className={`visor-dot ${preparingLaunch ? "preparing" : playing ? "live" : ""}`}
-                aria-hidden="true"
-              />
-              <span className="visor-phase">
-                {preparingLaunch && progress === 0 ? "ALIGNING EARTH" : liveTelemetry.phase}
-              </span>
-            </span>
-            <span className="visor-clock">
-              {preparingLaunch && progress === 0 ? "T-00:02" : liveTelemetry.clock}
-            </span>
-          </div>
-
-          <div className="visor-metrics">
-            <div className="visor-metric-row">
-              <div className="visor-metric-top">
-                <span className="visor-label" title="From the API trajectory: Earth-relative until lunar orbit insertion, Moon-relative after">
-                  VELOCITY {liveTelemetry.phase === "LOI BURN" || liveTelemetry.phase === "LUNAR ORBIT" || liveTelemetry.phase === "DESCENT" ? "(MOON)" : "(EARTH)"}
-                </span>
-                <span className="visor-val-group">
-                  <strong className="visor-val">{liveTelemetry.velocityKmS.toFixed(2)} km/s</strong>
-                  <span className="visor-sub">
-                    {Math.round(liveTelemetry.velocityKmS * 1000).toLocaleString("en-US")} m/s
-                  </span>
-                </span>
-              </div>
-              <div className="visor-bar-track" aria-hidden="true">
-                <div
-                  className="visor-bar-fill vel"
-                  style={{ width: `${Math.min(100, (liveTelemetry.velocityKmS / 11.2) * 100)}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="visor-metric-row">
-              <div className="visor-metric-top">
-                <span className="visor-label" title="Illustrative burn profile, not from the solver">ACCELERATION · EST.</span>
-                <span className="visor-val-group">
-                  <strong className="visor-val">{liveTelemetry.accelMS2.toFixed(1)} m/s²</strong>
-                  <span className="visor-sub">{liveTelemetry.accelG.toFixed(2)} G</span>
-                </span>
-              </div>
-              <div className="visor-bar-track" aria-hidden="true">
-                <div
-                  className="visor-bar-fill accel"
-                  style={{ width: `${Math.min(100, (liveTelemetry.accelMS2 / 30) * 100)}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="visor-metric-row">
-              <div className="visor-metric-top">
-                <span className="visor-label" title="Total use is the API's propellantUsedKg; the split between burns is illustrative">PROPELLANT · EST. SPLIT</span>
-                <span className="visor-val-group">
-                  <strong className="visor-val">{liveTelemetry.fuelPct.toFixed(0)}%</strong>
-                  <span className="visor-sub">{liveTelemetry.fuelRemainingT.toFixed(1)} t</span>
-                </span>
-              </div>
-              <div className="visor-bar-track" aria-hidden="true">
-                <div
-                  className={`visor-bar-fill fuel ${liveTelemetry.fuelPct < 15 ? "low" : ""}`}
-                  style={{ width: `${Math.max(0, Math.min(100, liveTelemetry.fuelPct))}%` }}
-                />
-              </div>
-            </div>
-          </div>
+        <aside className="launch-visor" aria-label="Flight readout">
+          <dl className="visor-grid">
+            <dt>Time</dt>
+            <dd>{preparingLaunch && progress === 0 ? "T-00:02" : liveTelemetry.clock}</dd>
+            <dt>Velocity</dt>
+            <dd>{liveTelemetry.velocityKmS.toFixed(2)} km/s</dd>
+            <dt>Acceleration</dt>
+            <dd>{liveTelemetry.accelMS2.toFixed(1)} m/s²</dd>
+            <dt>Propellant</dt>
+            <dd className={liveTelemetry.fuelPct < 15 ? "low" : undefined}>
+              {Math.max(0, liveTelemetry.fuelPct).toFixed(0)}%
+            </dd>
+          </dl>
         </aside>
       )}
     </div>
@@ -1661,7 +1374,7 @@ export default function HomePage() {
 
 /* ---------- UI Subcomponents ---------- */
 
-function LandingRiskPieChart({ risk, scoring = false }: { risk: LandingRiskResult; scoring?: boolean }) {
+function LandingRiskPieChart({ risk }: { risk: LandingRiskResult }) {
   const items = [
     {
       key: "slope",
@@ -1698,12 +1411,9 @@ function LandingRiskPieChart({ risk, scoring = false }: { risk: LandingRiskResul
   ] as const;
 
   const weightSum = items.reduce((acc, item) => acc + item.weight, 0);
-  const weightedMarginScore = Math.round(
-    items.reduce((acc, item) => acc + item.value * item.weight, 0),
-  );
   const slicesWithContrib = items.map((item) => ({
     ...item,
-    contrib: risk.suitable || weightedMarginScore > 0
+    contrib: risk.suitable
       ? Math.max(1, item.value * item.weight)
       : item.failed
         ? Math.max(1, item.weight)
@@ -1711,9 +1421,7 @@ function LandingRiskPieChart({ risk, scoring = false }: { risk: LandingRiskResul
     weightPct: Math.round((item.weight / weightSum) * 100),
   }));
   const totalContrib = slicesWithContrib.reduce((acc, s) => acc + s.contrib, 0);
-  const centerLabel = risk.suitable
-    ? String(Math.round(risk.viability))
-    : String(weightedMarginScore);
+  const centerLabel = risk.suitable ? String(Math.round(risk.viability)) : "0";
 
   let currentAngle = -Math.PI / 2;
   const cx = 42;

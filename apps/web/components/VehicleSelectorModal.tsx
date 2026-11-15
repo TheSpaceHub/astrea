@@ -3,7 +3,8 @@
  * Lunar South Pole mission setup. Owner: W1.
  *
  * The launch vehicle is fixed to SLS Block 1 (read-only). Block 03 holds the landing
- * parameters the user tunes: battery, maximum slope and landing precision (lib/mission.ts).
+ * parameters the user tunes: battery, maximum slope, landing precision, comms outage and
+ * roughness (lib/mission.ts). They are also the gates of the landing risk score.
  * The surface stay is the home "Lunar Stay" dates.
  *
  * <VehicleSelectorModal> is a full-screen selector. Without props it follows the app state
@@ -807,6 +808,21 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                     value={mission.precisionM}
                     {...MISSION_LIMITS.precisionM}
                     onChange={setParam("precisionM")}
+                  />
+                  <NumberControl
+                    label="Max. comms outage (no Earth)"
+                    unit="h"
+                    value={mission.maxCommsOutageH}
+                    {...MISSION_LIMITS.maxCommsOutageH}
+                    onChange={setParam("maxCommsOutageH")}
+                  />
+                  <NumberControl
+                    label="Max. surface roughness"
+                    unit="m"
+                    value={mission.maxRoughnessM}
+                    decimals={2}
+                    {...MISSION_LIMITS.maxRoughnessM}
+                    onChange={setParam("maxRoughnessM")}
                   />
                 </Block>
               </div>
