@@ -8,6 +8,7 @@ import type { SpaceCameraFocus } from "@lunar/scene3d";
 import { bodiesTrackUtcs, type BodiesResponse, type TrajectoryResponse } from "@lunar/contracts";
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
+import { stayDaysOf, timelineFromLaunch } from "@/lib/mission";
 import { SpaceScene } from "@/components/scenes";
 import { architectureById } from "@/data/lunarArchitectures";
 import { liftoffTWR } from "@/data/rocketsData";
@@ -30,13 +31,19 @@ export default function PlanPage() {
     setHasSelectedVehicle,
     stayStartDate,
     stayEndDate,
+    launchUtc,
     advanced,
   } = useAppState();
 
   const site = siteById(siteId) ?? sites[0];
+  // Exact launch / landing instants from the mission setup, when they match the stay dates.
+  const timing = useMemo(() => {
+    const tl = timelineFromLaunch(launchUtc, stayDaysOf(stayStartDate, stayEndDate));
+    return tl.startDate === stayStartDate ? { launchUtc: tl.launchUtc, arrivalUtc: tl.arrivalUtc } : undefined;
+  }, [launchUtc, stayStartDate, stayEndDate]);
   const stayMetrics = useMemo(
-    () => computeStayWindowMetrics(stayStartDate, stayEndDate),
-    [stayStartDate, stayEndDate],
+    () => computeStayWindowMetrics(stayStartDate, stayEndDate, timing),
+    [stayStartDate, stayEndDate, timing],
   );
   const activeArch = launchVehicle ? architectureById(launchVehicle.id) : undefined;
   const activePreset = spacecraftById(spacecraftId);

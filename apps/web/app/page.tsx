@@ -21,6 +21,8 @@ import {
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import { SpaceScene } from "@/components/scenes";
+import { MissionCheck } from "@/components/MissionCheck";
+import { stayDaysOf, timelineFromLaunch } from "@/lib/mission";
 import { architectureById } from "@/data/lunarArchitectures";
 import { liftoffTWR } from "@/data/rocketsData";
 import { fmtEn } from "@/data/rocketsDataEn";
@@ -38,6 +40,24 @@ import {
 } from "@/lib/mission-data";
 
 type PanelTab = "sites" | "risk";
+
+/**
+ * Trajectories already requested this session, keyed by the request. Holds the promise, so a
+ * request still in flight is shared too. Failed requests are dropped so they can be retried.
+ */
+type TrajectoryRequest = Parameters<typeof api.trajectory>[0];
+const trajectoryCache = new Map<string, Promise<TrajectoryResponse>>();
+const trajectoryKey = (req: TrajectoryRequest) => JSON.stringify(req);
+function cachedTrajectory(req: TrajectoryRequest): Promise<TrajectoryResponse> {
+  const key = trajectoryKey(req);
+  let p = trajectoryCache.get(key);
+  if (!p) {
+    p = api.trajectory(req);
+    trajectoryCache.set(key, p);
+    p.catch(() => trajectoryCache.delete(key));
+  }
+  return p;
+}
 type CategoryFilter = "all" | Site["category"];
 
 const SHORT_LAYER_LABELS: Record<Layer["id"], string> = {
@@ -229,23 +249,26 @@ export default function HomePage() {
     setRiskWeights,
     activeLayerId,
     setActiveLayerId,
-    launchWindowIndex,
-    setLaunchWindowIndex,
     stayStartDate,
-    setStayStartDate,
     stayEndDate,
-    setStayEndDate,
+    launchUtc,
     showRiskOverlay3D,
     setShowRiskOverlay3D,
     homeResetCount,
     resetToHome,
+    launchRequest,
     advanced,
   } = useAppState();
 
   const site = siteById(siteId) ?? sites[0];
+  // Exact launch / landing instants from the mission setup, when they match the stay dates.
+  const timing = useMemo(() => {
+    const tl = timelineFromLaunch(launchUtc, stayDaysOf(stayStartDate, stayEndDate));
+    return tl.startDate === stayStartDate ? { launchUtc: tl.launchUtc, arrivalUtc: tl.arrivalUtc } : undefined;
+  }, [launchUtc, stayStartDate, stayEndDate]);
   const stayMetrics = useMemo(
-    () => computeStayWindowMetrics(stayStartDate, stayEndDate),
-    [stayStartDate, stayEndDate],
+    () => computeStayWindowMetrics(stayStartDate, stayEndDate, timing),
+    [stayStartDate, stayEndDate, timing],
   );
   const activeArch = launchVehicle ? architectureById(launchVehicle.id) : undefined;
   const activePreset = spacecraftById(spacecraftId);
@@ -272,9 +295,14 @@ export default function HomePage() {
     };
   }, [activeLaunchSite.latDeg, activeLaunchSite.lonDeg, site.latDeg, site.lonDeg, stayMetrics.arrivalUtc]);
   const launchWindows = launchOpportunity?.windows ?? [];
-  const safeWindowIdx = launchWindows.length > 0 ? Math.min(launchWindowIndex, launchWindows.length - 1) : 0;
-  const selectedWindow = launchWindows[safeWindowIdx] ?? null;
-  const effectiveDepartureUtc = selectedWindow ? selectedWindow.bestUtc : stayMetrics.departureUtc;
+  // The launch date and time are chosen in the spacecraft configurator and are used as-is, so
+  // home and configurator always agree. A computed window within 2 h only adds its azimuth.
+  const effectiveDepartureUtc = stayMetrics.departureUtc;
+  const launchMs = Date.parse(effectiveDepartureUtc);
+  const selectedWindow =
+    launchWindows
+      .filter((w) => Math.abs(Date.parse(w.bestUtc) - launchMs) <= 2 * 3_600_000)
+      .sort((a, b) => Math.abs(Date.parse(a.bestUtc) - launchMs) - Math.abs(Date.parse(b.bestUtc) - launchMs))[0] ?? null;
 
   const totalPropellantKg = useMemo(() => {
     if (isCustomVehicle) return customVehicle.propellantMassKg;
@@ -397,6 +425,7 @@ export default function HomePage() {
 
   useEffect(() => {
     let cancelled = false;
+    let debounce: number | null = null;
     clearLaunchTimer();
     setTrajLoading(true);
     setLaunched(false);
@@ -426,28 +455,36 @@ export default function HomePage() {
       };
     }
 
-    api
-      .trajectory({
-        launch: { latDeg: activeLaunchSite.latDeg, lonDeg: activeLaunchSite.lonDeg },
-        landing: { latDeg: site.latDeg, lonDeg: site.lonDeg },
-        departureUtc: effectiveDepartureUtc,
-        spacecraftId: isCustomVehicle ? "placeholder-lander" : spacecraftId,
-        overrides: trajOverrides,
-      })
-      .then((res) => {
-        if (cancelled) return;
-        setTraj(res);
-      })
-      .catch((err) => {
-        console.error(err);
-        if (!cancelled) setTraj(null);
-      })
-      .finally(() => {
-        if (!cancelled) setTrajLoading(false);
-      });
+    const req = {
+      launch: { latDeg: activeLaunchSite.latDeg, lonDeg: activeLaunchSite.lonDeg },
+      landing: { latDeg: site.latDeg, lonDeg: site.lonDeg },
+      departureUtc: effectiveDepartureUtc,
+      spacecraftId: isCustomVehicle ? "placeholder-lander" : spacecraftId,
+      overrides: trajOverrides,
+    };
+    const run = () =>
+      cachedTrajectory(req)
+        .then((res) => {
+          if (cancelled) return;
+          setTraj(res);
+        })
+        .catch((err) => {
+          console.error(err);
+          if (!cancelled) setTraj(null);
+        })
+        .finally(() => {
+          if (!cancelled) setTrajLoading(false);
+        });
+
+    // The live solver takes ~10 s per request and the API serves them one at a time, so a burst
+    // of state changes (e.g. confirming the mission setup) is collapsed into one request.
+    // Already-computed configurations come straight from the cache.
+    if (trajectoryCache.has(trajectoryKey(req))) run();
+    else debounce = window.setTimeout(run, 400);
 
     return () => {
       cancelled = true;
+      if (debounce !== null) window.clearTimeout(debounce);
     };
   }, [
     activeLaunchSite.latDeg,
@@ -622,6 +659,19 @@ export default function HomePage() {
     }
   }
 
+  // "New Launch" in the top bar: once its setup is confirmed, play the launch here as soon as
+  // the trajectory for the new configuration has loaded.
+  const [autoLaunchPending, setAutoLaunchPending] = useState(false);
+  useEffect(() => {
+    if (launchRequest > 0) setAutoLaunchPending(true);
+  }, [launchRequest]);
+  useEffect(() => {
+    if (!autoLaunchPending || trajLoading) return;
+    setAutoLaunchPending(false);
+    if (traj && !twrInvalid) handleLaunchClick();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoLaunchPending, trajLoading, traj, twrInvalid]);
+
   function resetFlight() {
     if (hoverTimeoutRef.current !== null) {
       window.clearTimeout(hoverTimeoutRef.current);
@@ -788,24 +838,13 @@ export default function HomePage() {
                   </div>
                 )}
 
-                {launchWindows.length > 0 && (
-                  <div className="mission-kv-row kv-win-row">
-                    <span className="kv-label">Launch Win</span>
-                    <div className="kv-win-pills">
-                      {launchWindows.map((w, idx) => (
-                        <button
-                          key={w.bestUtc}
-                          type="button"
-                          className={`dock-win-pill ${idx === safeWindowIdx ? "active" : ""}`}
-                          onClick={() => setLaunchWindowIndex(idx)}
-                          title={`Open ${w.openUtc.slice(11, 16)}–${w.closeUtc.slice(11, 16)}Z · Best ${w.bestUtc} · Az ${w.azimuthDeg.toFixed(0)}°`}
-                        >
-                          W{idx + 1} · {w.bestUtc.slice(11, 16)}Z · Az {w.azimuthDeg.toFixed(0)}°
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                <div className="mission-kv-row">
+                  <span className="kv-label">Launch</span>
+                  <span className="kv-val">
+                    {effectiveDepartureUtc.slice(0, 16).replace("T", " ")}Z
+                    {selectedWindow ? ` · Az ${selectedWindow.azimuthDeg.toFixed(0)}°` : ""} · KSC
+                  </span>
+                </div>
 
                 {traj && (
                   <div className="mission-kv-row">
@@ -841,6 +880,13 @@ export default function HomePage() {
                   </div>
                 )}
               </section>
+
+              <MissionCheck
+                site={{ latDeg: site.latDeg, lonDeg: site.lonDeg }}
+                siteName={site.name}
+                startUtc={stayMetrics.arrivalUtc}
+                endUtc={stayMetrics.surfaceEndUtc}
+              />
 
               {/* Full-Height Candidate Sites List */}
               <section className="sidebar-list-section" aria-label="Candidate landing sites">
@@ -973,50 +1019,21 @@ export default function HomePage() {
       {/* Minimal Centered Floating Bottom Dock */}
       <div className="minimal-dock">
         <div className="dock-utility-row">
-          <div className="dock-window-group" role="group" aria-label="Lunar surface stay dates">
-            <span className="dock-window-label">Lunar Stay</span>
-            <input
-              type="date"
-              className="dock-date-input"
-              value={stayStartDate}
-              aria-label="Lunar stay start date"
-              title="Surface arrival date on the Moon"
-              onChange={(e) => e.target.value && setStayStartDate(e.target.value)}
-            />
-            <span className="dock-date-sep" aria-hidden="true">→</span>
-            <input
-              type="date"
-              className="dock-date-input"
-              min={stayStartDate}
-              value={stayEndDate}
-              aria-label="Lunar stay end date"
-              title="Surface departure date from the Moon"
-              onChange={(e) => e.target.value && setStayEndDate(e.target.value)}
-            />
-            <span
-              className="dock-stay-badge"
-              title={`${stayMetrics.phaseLabel} · Launch ${effectiveDepartureUtc}`}
-            >
-              {stayMetrics.stayDays}d
+          {/* Launch date and days on the Moon are set in the spacecraft configurator. */}
+          <button
+            type="button"
+            className="dock-window-group"
+            onClick={() => setVehicleModalOpen(true)}
+            title={`${stayMetrics.phaseLabel} · Launch ${effectiveDepartureUtc} · change in the spacecraft configurator`}
+            style={{ cursor: "pointer", font: "inherit", color: "inherit", background: "none", border: 0, padding: 0 }}
+          >
+            <span className="dock-window-label">Launch</span>
+            <span className="dock-date-input" style={{ display: "inline-flex", alignItems: "center" }}>
+              {effectiveDepartureUtc.slice(0, 10)} · {effectiveDepartureUtc.slice(11, 16)}Z
             </span>
-          </div>
-
-          {launchWindows.length > 0 && (
-            <div className="dock-window-group" role="group" aria-label="Launch windows">
-              <span className="dock-window-label">Win</span>
-              {launchWindows.map((w, idx) => (
-                <button
-                  key={w.bestUtc}
-                  type="button"
-                  className={`dock-win-pill ${idx === safeWindowIdx ? "active" : ""}`}
-                  onClick={() => setLaunchWindowIndex(idx)}
-                  title={`Launch ${w.bestUtc.slice(0, 16).replace("T", " ")}Z · Azimuth ${w.azimuthDeg.toFixed(1)}° · Coast ${w.parkingCoastH.toFixed(1)}h`}
-                >
-                  W{idx + 1} · {w.bestUtc.slice(11, 16)}Z · Az {w.azimuthDeg.toFixed(0)}°
-                </button>
-              ))}
-            </div>
-          )}
+            <span className="dock-date-sep" aria-hidden="true">·</span>
+            <span className="dock-stay-badge">{stayMetrics.stayDays} d on Moon</span>
+          </button>
 
           {showHomeAction && (
             <button
@@ -1046,18 +1063,35 @@ export default function HomePage() {
 
           <button
             type="button"
-            className={`btn-launch-cta ${traj && !twrInvalid ? "ready" : ""}`}
+            className={`btn-launch-cta ${(traj || trajLoading) && !twrInvalid ? "ready" : ""}`}
             onMouseEnter={handleLaunchMouseEnter}
             onMouseLeave={handleLaunchMouseLeave}
-            onClick={handleLaunchClick}
-            disabled={!traj || trajLoading || twrInvalid}
-            title={twrInvalid ? "Lift-off TWR is ≤ 1.0 — reduce mass in Spacecraft configurator" : undefined}
+            onClick={() => {
+              // While the live solver is still computing, remember the click and launch on arrival.
+              if (trajLoading) setAutoLaunchPending(true);
+              else handleLaunchClick();
+            }}
+            disabled={twrInvalid || (!traj && !trajLoading)}
+            aria-busy={trajLoading}
+            title={
+              twrInvalid
+                ? "Lift-off TWR is ≤ 1.0 — reduce mass in Spacecraft configurator"
+                : trajLoading
+                  ? "Computing the trajectory with the live solver (about 10 s). Click to launch as soon as it is ready."
+                  : !traj
+                    ? "No trajectory: is the API running?"
+                    : undefined
+            }
           >
             {twrInvalid
               ? "TWR < 1"
               : trajLoading
-                ? "···"
-                : preparingLaunch
+                ? autoLaunchPending
+                  ? "Computing…"
+                  : "Launch"
+                : !traj
+                  ? "No trajectory"
+                  : preparingLaunch
                   ? "Aligning…"
                   : progress >= 1
                     ? "Relaunch"

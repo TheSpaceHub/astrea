@@ -2,102 +2,102 @@
  {
   "id": "apollo-11",
   "name": "Apollo 11, Tranquility Base",
-  "latDeg": 0.674,
-  "lonDeg": 23.473,
+  "latDeg": 0.67416,
+  "lonDeg": 23.47314,
   "category": "apollo",
   "mission": "Apollo 11",
   "year": 1969,
-  "verified": false
+  "verified": true
  },
  {
   "id": "apollo-12",
   "name": "Apollo 12, Ocean of Storms",
-  "latDeg": -3.012,
-  "lonDeg": -23.422,
+  "latDeg": -3.0128,
+  "lonDeg": -23.4219,
   "category": "apollo",
   "mission": "Apollo 12",
   "year": 1969,
-  "verified": false
+  "verified": true
  },
  {
   "id": "apollo-14",
   "name": "Apollo 14, Fra Mauro",
-  "latDeg": -3.645,
-  "lonDeg": -17.471,
+  "latDeg": -3.64589,
+  "lonDeg": -17.47194,
   "category": "apollo",
   "mission": "Apollo 14",
   "year": 1971,
-  "verified": false
+  "verified": true
  },
  {
   "id": "apollo-15",
   "name": "Apollo 15, Hadley-Apennine",
-  "latDeg": 26.132,
-  "lonDeg": 3.634,
+  "latDeg": 26.13239,
+  "lonDeg": 3.6333,
   "category": "apollo",
   "mission": "Apollo 15",
   "year": 1971,
-  "verified": false
+  "verified": true
  },
  {
   "id": "apollo-16",
   "name": "Apollo 16, Descartes",
-  "latDeg": -8.973,
-  "lonDeg": 15.5,
+  "latDeg": -8.9734,
+  "lonDeg": 15.5011,
   "category": "apollo",
   "mission": "Apollo 16",
   "year": 1972,
-  "verified": false
+  "verified": true
  },
  {
   "id": "apollo-17",
   "name": "Apollo 17, Taurus-Littrow",
-  "latDeg": 20.191,
-  "lonDeg": 30.772,
+  "latDeg": 20.1911,
+  "lonDeg": 30.7723,
   "category": "apollo",
   "mission": "Apollo 17",
   "year": 1972,
-  "verified": false
+  "verified": true
  },
  {
   "id": "change-3",
   "name": "Chang'e 3, Mare Imbrium",
-  "latDeg": 44.12,
-  "lonDeg": -19.51,
+  "latDeg": 44.1214,
+  "lonDeg": -19.5116,
   "category": "international",
   "mission": "Chang'e 3",
   "year": 2013,
-  "verified": false
+  "verified": true
  },
  {
   "id": "change-4",
   "name": "Chang'e 4, Von Karman (far side)",
-  "latDeg": -45.444,
-  "lonDeg": 177.599,
+  "latDeg": -45.4446,
+  "lonDeg": 177.5991,
   "category": "international",
   "mission": "Chang'e 4",
   "year": 2019,
-  "verified": false
+  "verified": true
  },
  {
   "id": "change-5",
   "name": "Chang'e 5, Mons Ruemker",
-  "latDeg": 43.06,
-  "lonDeg": -51.92,
+  "latDeg": 43.0576,
+  "lonDeg": -51.9161,
   "category": "international",
   "mission": "Chang'e 5",
   "year": 2020,
-  "verified": false
+  "verified": true
  },
  {
   "id": "change-6",
   "name": "Chang'e 6, Apollo basin (far side)",
-  "latDeg": -41.638,
-  "lonDeg": -153.985,
+  "latDeg": -41.6385,
+  "lonDeg": -153.9852,
   "category": "international",
   "mission": "Chang'e 6",
   "year": 2024,
-  "verified": false
+  "verified": true
  },
  {
   "id": "chandrayaan-3",
@@ -107,7 +107,7 @@
   "category": "international",
   "mission": "Chandrayaan-3",
   "year": 2023,
-  "verified": false
+  "verified": true
  },
  {
   "id": "slim",
@@ -117,7 +117,7 @@
   "category": "international",
   "mission": "SLIM",
   "year": 2024,
-  "verified": false
+  "verified": true
  },
  {
   "id": "im-1",
@@ -127,7 +127,7 @@
   "category": "clps",
   "mission": "IM-1",
   "year": 2024,
-  "verified": false
+  "verified": true
  },
  {
   "id": "shackleton-ridge",
@@ -135,11 +135,11 @@
   "latDeg": -89.45,
   "lonDeg": -137.0,
   "category": "artemis_candidate",
-  "verified": false
+  "verified": true
  },
  {
   "id": "south-pole",
-  "name": "Geometric south pole (Shackleton rim)",
+  "name": "Near the south pole (89.9° S, ~3 km from the pole)",
   "latDeg": -89.9,
   "lonDeg": 0.0,
   "category": "custom",

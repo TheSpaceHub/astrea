@@ -8,6 +8,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { Layer } from "@lunar/contracts";
 import { isRocketId, type RocketId } from "@/data/rocketsData";
 import {
+  DEFAULT_DEPARTURE_UTC,
   DEFAULT_CUSTOM_VEHICLE,
   DEFAULT_RISK_WEIGHTS,
   DEFAULT_STAY_END_DATE,
@@ -15,6 +16,7 @@ import {
   type CustomVehicleSpec,
   type RiskWeights,
 } from "./mission-data";
+import { MISSION_VEHICLE_ID, sanitizeMission, type MissionParams } from "./mission";
 import { RANGE_PRESETS, toUtcIso } from "./time-range";
 
 /** Lunar South Pole viability saved with the chosen architecture. */
@@ -34,9 +36,12 @@ export interface LaunchVehicleConfig {
   id: RocketId;
   massT: number;
   lunar?: LunarViability;
+  /** Landing parameters set in the vehicle selector (lib/mission.ts); defaults when absent. */
+  mission?: MissionParams;
 }
 
-const LV_STORAGE_KEY = "lunar-planner.launchVehicle.v1";
+// v2: SLS-only selector with landing parameters; v1 entries (other vehicles) are dropped.
+const LV_STORAGE_KEY = "lunar-planner.launchVehicle.v2";
 
 function mapRocketToCatalogId(id: RocketId): string {
   switch (id) {
@@ -63,8 +68,8 @@ function readStoredVehicle(): LaunchVehicleConfig | null {
     const raw = window.localStorage.getItem(LV_STORAGE_KEY);
     if (!raw) return null;
     const v = JSON.parse(raw) as Partial<LaunchVehicleConfig>;
-    if (!isRocketId(v.id) || typeof v.massT !== "number" || !Number.isFinite(v.massT)) return null;
-    return { id: v.id, massT: v.massT, lunar: v.lunar };
+    if (!isRocketId(v.id) || v.id !== MISSION_VEHICLE_ID || typeof v.massT !== "number" || !Number.isFinite(v.massT)) return null;
+    return { id: v.id, massT: v.massT, lunar: v.lunar, mission: sanitizeMission(v.mission) };
   } catch {
     return null;
   }
@@ -85,6 +90,9 @@ interface AppState {
   setCustomVehicle(v: CustomVehicleSpec): void;
   vehicleModalOpen: boolean;
   setVehicleModalOpen(v: boolean): void;
+  /** Bumped when a "New Launch" setup is confirmed; the home page plays the launch on change. */
+  launchRequest: number;
+  requestLaunch(): void;
   launchVehicle: LaunchVehicleConfig | null;
   setLaunchVehicle(v: LaunchVehicleConfig | null): void;
   riskWeights: RiskWeights;
@@ -97,6 +105,11 @@ interface AppState {
   setStayStartDate(date: string): void;
   stayEndDate: string;
   setStayEndDate(date: string): void;
+  /** Set both stay dates at once (vehicle selector: launch date + days on the Moon). */
+  setStayDates(startDate: string, endDate: string): void;
+  /** Exact launch instant (ISO UTC) chosen in the vehicle selector; the stay dates follow from it. */
+  launchUtc: string;
+  setLaunchUtc(utc: string): void;
   showRiskOverlay3D: boolean;
   setShowRiskOverlay3D(show: boolean): void;
   timeIndex: number;
@@ -121,12 +134,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [isCustomVehicle, setIsCustomVehicle] = useState(false);
   const [customVehicle, setCustomVehicle] = useState<CustomVehicleSpec>(DEFAULT_CUSTOM_VEHICLE);
   const [vehicleModalOpen, setVehicleModalOpen] = useState(false);
+  const [launchRequest, setLaunchRequest] = useState(0);
+  const requestLaunch = useCallback(() => setLaunchRequest((n) => n + 1), []);
   const [launchVehicle, setLaunchVehicleState] = useState<LaunchVehicleConfig | null>(null);
   const [riskWeights, setRiskWeights] = useState<RiskWeights>(DEFAULT_RISK_WEIGHTS);
   const [activeLayerId, setActiveLayerId] = useState<Layer["id"]>("risk");
   const [launchWindowIndex, setLaunchWindowIndex] = useState(0);
   const [stayStartDate, setStayStartDateRaw] = useState(DEFAULT_STAY_START_DATE);
   const [stayEndDate, setStayEndDateRaw] = useState(DEFAULT_STAY_END_DATE);
+  const [launchUtc, setLaunchUtc] = useState(DEFAULT_DEPARTURE_UTC);
   const [timeIndex, setTimeIndex] = useState(0);
   const [stepMinutes, setStepMinutes] = useState<number>(RANGE_PRESETS[0].stepMinutes);
   const [showRiskOverlay3D, setShowRiskOverlay3D] = useState(false);
@@ -154,6 +170,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     },
     [stayStartDate],
   );
+
+  const setStayDates = useCallback((startDate: string, endDate: string) => {
+    if (!startDate || !endDate) return;
+    setStayStartDateRaw(startDate);
+    setStayEndDateRaw(endDate < startDate ? startDate : endDate);
+  }, []);
 
   const setTimeWindow = useCallback((nextStart: string, nextEnd: string, nextStep: number) => {
     setStartUtc(nextStart);
@@ -213,6 +235,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setVehicleModalOpen(false);
     setStayStartDateRaw(DEFAULT_STAY_START_DATE);
     setStayEndDateRaw(DEFAULT_STAY_END_DATE);
+    setLaunchUtc(DEFAULT_DEPARTURE_UTC);
     setStepMinutes(RANGE_PRESETS[0].stepMinutes);
     setTimeIndex(0);
     setHomeResetCount((c) => c + 1);
@@ -234,6 +257,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setCustomVehicle,
       vehicleModalOpen,
       setVehicleModalOpen,
+      launchRequest,
+      requestLaunch,
       launchVehicle,
       setLaunchVehicle,
       riskWeights,
@@ -246,6 +271,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setStayStartDate,
       stayEndDate,
       setStayEndDate,
+      setStayDates,
+      launchUtc,
+      setLaunchUtc,
       showRiskOverlay3D,
       setShowRiskOverlay3D,
       timeIndex,
@@ -267,6 +295,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       isCustomVehicle,
       customVehicle,
       vehicleModalOpen,
+      launchRequest,
+      requestLaunch,
       launchVehicle,
       setLaunchVehicle,
       riskWeights,
@@ -276,6 +306,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setStayStartDate,
       stayEndDate,
       setStayEndDate,
+      setStayDates,
+      launchUtc,
       showRiskOverlay3D,
       timeIndex,
       startUtc,

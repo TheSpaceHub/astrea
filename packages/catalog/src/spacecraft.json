@@ -12,12 +12,12 @@
  {
   "id": "apollo-lm-eagle",
   "name": "Apollo Lunar Module 'Eagle' (NASA)",
-  "dryMassKg": 4280,
-  "propellantMassKg": 10860,
+  "dryMassKg": 4214,
+  "propellantMassKg": 10851,
   "ispS": 311,
-  "maxThrustN": 45040,
-  "notes": "PLACEHOLDER preset figures inspired by the Apollo 11 Lunar Module (hypergolic descent/ascent).",
-  "verified": false
+  "maxThrustN": 43620,
+  "notes": "Apollo 11 LM-5. Dry mass = descent 2,034 + ascent 2,180 kg; propellant = 8,212 + 2,639 kg (Spacefacts, Apollo 11). Isp 311 s = descent engine at full thrust. Max thrust 9,807 lbf measured in flight (NASA Apollo 15 DPS flight evaluation, NTRS 19740024177).",
+  "verified": true
  },
  {
   "id": "blue-moon-mk2",
