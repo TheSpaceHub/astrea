@@ -89,7 +89,7 @@ nav.side-nav {
   flex-direction: column;
   align-items: flex-start;
   gap: 24px;
-  padding: 22px 0 22px 32px;
+  padding: 36px 0 24px 32px;
   background: rgba(7, 9, 14, 0.9);
   border-right: 1px solid var(--border-hairline);
   backdrop-filter: blur(16px);
@@ -117,13 +117,22 @@ nav.side-nav.floating > * {
   --brand-w-expanded: 154px;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  width: 72px;
   color: rgba(255, 255, 255, 0.92);
   text-decoration: none;
   cursor: pointer;
-  padding: 4px 6px;
-  margin: -4px -6px;
+  padding: 4px 0;
   border-radius: 8px;
   transition: opacity 0.2s ease;
+}
+
+nav.side-nav.floating .brand {
+  width: 168px;
+}
+
+.brand:hover {
+  opacity: 0.92;
 }
 
 .brand:focus-visible {
@@ -134,27 +143,36 @@ nav.side-nav.floating > * {
 .brand-logo-wrap {
   position: relative;
   height: var(--brand-h);
-  width: var(--brand-w-collapsed);
-  overflow: hidden;
   display: flex;
   align-items: center;
-  transition: width 0.38s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: width;
-}
-
-.brand:hover .brand-logo-wrap,
-.brand:focus-visible .brand-logo-wrap {
-  width: var(--brand-w-expanded);
+  justify-content: center;
 }
 
 .brand-logo-svg {
   height: var(--brand-h);
-  width: var(--brand-w-expanded);
-  flex-shrink: 0;
+  width: auto;
   display: block;
 }
 
-/* Extra letters (S, T, R, E, A): slide into place and fade in */
+/* On full-bleed pages (/ and /plan), the A sits centered over the wide buttons and expands into ASTREA on hover. */
+.brand-logo-expandable {
+  width: var(--brand-w-collapsed);
+  overflow: hidden;
+  justify-content: flex-start;
+  transition: width 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: width;
+}
+
+.brand-logo-expandable .brand-logo-svg {
+  width: var(--brand-w-expanded);
+  flex-shrink: 0;
+}
+
+.brand:hover .brand-logo-expandable,
+.brand:focus-visible .brand-logo-expandable {
+  width: var(--brand-w-expanded);
+}
+
 .brand-letters-extra {
   opacity: 0;
   transform: translateX(-10px);
@@ -169,7 +187,6 @@ nav.side-nav.floating > * {
   transition: opacity 0.3s ease-out 0.05s, transform 0.38s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Extra underline under S, T, R, E, A: expands horizontally from under the A */
 .brand-line-extra {
   opacity: 0;
   transform-origin: 236px 338px;
@@ -3459,10 +3476,21 @@ input[type="range"].dock-scrubber {
   nav.side-nav.floating .nav-main-text {
     display: none;
   }
-  .brand {
-    --brand-h: 18px;
-    --brand-w-collapsed: 14px;
-    --brand-w-expanded: 77px;
+  .brand,
+  nav.side-nav.floating .brand {
+    --brand-h: 22px;
+    --brand-w-collapsed: 17px;
+    --brand-w-expanded: 94px;
+    width: auto;
+    padding: 4px 6px;
+  }
+  .brand:hover .brand-logo-expandable,
+  .brand:focus-visible .brand-logo-expandable {
+    width: var(--brand-w-collapsed);
+  }
+  .brand-letters-extra,
+  .brand-line-extra {
+    display: none;
   }
   .brand-logo {
     height: 18px;

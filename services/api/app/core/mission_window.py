@@ -753,7 +753,7 @@ def _map_query(req, long_term: bool = False) -> dict:
 
     from concurrent.futures import ThreadPoolExecutor
     layers = ["pass", *conds, *METRIC_COL, *surface, *risk]
-    with ThreadPoolExecutor(max_workers=min(8, len(layers))) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, min(os.cpu_count() or 2, 8, len(layers)))) as pool:
         rendered = list(pool.map(render, layers))
     images = [{"layer": layer, "url": f"/mission/map/{_store_bytes(_IMAGES, png)}.png", "description": LAYERS[layer], **leg}
               for layer, png, leg in rendered]

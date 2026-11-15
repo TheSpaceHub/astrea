@@ -160,17 +160,95 @@ function scoreFromMission(
   });
 }
 
-export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } = {}): ApiClient {
+export interface ApiClientOptions {
+  baseUrl?: string;
+  /** Optional backup API URL used when the primary is unreachable or times out. */
+  backupBaseUrl?: string;
+  layersUrl?: string;
+  /** Timeout for the primary backend before failing over to backup (ms). Default: 900. */
+  primaryTimeoutMs?: number;
+  /** Cooldown before re-trying the primary after it fails (ms). Default: 30_000. */
+  primaryCooldownMs?: number;
+}
+
+export function createApiClient(opts: ApiClientOptions = {}): ApiClient {
   const baseUrl = opts.baseUrl?.replace(/\/$/, "");
+  const rawBackup = opts.backupBaseUrl?.replace(/\/$/, "");
+  const backupBaseUrl = rawBackup && rawBackup !== baseUrl ? rawBackup : undefined;
   const layersUrl = (opts.layersUrl ?? "/layers").replace(/\/$/, "");
+  const primaryTimeoutMs = opts.primaryTimeoutMs ?? 900;
+  const primaryCooldownMs = opts.primaryCooldownMs ?? 30_000;
 
   // The proxy answers 502/503/504 (without CORS headers, so browsers report "Failed to fetch")
-  // while the backend restarts; those are worth a few retries.
+  // while the backend restarts; when no backup is configured those are worth a few retries.
   const RETRY_DELAYS_MS = [2_000, 5_000, 10_000];
   const isTransientStatus = (status: number) => status === 502 || status === 503 || status === 504;
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  let primaryDownUntil = 0;
+  const responseOrigin = new WeakMap<object, string>();
+
+  function activeBaseUrl(): string | undefined {
+    if (backupBaseUrl && Date.now() < primaryDownUntil) return backupBaseUrl;
+    return baseUrl;
+  }
+
+  async function postTo<T>(
+    targetBaseUrl: string,
+    path: string,
+    body: unknown,
+    schema: { parse(v: unknown): T },
+    timeoutMs?: number,
+  ): Promise<T> {
+    const signal =
+      timeoutMs != null && typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+        ? AbortSignal.timeout(timeoutMs)
+        : undefined;
+    const res = await fetch(`${targetBaseUrl}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!res.ok) {
+      const err = new Error(`${path} failed: ${res.status} ${await res.text()}`) as Error & {
+        status?: number;
+      };
+      err.status = res.status;
+      throw err;
+    }
+    const parsed = schema.parse(await res.json());
+    if (parsed && typeof parsed === "object") {
+      responseOrigin.set(parsed as object, targetBaseUrl);
+    }
+    return parsed;
+  }
+
   async function post<T>(path: string, body: unknown, schema: { parse(v: unknown): T }): Promise<T> {
+    if (backupBaseUrl && baseUrl) {
+      const useBackupFirst = Date.now() < primaryDownUntil;
+      if (useBackupFirst) {
+        try {
+          return await postTo(backupBaseUrl, path, body, schema);
+        } catch (backupErr) {
+          const status = (backupErr as { status?: number }).status;
+          if (status != null && !isTransientStatus(status)) throw backupErr;
+          // Backup also failed transiently; fall through and try primary once.
+          return await postTo(baseUrl, path, body, schema, primaryTimeoutMs);
+        }
+      }
+
+      try {
+        return await postTo(baseUrl, path, body, schema, primaryTimeoutMs);
+      } catch (err) {
+        const status = (err as { status?: number }).status;
+        // Only fail over on network/timeout errors or transient 502/503/504 proxy errors.
+        if (status != null && !isTransientStatus(status)) throw err;
+        primaryDownUntil = Date.now() + primaryCooldownMs;
+        return await postTo(backupBaseUrl, path, body, schema);
+      }
+    }
+
     for (let attempt = 0; ; attempt++) {
       const canRetry = attempt < RETRY_DELAYS_MS.length;
       let res: Response;
@@ -199,14 +277,19 @@ export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } =
         continue;
       }
       if (!res.ok) throw new Error(`${path} failed: ${res.status} ${await res.text()}`);
-      return schema.parse(await res.json());
+      const parsed = schema.parse(await res.json());
+      if (parsed && typeof parsed === "object" && baseUrl) {
+        responseOrigin.set(parsed as object, baseUrl);
+      }
+      return parsed;
     }
   }
 
   function missionMapImageUrl(imageUrl: string): string {
     if (/^https?:\/\//i.test(imageUrl)) return imageUrl;
-    if (!baseUrl) return imageUrl;
-    return `${baseUrl}${imageUrl.startsWith("/") ? "" : "/"}${imageUrl}`;
+    const target = activeBaseUrl();
+    if (!target) return imageUrl;
+    return `${target}${imageUrl.startsWith("/") ? "" : "/"}${imageUrl}`;
   }
 
   if (!baseUrl) {
@@ -268,7 +351,7 @@ export function createApiClient(opts: { baseUrl?: string; layersUrl?: string } =
     missionSite: (req) => post("/mission/site", req, S.MissionSiteResponse),
     missionMap: (req) => post("/mission/map", req, S.MissionMapResponse),
     missionLongTerm: (req) => post("/mission/longterm", req, S.MissionMapResponse),
-    mapImageUrl: (res, url) => `${baseUrl}${url ?? res.imageUrl}`,
+    mapImageUrl: (res, url) => `${responseOrigin.get(res) ?? activeBaseUrl() ?? baseUrl}${url ?? res.imageUrl}`,
     missionMapImageUrl,
     risk: liveRisk,
     riskMap: (req) => post("/risk/map", req, S.RiskMapResponse),

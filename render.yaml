@@ -4,7 +4,7 @@ services:
     runtime: python
     rootDir: services/api
     buildCommand: pip install -r requirements.txt && python tools_download_kernels.py
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers ${WEB_CONCURRENCY:-2}
     healthCheckPath: /health
     buildFilter:
       paths:
@@ -13,5 +13,17 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.13
+      - key: WEB_CONCURRENCY
+        value: "2"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: MKL_NUM_THREADS
+        value: "1"
+      - key: NUMBA_NUM_THREADS
+        value: "1"
+      - key: SKIP_MAP_WARMUP
+        value: "1"
       - key: CORS_ORIGINS
         sync: false
