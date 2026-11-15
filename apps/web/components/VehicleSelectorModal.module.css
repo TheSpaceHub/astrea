@@ -12,9 +12,9 @@
   --muted: #8a94a6;
   --dim: #5d6676;
   --caution: #f59e0b;
-  /* One typeface everywhere: Helvetica, with tabular figures for every value. */
-  --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --mono: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  /* Same typeface as the rest of the app, with tabular figures for every value. */
+  --sans: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --mono: var(--sans);
 
   position: fixed;
   inset: 0;
@@ -49,9 +49,9 @@
 
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .label {
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -68,38 +68,28 @@
   background: var(--bg1);
 }
 .headerTitle {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 .headerSub { font: 11px/1 var(--mono); color: var(--dim); }
 .spacer { flex: 1; }
 
-.btnGhost {
+.backBtn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 26px;
-  padding: 0 10px;
+  justify-content: center;
+  width: 32px;
+  height: 28px;
+  padding: 0;
   background: transparent;
   border: 1px solid var(--rule);
   border-radius: 2px;
-  color: var(--muted);
-  font: 600 11px/1 var(--sans);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  color: var(--text);
   cursor: pointer;
 }
-.btnGhost:hover { color: var(--text); border-color: var(--rule-strong); }
-.kbd {
-  font: 10px/1 var(--mono);
-  color: var(--dim);
-  border: 1px solid var(--rule);
-  padding: 2px 4px;
-  border-radius: 2px;
-  letter-spacing: 0;
-}
+.backBtn:hover { border-color: var(--rule-strong); background: rgba(255, 255, 255, 0.06); }
 
 /* ---- Split ---------------------------------------------------------------- */
 
@@ -124,7 +114,7 @@
   pointer-events: none;
   z-index: 1;
 }
-.padChip, .padFoot { z-index: 2; }
+.padChip { z-index: 2; }
 .padScene { position: absolute; inset: 0; }
 .padChip {
   position: absolute;
@@ -138,16 +128,7 @@
   border-radius: 2px;
   pointer-events: none;
 }
-.padChipName { font: 13px/1.2 var(--mono); }
-.padFoot {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 12px;
-  display: flex;
-  justify-content: space-between;
-  pointer-events: none;
-}
+.padChipName { font: 500 14px/1.2 var(--mono); }
 
 /* Right column: deep-space photograph under a dark, slightly blurred veil */
 .spaceCol {
@@ -210,7 +191,7 @@
   cursor: pointer;
 }
 .arrow:hover { border-color: var(--rule-strong); background: rgba(255, 255, 255, 0.04); }
-.arrow:focus-visible, .btnPrimary:focus-visible, .btnGhost:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
+.arrow:focus-visible, .btnPrimary:focus-visible, .btnSecondary:focus-visible, .backBtn:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
 .position {
   min-width: 52px;
   text-align: center;
@@ -235,8 +216,8 @@
   padding: 3px 7px;
   border: 1px solid var(--rule-strong);
   border-radius: 2px;
-  font: 600 10.5px/1 var(--mono);
-  letter-spacing: 0.14em;
+  font: 600 11.5px/1 var(--mono);
+  letter-spacing: 0.08em;
   color: var(--text);
 }
 .modeTag {
@@ -290,7 +271,7 @@
 /* Widths only: positions are computed from the trail nodes. */
 .pos1 { width: 27%; }
 .pos2 { width: 33%; }
-.pos3 { width: 32.5%; }
+.pos3 { width: 38%; }
 .blockHead {
   display: flex;
   align-items: baseline;
@@ -300,17 +281,11 @@
 }
 .blockIndex { font: 11px/1 var(--mono); color: var(--dim); }
 .blockTitle {
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 700;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text);
-}
-.lock {
-  margin-left: auto;
-  font: 600 9.5px/1 var(--mono);
-  letter-spacing: 0.12em;
-  color: var(--dim);
 }
 .rows {
   margin: 0;
@@ -324,7 +299,7 @@
   gap: 10px;
   align-items: baseline;
 }
-.row dt { font-size: 12px; color: var(--muted); }
+.row dt { font-size: 13px; color: var(--muted); }
 .row dd {
   margin: 0;
   font: 500 15px/1.1 var(--mono);
@@ -334,8 +309,8 @@
   color: var(--text);
   white-space: nowrap;
 }
-.unit { margin-left: 4px; font: 11px/1 var(--mono); color: var(--muted); }
-.note { display: block; font: 10px/1.3 var(--mono); color: var(--dim); text-align: right; margin-top: 2px; }
+.unit { margin-left: 4px; font: 500 12px/1 var(--mono); color: var(--muted); }
+.note { display: block; font: 500 11px/1.3 var(--mono); color: var(--dim); text-align: right; margin-top: 2px; }
 .textRow { display: grid; gap: 3px; }
 .textRow dt { font-size: 12px; color: var(--muted); }
 .textRow dd { margin: 0; font-size: 12.5px; line-height: 1.4; color: #d5dbe4; }
@@ -350,7 +325,9 @@
   padding: 8px 12px 8px;
   border-top: 1px solid var(--rule);
 }
-.controlHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.controlHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
+/* Wide widgets (the date picker) go under their label so they never overflow the box. */
+.controlHeadStack { flex-direction: column; align-items: stretch; gap: 6px; }
 .controlInput {
   display: flex;
   align-items: center;
@@ -367,8 +344,8 @@
   background: transparent;
   border: 0;
   color: var(--text);
-  font: 500 13px/1 var(--mono);
-  letter-spacing: 0.02em;
+  font: 600 14px/1 var(--mono);
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
   text-align: right;
   outline: none;
@@ -385,18 +362,6 @@
 .timeColon { font: 500 13px/1 var(--mono); color: var(--muted); }
 
 /* Launch → landing → lift-off summary under the stay controls */
-.timeline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 6px;
-  margin: 0;
-  padding: 7px 12px 9px;
-  border-top: 1px solid var(--rule);
-  font: 11px/1.4 var(--mono);
-  color: var(--text);
-}
-.timelineSep { color: var(--dim); }
 .slider {
   -webkit-appearance: none;
   appearance: none;
@@ -433,7 +398,7 @@
 .scaleLabel {
   position: absolute;
   top: 6px;
-  font: 9.5px/1 var(--mono);
+  font: 500 11px/1 var(--mono);
   color: var(--dim);
   white-space: nowrap;
 }
@@ -448,8 +413,8 @@
   border-top: 1px solid var(--rule);
   background: rgba(5, 7, 10, 0.75);
   backdrop-filter: blur(3px);
+  justify-content: flex-end;
 }
-.footerHint { flex: 1; font: 11px/1 var(--mono); color: var(--dim); }
 .btnPrimary {
   height: 36px;
   padding: 0 22px;
@@ -457,12 +422,25 @@
   border: 1px solid #f0f4f8;
   border-radius: 2px;
   color: #05070a;
-  font: 700 12px/1 var(--sans);
-  letter-spacing: 0.16em;
+  font: 700 13px/1 var(--sans);
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   cursor: pointer;
 }
 .btnPrimary:hover { background: #ffffff; }
+.btnSecondary {
+  height: 36px;
+  padding: 0 18px;
+  background: transparent;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  color: var(--text);
+  font: 700 13px/1 var(--sans);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.btnSecondary:hover { background: rgba(255, 255, 255, 0.08); }
 
 /* ---- Main-screen trigger --------------------------------------------------- */
 
@@ -473,7 +451,7 @@
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 2px;
   background: #0b0d12;
-  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-family: var(--sans);
 }
 .triggerTitle {
   padding: 8px 10px;
@@ -496,7 +474,6 @@
 .triggerRow dt { color: #8a94a6; }
 .triggerRow dd {
   margin: 0;
-  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
   font-variant-numeric: tabular-nums;
   color: #f0f4f8;
   text-align: right;
@@ -513,11 +490,11 @@
   border: 1px solid #f0f4f8;
   border-radius: 2px;
   color: #05070a;
-  font: 700 11.5px/1 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font: 700 11.5px/1 var(--sans);
   letter-spacing: 0.16em;
   cursor: pointer;
 }
-.triggerBtn span { font: 500 10px/1 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing: 0.06em; color: #3a414d; }
+.triggerBtn span { font: 500 10px/1 var(--sans); letter-spacing: 0.06em; color: #3a414d; }
 
 /* ---- Responsive ------------------------------------------------------------ */
 
@@ -554,8 +531,8 @@
     z-index: 20;
     padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
   }
-  .btnPrimary { width: 100%; height: 42px; }
-  .kbd, .headerSub, .footerHint { display: none; }
+  .btnPrimary, .btnSecondary { flex: 1; height: 42px; padding: 0 10px; }
+  .headerSub { display: none; }
   .name { font-size: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {

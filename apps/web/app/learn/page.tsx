@@ -33,6 +33,14 @@ export default function LearnPage() {
             </summary>
             <div className="learn-topic-content">
               <h2>1. Coordinates and units: where everything is</h2>
+              <p className="learn-plain">Every place in the app is described with a few numbers: a latitude, a longitude and a height. The app turns them into 3D points so the Moon, the Sun, the Earth and your landing site all live on the same map.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 A position in space is represented as a vector of three numbers:
                 <code>(x, y, z)</code>. The vector points from the origin to the object. Its length
@@ -61,6 +69,8 @@ z = r sin(φ)</code></pre>
               <pre className="learn-formula"><code>Up    = (cosφ cosλ,  cosφ sinλ, sinφ)
 East  = (−sinλ,       cosλ,      0)
 North = (−sinφ cosλ, −sinφ sinλ, cosφ)</code></pre>
+                </div>
+              </details>
             </div>
           </details>
 
@@ -72,6 +82,14 @@ North = (−sinφ cosλ, −sinφ sinλ, cosφ)</code></pre>
             </summary>
             <div className="learn-topic-content">
               <h2>2. Great-circle distances and landing footprints</h2>
+              <p className="learn-plain">The Moon is a ball, so the shortest path between two points curves along its surface. The app uses this to measure real distances between sites and to draw the circle where your lander could touch down.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 On a curved Moon, two points separated by a few kilometers do not obey flat
                 Pythagorean geometry over long distances, and one degree of longitude shrinks toward
@@ -93,6 +111,8 @@ distance = 2 × R_moon × asin(min(1, √h))   (R_moon = 1,737,400 m)</code></pr
                 exact spherical trigonometry keeps the footprint radius accurate anywhere from the
                 equator to Shackleton Crater at 89.5°S.
               </p>
+                </div>
+              </details>
             </div>
           </details>
 
@@ -104,6 +124,14 @@ distance = 2 × R_moon × asin(min(1, √h))   (R_moon = 1,737,400 m)</code></pr
             </summary>
             <div className="learn-topic-content">
               <h2>3. Apparent sizes, phases, and eclipses</h2>
+              <p className="learn-plain">A moon phase is simply how much of the sunlit side we can see. The app works out how big and how bright each disk looks, and when one body, like the Earth, slides in front of the Sun and blocks its light.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <h3>Phases: how much of the disk is lit</h3>
               <p>
                 If <code>θ</code> is the Sun–Moon–observer phase angle computed from the position vectors,
@@ -133,6 +161,8 @@ distance = 2 × R_moon × asin(min(1, √h))   (R_moon = 1,737,400 m)</code></pr
   − ½ √((-d+r₁+r₂)(d+r₁−r₂)(d−r₁+r₂)(d+r₁+r₂))
 eclipsed fraction = A / (π r_sun²)</code></pre>
               <p>The result ranges from 0 (no eclipse) to 1 (Sun completely covered).</p>
+                </div>
+              </details>
             </div>
           </details>
 
@@ -144,6 +174,14 @@ eclipsed fraction = A / (π r_sun²)</code></pre>
             </summary>
             <div className="learn-topic-content">
               <h2>4. Local sky: azimuth, elevation, and disk rise</h2>
+              <p className="learn-plain">Standing on the surface, the Sun and the Earth sit in some direction and at some height above the horizon. The app calculates those two angles, so you know whether the Sun is up, whether Earth is in view, and for how long.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 To answer &ldquo;which way is the Sun?&rdquo;, the observer&apos;s position is subtracted
                 from the body&apos;s position. The result is projected onto three perpendicular directions:
@@ -172,6 +210,8 @@ local light = fraction above horizon × (1 − eclipsed solar fraction)</code></
                 <code>round((mean illumination − 0.5) × 12)</code> for the UI (a phase summary, not
                 solar-panel wattage).
               </p>
+                </div>
+              </details>
             </div>
           </details>
 
@@ -183,6 +223,14 @@ local light = fraction above horizon × (1 − eclipsed solar fraction)</code></
             </summary>
             <div className="learn-topic-content">
               <h2>5. Mission safety margins</h2>
+              <p className="learn-plain">A site can look great on average and still be risky if one long night or one long radio blackout drains the lander. The app checks the worst stretch of each risk against what your spacecraft can handle and shows how much room is left.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 A site can have plenty of average sunlight and still fail a mission if a single
                 continuous shadow lasts longer than the lander&apos;s batteries can survive. That is
@@ -202,6 +250,8 @@ local light = fraction above horizon × (1 − eclipsed solar fraction)</code></
                 giving engineers a direct way to see which constraint —slope, power, or comms— is the
                 tightest bottleneck.
               </p>
+                </div>
+              </details>
             </div>
           </details>
         </div>
@@ -224,6 +274,14 @@ local light = fraction above horizon × (1 − eclipsed solar fraction)</code></
             </summary>
             <div className="learn-topic-content">
               <h2>6. Terrain, curvature, slopes, and PNG gradient maps</h2>
+              <p className="learn-plain">Height maps of the Moon are turned into 3D landscapes. From the same data the app measures how steep the ground is, because a lander can only touch down safely on gentle slopes.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 A DEM (Digital Elevation Model) is a grid where each pixel stores a height. For the
                 14 prepared landing sites (built from LOLA and 5 m/px LROC NAC DTMs), each mesh vertex
@@ -255,6 +313,8 @@ slope in degrees = slope in radians × 180 / π</code></pre>
               <pre className="learn-formula"><code>ge = ((R − 128) / 127) × 0.8
 gn = ((G − 128) / 127) × 0.8
 slope° = atan(√(ge² + gn²)) × 180 / π</code></pre>
+                </div>
+              </details>
             </div>
           </details>
 
@@ -266,6 +326,14 @@ slope° = atan(√(ge² + gn²)) × 180 / π</code></pre>
             </summary>
             <div className="learn-topic-content">
               <h2>7. Real mountain horizons and grazing-angle lighting</h2>
+              <p className="learn-plain">Near the Moon&apos;s poles the Sun barely skims the horizon, so mountains and crater rims can hide it even when it is technically up. The app pre-computes the skyline around each site to know exactly when it is lit or in shadow.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 On the Moon, especially near the South Pole, a crater rim kilometers away can block a
                 low Sun even when solar elevation is positive above an ideal sphere. To capture this
@@ -290,6 +358,8 @@ slope° = atan(√(ge² + gn²)) × 180 / π</code></pre>
                 the shader boosts baked micro-crater normal relief so subtle surface ripples cast sharp,
                 realistic shadows.
               </p>
+                </div>
+              </details>
             </div>
           </details>
 
@@ -301,6 +371,14 @@ slope° = atan(√(ge² + gn²)) × 180 / π</code></pre>
             </summary>
             <div className="learn-topic-content">
               <h2>8. Polar stereographic projection in the Risk Map</h2>
+              <p className="learn-plain">Flat maps stretch the poles badly. For the south pole, the Risk Map uses a view like looking straight down at the pole, so craters keep their shape and every pixel covers the same distance on the ground.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 A standard equirectangular map (<code>longitude</code> on X, <code>latitude</code> on Y)
                 stretches the poles into a giant horizontal line, making craters near 85°S–90°S look
@@ -322,6 +400,8 @@ longitude = atan2(x, y)</code></pre>
                 shapes) and keeps pixel spacing uniform in meters across the entire polar cap, which
                 is essential for sampling circular landing footprints accurately.
               </p>
+                </div>
+              </details>
             </div>
           </details>
 
@@ -333,6 +413,14 @@ longitude = atan2(x, y)</code></pre>
             </summary>
             <div className="learn-topic-content">
               <h2>9. Site scoring and 3D map overlays</h2>
+              <p className="learn-plain">Each site gets a score from 0 to 100 that mixes sunlight, contact with Earth, slope safety and fuel cost. Higher is better, and the colored layer on the 3D Moon shows the same idea across the whole surface.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 The suitability card combines four 0–100 scores: illumination, direct Earth
                 communication, slope safety, and velocity cost (Δv). With default weights —30, 25,
@@ -365,6 +453,8 @@ illum = clamp(S × (1 − 0.18 slope − 0.32 max(0, dark_pocket)) + 0.05 × pol
                 &ldquo;elevation&rdquo; color ramp is likewise a synthetic visual composition, whereas
                 the dedicated slope texture and site terrains use real LOLA/NAC data.
               </p>
+                </div>
+              </details>
             </div>
           </details>
 
@@ -376,6 +466,14 @@ illum = clamp(S × (1 − 0.18 slope − 0.32 max(0, dark_pocket)) + 0.05 × pol
             </summary>
             <div className="learn-topic-content">
               <h2>10. Propellant and vehicle capacity</h2>
+              <p className="learn-plain">The more speed change a mission needs, the much more fuel it takes: that is the rocket equation. The app uses it to check whether your spacecraft carries enough propellant and has enough thrust to lift off.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 Required propellant is estimated with the ideal Tsiolkovsky rocket equation. Specific
                 impulse <code>Isp</code> measures engine efficiency and <code>g₀</code> (9.80665 m/s²)
@@ -397,6 +495,8 @@ max Δv = ve × ln(m₀ / dry mass)</code></pre>
                 net acceleration is <code>a = thrust / mass − g₀</code>, and lunar payload margin
                 subtracts any added mass above nominal from the reference payload capacity.
               </p>
+                </div>
+              </details>
             </div>
           </details>
 
@@ -408,6 +508,14 @@ max Δv = ve × ln(m₀ / dry mass)</code></pre>
             </summary>
             <div className="learn-topic-content">
               <h2>11. Launch windows from Earth</h2>
+              <p className="learn-plain">The Earth spins, so a launch pad only lines up with the Moon&apos;s path at certain moments. The app finds those launch windows and the direction to fly, to save as much fuel as possible.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 To reach the Moon efficiently without an expensive plane-change burn in orbit, the
                 rocket waits until Earth&apos;s rotation carries the launchpad into (or near) the Moon&apos;s
@@ -429,6 +537,8 @@ inclination    = acos(n_z)</code></pre>
                 the initial estimate for the translunar injection burn, and the calendar ranks candidate
                 departure minutes by plane alignment and Δv cost.
               </p>
+                </div>
+              </details>
             </div>
           </details>
         </div>
@@ -451,6 +561,14 @@ inclination    = acos(n_z)</code></pre>
             </summary>
             <div className="learn-topic-content">
               <h2>12. Analytical orbits, DE440 ephemerides, and libration</h2>
+              <p className="learn-plain">To know where the Moon and Sun are on any date, the app uses fast formulas for quick previews and NASA&apos;s JPL ephemeris, a high-precision table of positions, when it needs accuracy. They also explain why we see slightly different parts of the Moon over time.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 For fast client-side previews, the app measures days since <strong>J2000</strong>
                 (2000-01-01 12:00 UTC) and evaluates truncated Fourier/periodic series for the Moon&apos;s
@@ -476,6 +594,8 @@ r_Moon = 385,000.56 − 20,905.36 cos(M) − 3,699.11 cos(2D−M) − 2,955.97 c
                 us locate the <em>subsolar</em> and <em>sub-Earth</em> points; the elliptical orbit
                 and tilt together cause the apparent wobble known as <strong>optical libration</strong>.
               </p>
+                </div>
+              </details>
             </div>
           </details>
 
@@ -487,6 +607,14 @@ r_Moon = 385,000.56 − 20,905.36 cos(M) − 3,699.11 cos(2D−M) − 2,955.97 c
             </summary>
             <div className="learn-topic-content">
               <h2>13. Transit physics: from vis-viva to 3 bodies</h2>
+              <p className="learn-plain">Getting to the Moon is not only about Earth&apos;s gravity: the Moon pulls on the spacecraft too. The simulation includes both pulls at once, so the path to the Moon is realistic and not a simple ellipse.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 A first estimate for leaving a circular parking orbit uses the two-body
                 <strong>vis-viva</strong> equation:
@@ -507,6 +635,8 @@ departure Δv ≈ v_transfer(perigee) − v_circular</code></pre>
                 and Earth itself is accelerating toward the Moon under lunar gravity! Subtracting
                 Earth&apos;s acceleration keeps the relative trajectory physically exact.
               </p>
+                </div>
+              </details>
             </div>
           </details>
 
@@ -518,6 +648,14 @@ departure Δv ≈ v_transfer(perigee) − v_circular</code></pre>
             </summary>
             <div className="learn-topic-content">
               <h2>14. How the computer solves the full 5-leg trajectory</h2>
+              <p className="learn-plain">The computer calculates the trajectory step by step, taking smaller steps where gravity changes fast. It then adjusts the departure burn until the spacecraft ends up orbiting about 100 km above the Moon, and plans the final descent.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 The planner builds five connected legs: Earth ascent, parking-orbit coast, Earth–Moon
                 transfer, ~100 km circular lunar orbit, and powered descent. Each numerical step uses a
@@ -535,6 +673,8 @@ departure Δv ≈ v_transfer(perigee) − v_circular</code></pre>
                 (<code>√(μ_L/r)</code>), and descent braking; the drawn Earth ascent leg is excluded
                 from that orbital Δv budget.
               </p>
+                </div>
+              </details>
             </div>
           </details>
 
@@ -546,6 +686,14 @@ departure Δv ≈ v_transfer(perigee) − v_circular</code></pre>
             </summary>
             <div className="learn-topic-content">
               <h2>15. How the 3D scene is rendered</h2>
+              <p className="learn-plain">The 3D scene places the real positions of the Moon, Earth, Sun and stars on screen. Smooth rotations keep camera movement fluid, and star brightness follows the same scale astronomers use.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 The 3D engine converts astronomical vectors into camera and spacecraft transforms using
                 axis swaps, scaling, and <strong>unit quaternions</strong>
@@ -565,6 +713,8 @@ departure Δv ≈ v_transfer(perigee) − v_circular</code></pre>
                 band (procedural noise along the galactic plane) and distant galaxy sprites are artistic
                 enhancements rather than photometric reconstructions.
               </p>
+                </div>
+              </details>
             </div>
           </details>
 
@@ -576,6 +726,14 @@ departure Δv ≈ v_transfer(perigee) − v_circular</code></pre>
             </summary>
             <div className="learn-topic-content">
               <h2>16. Gyroscope, touch controls, and gimbal lock</h2>
+              <p className="learn-plain">On a phone you can look around the Moon by moving the device. The app reads the motion sensors and turns them into a camera rotation that stays smooth even when you look straight up or down. Without sensors, you can drag with your finger or mouse.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <p>
                 On mobile devices, the browser fuses accelerometer, magnetometer, and gyroscope data
                 into Euler angles <code>(alpha, beta, gamma)</code>. Euler angles alone suffer from
@@ -596,6 +754,8 @@ departure Δv ≈ v_transfer(perigee) − v_circular</code></pre>
               </p>
               <pre className="learn-formula"><code>new yaw   = previous yaw − 0.004 × Δx_pixels
 new pitch = clamp(previous pitch − 0.004 × Δy_pixels, −1.5, +1.5) rad</code></pre>
+                </div>
+              </details>
             </div>
           </details>
 
@@ -607,6 +767,14 @@ new pitch = clamp(previous pitch − 0.004 × Δy_pixels, −1.5, +1.5) rad</cod
             </summary>
             <div className="learn-topic-content">
               <h2>17. Measured data vs. approximation</h2>
+              <p className="learn-plain">This is a planning and learning tool, not flight software. Some parts use real NASA and ESA data, others are simplified models or visual effects. The table shows which is which.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
               <div className="learn-table-wrap">
                 <table className="learn-table">
                   <thead><tr><th>Subsystem</th><th>What it uses or computes</th><th>Limit worth knowing</th></tr></thead>
@@ -627,6 +795,8 @@ new pitch = clamp(previous pitch − 0.004 × Δy_pixels, −1.5, +1.5) rad</cod
                 you can explore a cinematic lunar mission without mistaking a visual effect for a
                 navigation measurement.
               </p>
+                </div>
+              </details>
             </div>
           </details>
         </div>

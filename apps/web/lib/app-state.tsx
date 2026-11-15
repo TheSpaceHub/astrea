@@ -196,6 +196,12 @@ interface AppState {
   /** True while a launched trajectory is drawn; the New Launch square shows inverted and hides it on click. */
   trajectoryShown: boolean;
   setTrajectoryShown(shown: boolean): void;
+  /**
+   * Long-term analysis (set by the setup's LONG-TERM ANALYSIS button): the Layers map comes from
+   * /mission/longterm (one 18.6-year nodal cycle) instead of the stay window, and LAUNCH is off.
+   */
+  longTermAnalysis: boolean;
+  setLongTermAnalysis(on: boolean): void;
   homeResetCount: number;
   resetToHome(): void;
   resetView(): void;
@@ -220,6 +226,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [surfaceMode, setSurfaceMode] = useState<SurfaceMode>(null);
   const [landingPending, setLandingPending] = useState(false);
   const [trajectoryShown, setTrajectoryShown] = useState(false);
+  const [longTermAnalysis, setLongTermAnalysis] = useState(false);
   const [homeResetCount, setHomeResetCount] = useState(0);
 
   // ---- mission inputs ----
@@ -404,6 +411,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setLandingPending,
       trajectoryShown,
       setTrajectoryShown,
+      longTermAnalysis,
+      setLongTermAnalysis,
       homeResetCount,
       resetToHome,
       resetView,
@@ -436,6 +445,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       surfaceMode,
       landingPending,
       trajectoryShown,
+      longTermAnalysis,
       homeResetCount,
       resetToHome,
       resetView,

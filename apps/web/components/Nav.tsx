@@ -5,9 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppState } from "@/lib/app-state";
 import { api } from "@/lib/api";
-
-/** Astrea wordmark, apps/web/public/brand. */
-const LOGO_SRC = "/brand/astrea-logo.svg";
+import { BrandLogo } from "./BrandLogo";
 
 /** Line icons for the nav squares, 24px grid, drawn with currentColor. */
 const ICONS = {
@@ -74,20 +72,27 @@ export function Nav() {
     requestLaunch,
     trajectoryShown,
     setTrajectoryShown,
+    longTermAnalysis,
   } = useAppState();
+
+  // Long-term analysis has no launch: hide any trajectory and grey out LAUNCH.
+  useEffect(() => {
+    if (longTermAnalysis && trajectoryShown) setTrajectoryShown(false);
+  }, [longTermAnalysis, trajectoryShown, setTrajectoryShown]);
 
   // Set when the trajectory square had to open the setup first: confirming it then launches.
   const launchAfterSetup = useRef<typeof launchVehicle | undefined>(undefined);
   useEffect(() => {
     if (vehicleModalOpen || launchAfterSetup.current === undefined) return;
     // The setup just closed. Confirm stores a new config object; Close/Esc leaves it as is.
-    if (launchVehicle && launchVehicle !== launchAfterSetup.current) requestLaunch();
+    if (launchVehicle && launchVehicle !== launchAfterSetup.current && !longTermAnalysis) requestLaunch();
     launchAfterSetup.current = undefined;
-  }, [vehicleModalOpen, launchVehicle, requestLaunch]);
+  }, [vehicleModalOpen, launchVehicle, requestLaunch, longTermAnalysis]);
 
   const openMission = () => setVehicleModalOpen(true);
 
   const toggleTrajectory = () => {
+    if (longTermAnalysis) return;
     if (trajectoryShown) {
       setTrajectoryShown(false);
     } else if (launchVehicle) {
@@ -101,8 +106,7 @@ export function Nav() {
   return (
     <nav className={isFullBleed ? "side-nav floating" : "side-nav"}>
       <Link href="/" className="brand" onClick={() => resetView()} aria-label="Astrea, home">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={LOGO_SRC} alt="Astrea" className="brand-logo" width={154} height={36} />
+        <BrandLogo />
       </Link>
 
       <div className="nav-main" aria-label="Main navigation">
@@ -113,12 +117,18 @@ export function Nav() {
               : a.kind === "trajectory"
                 ? trajectoryShown
                 : pathname === a.href;
-          const label = a.kind === "trajectory" && trajectoryShown ? "Hide trajectory" : a.label;
+          const launchOff = a.kind === "trajectory" && longTermAnalysis;
+          const label = launchOff
+            ? "Launch is off during long-term analysis (confirm a mission to launch)"
+            : a.kind === "trajectory" && trajectoryShown
+              ? "Hide trajectory"
+              : a.label;
           return (
             <Link
               key={a.label}
               href={a.kind === "page" ? a.href : "/"}
-              className={active ? "nav-main-btn active" : "nav-main-btn"}
+              className={`nav-main-btn${active ? " active" : ""}${launchOff ? " disabled" : ""}`}
+              aria-disabled={launchOff || undefined}
               aria-current={a.kind === "page" && pathname === a.href ? "page" : undefined}
               aria-pressed={a.kind === "trajectory" ? trajectoryShown : undefined}
               onClick={a.kind === "mission" ? openMission : a.kind === "trajectory" ? toggleTrajectory : undefined}

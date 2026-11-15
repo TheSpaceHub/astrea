@@ -11,25 +11,30 @@
   --dim: #5d6676;
   --stay: rgba(148, 210, 189, 0.16);
   --stay-edge: #94d2bd;
-  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-family: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
 
 /* ---- Trigger ---- */
 .trigger {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
   height: 28px;
   padding: 0 9px;
   background: rgba(5, 7, 10, 0.8);
   border: 1px solid var(--rule);
   border-radius: 2px;
   color: var(--text);
-  font-size: 12.5px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 0.15s ease, background 0.15s ease;
@@ -38,7 +43,8 @@
 .trigger:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
 .triggerOpen { border-color: var(--text); }
 .icon { width: 14px; height: 14px; color: var(--muted); flex: none; }
-.caret { font-size: 9px; color: var(--muted); }
+.trigger > span:not(.caret) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.caret { margin-left: auto; font-size: 9px; color: var(--muted); }
 
 /* ---- Popover ---- */
 .pop {
@@ -91,9 +97,9 @@
 .wd {
   padding: 2px 0 6px;
   text-align: center;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.04em;
   color: var(--dim);
 }
 .day {
@@ -150,7 +156,7 @@
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--rule);
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--muted);
 }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
@@ -165,7 +171,7 @@
   justify-content: space-between;
   gap: 8px;
   margin-top: 6px;
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--dim);
 }
 .todayBtn {
@@ -176,9 +182,9 @@
   border-radius: 2px;
   color: var(--muted);
   font: inherit;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   cursor: pointer;
 }

@@ -7,7 +7,7 @@
  * Pure functions except `maxSlopeInFootprint`, which reads the slope texture in the browser.
  * Thresholds for "marginal" are PLACEHOLDER engineering margins, not NASA requirements.
  */
-import type { EphemerisSample, LandingRiskLimits, LatLon } from "@lunar/contracts";
+import type { EphemerisSample, LandingRiskLimits, LatLon, MissionSiteResponse } from "@lunar/contracts";
 import { MOON_RADIUS_KM } from "@lunar/contracts";
 
 /** The only selectable launch vehicle (team decision). Other architectures stay in the data. */
@@ -224,6 +224,34 @@ export function lightStats(samples: EphemerisSample[]): LightStats | null {
     landsInDark: !samples[0].sun.visible,
     hoursToSunset: sunset === null ? null : h(sunset),
     hoursToEarthset: earthset === null ? null : h(earthset),
+  };
+}
+
+/** Light and Earth visibility stats directly from a /mission/site response. */
+export function lightStatsFromMissionSite(res: MissionSiteResponse, startUtc: string, endUtc: string): LightStats {
+  const t0 = ms(startUtc);
+  const t1 = ms(endUtc);
+  const durH = Math.max(0, (t1 - t0) / 3_600_000);
+
+  const sunsetEv = res.sun.events.find((e) => e.kind === "set");
+  const sunsetH = sunsetEv ? Math.max(0, (ms(sunsetEv.utc) - t0) / 3_600_000) : null;
+
+  const earthsetEv = res.earth.events.find((e) => e.kind === "set");
+  const earthsetH = earthsetEv ? Math.max(0, (ms(earthsetEv.utc) - t0) / 3_600_000) : null;
+
+  const landsInDark = res.sun.events.length > 0
+    ? res.sun.events[0].kind === "rise"
+    : res.sun.visibleFraction === 0;
+
+  return {
+    coveredH: durH,
+    sunlitFraction: res.sun.visibleFraction,
+    earthVisibleFraction: res.earth.visibleFraction,
+    longestDarkH: res.sun.longestHiddenHours,
+    longestNoEarthH: res.earth.longestHiddenHours,
+    landsInDark,
+    hoursToSunset: sunsetH,
+    hoursToEarthset: earthsetH,
   };
 }
 

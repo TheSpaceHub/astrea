@@ -913,7 +913,7 @@ function AstronautShadow({ sunAzDeg }: { sunAzDeg: number }) {
 
 export function SurfaceWorld({
   sample, samples = null, siteLatDeg = 20.191, siteLonDeg = 30.772, terrain = null,
-  surveyMesh = true, skyGuides = true, apollo17Elevations = null, apollo17OuterElevations = null,
+  surveyMesh = false, skyGuides = true, apollo17Elevations = null, apollo17OuterElevations = null,
 }: SurfaceWorldProps) {
   const ground = useMemo(
     () => terrain ?? legacyApollo(apollo17Elevations, apollo17OuterElevations),
