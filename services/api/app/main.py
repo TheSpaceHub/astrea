@@ -34,6 +34,8 @@ def _warm_up() -> None:
         skyfield_eph._engine()
     except Exception:
         pass
+    if os.environ.get("SKIP_MAP_WARMUP", "").strip() in ("1", "true", "TRUE", "yes", "YES"):
+        return
     try:
         mission_window.warm(mission_window._step14())
     except Exception:
