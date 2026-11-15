@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppState } from "@/lib/app-state";
@@ -70,6 +70,64 @@ const MAIN_ACTIONS: readonly Action[] = [
   { kind: "page", href: "/learn", label: "Learn", text: "Learn", icon: "learn" },
 ];
 
+/**
+ * "lat, lon" in degrees, also "45.4S 177.6E" / "-45.4 177.6". Latitude -90..90, longitude wrapped to
+ * -180..180. Null when it cannot be read.
+ */
+function parseCoords(text: string): { latDeg: number; lonDeg: number } | null {
+  const m = text
+    .trim()
+    .toUpperCase()
+    .match(/^([+-]?\d+(?:\.\d+)?)\s*°?\s*([NS])?\s*[,;\s]\s*([+-]?\d+(?:\.\d+)?)\s*°?\s*([EW])?$/);
+  if (!m) return null;
+  let lat = parseFloat(m[1]);
+  let lon = parseFloat(m[3]);
+  if (m[2] === "S") lat = -Math.abs(lat);
+  if (m[4] === "W") lon = -Math.abs(lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90) return null;
+  lon = ((((lon + 180) % 360) + 360) % 360) - 180;
+  return { latDeg: lat, lonDeg: lon };
+}
+
+/** Field under the logo: type coordinates, Enter selects that point on the Moon. */
+function CoordsField() {
+  const { selectPoint } = useAppState();
+  const [text, setText] = useState("");
+  const [bad, setBad] = useState(false);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const p = parseCoords(text);
+    if (!p) {
+      setBad(true);
+      return;
+    }
+    setBad(false);
+    selectPoint(p);
+  };
+  return (
+    <form className={`nav-coords${bad ? " invalid" : ""}`} onSubmit={submit} role="search" aria-label="Go to coordinates">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="7" />
+        <path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4" />
+      </svg>
+      <input
+        type="text"
+        inputMode="text"
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          if (bad) setBad(false);
+        }}
+        placeholder="lat, lon"
+        aria-label="Coordinates (latitude, longitude in degrees)"
+        title={bad ? "Write it as: latitude, longitude (e.g. -45.44, 177.6 or 45.4S 177.6E)" : "Latitude, longitude in degrees; Enter to go there"}
+        spellCheck={false}
+        autoComplete="off"
+      />
+    </form>
+  );
+}
+
 export function Nav() {
   const pathname = usePathname();
   const isFullBleed = pathname === "/" || pathname === "/plan";
@@ -130,6 +188,8 @@ export function Nav() {
       <Link href="/" className="brand" onClick={() => resetView()} aria-label="Astrea, home">
         <BrandLogo expandable={isFullBleed} />
       </Link>
+
+      {pathname === "/" && <CoordsField />}
 
       <div className="nav-main" aria-label="Main navigation">
         {MAIN_ACTIONS.map((a) => {
