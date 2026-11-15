@@ -4,7 +4,8 @@
  * after a reload, and the sites list can show it instead of the local placeholder.
  *
  * The key is everything scoreLanding depends on: the point, launch instant, transfer time,
- * surface days and the five limits (precision included, which sets the footprint points).
+ * surface days and the five limits (precision included: the sigma of the landing dispersion).
+ * v2: scores are the expectation over a normal dispersion, no longer the worst footprint point.
  * Storage can be missing or full; every access is guarded and the app works without it.
  */
 import type { LandingRiskLimits, LatLon, MissionSiteResponse, RiskEvaluateResponse } from "@lunar/contracts";
@@ -23,7 +24,7 @@ export interface CachedScore {
   savedAt: number;
 }
 
-const STORAGE_KEY = "astrea.liveScores.v1";
+const STORAGE_KEY = "astrea.liveScores.v2";
 /** Oldest entries are dropped past this; one entry is a few kB. */
 const MAX_ENTRIES = 300;
 

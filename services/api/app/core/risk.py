@@ -204,6 +204,14 @@ def compute_map(req: RiskMapRequest) -> RiskMapResponse:
             lat, lon = _stereo_latlon(x, y)
             measured = placeholder_measurements(lat, lon, limits)
             values.append(evaluate_from_measurements(limits, measured)["viability"])
+    # Expected viability under a normal landing dispersion, sigma = landing precision (gauss.py).
+    import numpy as np
+
+    from .gauss import expect_uniform
+    grid = np.array(values, dtype=np.float32).reshape(height, width)
+    grid[grid < 0] = np.nan
+    grid = expect_uniform(grid, res, limits["landingAccuracyM"])
+    values = np.where(np.isfinite(grid), grid, -1.0).astype(float).ravel().tolist()
     return RiskMapResponse(
         extentM=EXTENT_M,
         resolutionM=res,

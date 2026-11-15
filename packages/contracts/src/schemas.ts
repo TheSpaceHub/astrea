@@ -237,6 +237,7 @@ export const MissionConstraints = z.object({
   minEarthFraction: z.number().min(0).max(1).nullish(),
   maxBlackoutHours: z.number().min(0).nullish(),
   maxSlopeDeg: z.number().gt(0).max(90).nullish(), // maps only: skip cells with no flatter 60 m pixel
+  maxRoughnessM: z.number().gt(0).nullish(), // maps only: roughness limit of the viability layers
 });
 export const MissionSiteRequest = z.object({
   site: LatLon,
@@ -254,6 +255,14 @@ export const BodyWindow = z.object({
 export const MissionSiteResponse = z.object({
   site: LatLon, // centre of the 1 km grid cell used
   heightM: z.number(),
+  /** The cell's slope and roughness (pipeline step 15 --surface), when the server has them. */
+  surface: z
+    .object({
+      slopeMeanDeg: z.number().nullish(),
+      slopeMaxDeg: z.number().nullish(),
+      roughnessM: z.number().nullish(),
+    })
+    .nullish(),
   startUtc: Utc,
   endUtc: Utc,
   skyline: z.object({ source: z.enum(["stored", "live"]), maxDeg: z.number(), minDeg: z.number() }),
@@ -271,7 +280,7 @@ export const MapRegion = z.object({
 export const MapLayer = z.enum([
   "pass", "passSun", "passDark", "passEarth", "passBlackout", "passSlope",
   "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours",
-  "slopeMeanDeg", "slopeMaxDeg", "roughnessM",
+  "slopeMeanDeg", "slopeMaxDeg", "roughnessM", "viability", "passProbability",
 ]);
 export const MissionMapRequest = z.object({
   startUtc: Utc,
@@ -282,6 +291,9 @@ export const MissionMapRequest = z.object({
   top: z.number().int().min(0).max(200).default(20),
   spacingKm: z.number().gt(0).default(10),
   maxImageWidth: z.number().int().min(64).max(11520).default(2048),
+  /** Standard deviation of the normal landing dispersion, metres. The viability layers are the
+   *  expectation over it (absent: each cell on its own). The app sends the landing precision. */
+  landingSigmaM: z.number().gt(0).nullish(),
 });
 /** POST /mission/longterm: the same map over one lunar nodal cycle (18.6 y from 2026-01-01), precomputed.
  *  Fractions are over the whole cycle; maxDarkHours / maxBlackoutHours apply to the longest period in it.
@@ -305,6 +317,10 @@ export const TopSite = z.object({
   sunLongestDarkHours: z.number(),
   earthVisibleFraction: z.number(),
   earthLongestBlackoutHours: z.number(),
+  /** Expected viability 0-100 under the landing dispersion (maps made with viability layers). */
+  viability: z.number().nullish(),
+  /** Probability of touching down in a cell that passes every gate. */
+  passProbability: z.number().nullish(),
 });
 export const MissionMapResponse = z.object({
   startUtc: Utc,
@@ -327,10 +343,14 @@ export const MissionMapResponse = z.object({
     total: z.number().int(),
     passing: z.number().int(),
     excludedBySlope: z.number().int(),
+    /** Cells with expected viability > 0 (when the viability layers were made). */
+    viable: z.number().int().nullish(),
   }),
   backend: z.string(),
   seconds: z.number(),
   topSites: z.array(TopSite),
+  /** The dispersion the viability layers were averaged over, metres. */
+  landingSigmaM: z.number().nullish(),
 });
 
 /* ---------- static map layers (written by pipeline/, read by the web app) ---------- */

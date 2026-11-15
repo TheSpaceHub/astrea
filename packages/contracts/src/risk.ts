@@ -238,11 +238,13 @@ export interface MissionSiteLike {
   earth: { longestHiddenHours: number; visibleFraction: number };
   landable?: readonly { maxSlopeDeg: number; landablePct: number }[] | null;
   skyline?: { maxDeg: number; minDeg: number };
+  surface?: { roughnessM?: number | null } | null;
 }
 
 /**
- * Build risk measurements from live `/mission/site` (Sun/Earth gaps + DEM landable curve).
- * Roughness is not in that payload yet → soft estimate from slope so the gate stays defined.
+ * Build risk measurements from live `/mission/site` (Sun/Earth gaps + DEM landable curve +
+ * the cell's roughness). Servers without the surface map send no roughness → soft estimate
+ * from slope so the gate stays defined.
  */
 export function measurementsFromMissionSite(
   site: MissionSiteLike,
@@ -251,8 +253,12 @@ export function measurementsFromMissionSite(
   const slopeWorstDeg = site.landable?.length
     ? slopeWorstFromLandable(site.landable)
     : Math.max(0, -(site.skyline?.minDeg ?? 0));
-  // Heuristic until a roughness raster is exposed: ~2 cm per degree of worst slope, capped.
-  const roughnessWorstM = Math.min(limits.maxRoughnessM * 1.5, Math.max(0.02, slopeWorstDeg * 0.02));
+  const measuredRoughness = site.surface?.roughnessM;
+  // Same roughness as the map's viability layer; heuristic (~2 cm per degree of worst slope) without it.
+  const roughnessWorstM =
+    typeof measuredRoughness === "number" && Number.isFinite(measuredRoughness)
+      ? measuredRoughness
+      : Math.min(limits.maxRoughnessM * 1.5, Math.max(0.02, slopeWorstDeg * 0.02));
   return {
     slopeWorstDeg,
     roughnessWorstM,
@@ -271,6 +277,39 @@ const MISSION_SITE_MAX_DAYS = 400;
  */
 export const FOOTPRINT_MIN_RADIUS_M = 500;
 
+/**
+ * Landing dispersion: the touchdown point follows a 2-D normal distribution around the aimed
+ * point, standard deviation sigma = the landing precision (`landingAccuracyM`). Every score is
+ * the expectation over it, the same as the maps (services/api/app/core/gauss.py).
+ *
+ * For one site we approximate that expectation with 5 points: the centre (weight 1/3) and N/E/S/W
+ * at sqrt(3)·sigma (1/6 each). Along each axis that is the 3-point Gauss-Hermite rule, exact for
+ * polynomials up to degree 5. When sqrt(3)·sigma is under half a grid cell the ring points would
+ * repeat the centre, so only the centre is scored.
+ */
+export const DISPERSION_RING_SIGMAS = Math.sqrt(3);
+export const DISPERSION_CENTRE_WEIGHT = 1 / 3;
+
+export interface DispersionPoint {
+  site: LatLon;
+  weight: number;
+}
+
+export function landingDispersionPoints(site: LatLon, sigmaM: number): DispersionPoint[] {
+  const r = DISPERSION_RING_SIGMAS * Math.max(0, sigmaM);
+  if (r < FOOTPRINT_MIN_RADIUS_M) return [{ site, weight: 1 }];
+  const ring = (1 - DISPERSION_CENTRE_WEIGHT) / 4;
+  return [
+    { site, weight: DISPERSION_CENTRE_WEIGHT },
+    ...[0, 90, 180, 270].map((b) => ({ site: destinationOnMoon(site, b, r), weight: ring })),
+  ];
+}
+
+/** Points scored for a landing with dispersion sigma (centre first). */
+export function landingFootprint(site: LatLon, sigmaM: number): LatLon[] {
+  return landingDispersionPoints(site, sigmaM).map((p) => p.site);
+}
+
 /** Everything the user picks for a landing score. */
 export interface LandingScoreInput {
   site: LatLon;
@@ -283,7 +322,7 @@ export interface LandingScoreInput {
   maxCommsOutageHours: number;
   maxLandingSlopeDeg: number;
   maxRoughnessM: number;
-  /** Landing precision (footprint radius), metres. */
+  /** Landing precision: standard deviation of the normal landing dispersion, metres. */
   landingAccuracyM: number;
 }
 
@@ -292,13 +331,23 @@ export interface LandingScore {
   /** Days actually scored (capped at the API's 400 d window). */
   scoredDays: number;
   limits: LandingRiskLimits;
-  /** Points queried: the site, plus N/E/S/W at the precision radius when it spans cells. */
+  /** Points queried: the site, plus N/E/S/W at sqrt(3)·sigma when that spans cells. */
   footprint: LatLon[];
+  /** Weight of each footprint point in the expectation (sums to 1). */
+  weights: number[];
   /** One /mission/site answer per footprint point, centre first. */
   samples: MissionSiteResponse[];
-  /** Worst value of each factor over the footprint. */
+  /** Factor values at the centre (what the factor bars show). */
   measurements: RiskFactorMeasurement;
+  /** Score of each footprint point on its own, centre first. */
+  pointResults: LandingRiskResult[];
+  /**
+   * Gates and factors of the centre; `viability` / `risk` are the expectation over the landing
+   * dispersion (what the map shows at this point).
+   */
   result: LandingRiskResult;
+  /** Probability of touching down where every gate passes. */
+  passProbability: number;
 }
 
 const isoUtc = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -316,14 +365,10 @@ function destinationOnMoon(p: LatLon, bearingDeg: number, distM: number): LatLon
   return { latDeg: lat2 / d2r, lonDeg };
 }
 
-export function landingFootprint(site: LatLon, radiusM: number): LatLon[] {
-  if (radiusM < FOOTPRINT_MIN_RADIUS_M) return [site];
-  return [site, ...[0, 90, 180, 270].map((b) => destinationOnMoon(site, b, radiusM))];
-}
-
 /**
  * Score a landing from the user's choices: launch time → landing instant, surface days → the
- * window, precision → footprint points (worst case wins), craft limits → gates and margins.
+ * window, precision → sigma of the normal landing dispersion (expected viability over it),
+ * craft limits → gates and margins.
  * `missionSite` is the /mission/site call (ApiClient.missionSite or a plain fetch).
  */
 export async function scoreLanding(
@@ -341,7 +386,9 @@ export async function scoreLanding(
   if (!Number.isFinite(arrivalMs)) throw new Error(`invalid launchUtc: ${input.launchUtc}`);
   const arrivalUtc = isoUtc(arrivalMs);
   const scoredDays = Math.min(MISSION_SITE_MAX_DAYS, Math.max(1 / 24, input.surfaceDays));
-  const footprint = landingFootprint(input.site, input.landingAccuracyM);
+  const dispersion = landingDispersionPoints(input.site, input.landingAccuracyM);
+  const footprint = dispersion.map((d) => d.site);
+  const weights = dispersion.map((d) => d.weight);
 
   const samples = await Promise.all(
     footprint.map((p) =>
@@ -358,21 +405,21 @@ export async function scoreLanding(
     ),
   );
   const each = samples.map((s) => measurementsFromMissionSite(s, limits));
-  const worst = (k: keyof RiskFactorMeasurement) => Math.max(...each.map((m) => m[k]));
-  const measurements: RiskFactorMeasurement = {
-    slopeWorstDeg: worst("slopeWorstDeg"),
-    roughnessWorstM: worst("roughnessWorstM"),
-    maxDarkGapHours: worst("maxDarkGapHours"),
-    maxNoEarthGapHours: worst("maxNoEarthGapHours"),
-  };
+  const pointResults = each.map((m) => evaluateLandingRisk(limits, m));
+  const expectedViability = pointResults.reduce((acc, r, i) => acc + weights[i]! * r.viability, 0);
+  const passProbability = pointResults.reduce((acc, r, i) => acc + weights[i]! * (r.suitable ? 1 : 0), 0);
+  const centre = pointResults[0]!;
   return {
     arrivalUtc,
     scoredDays,
     limits,
     footprint,
+    weights,
     samples,
-    measurements,
-    result: evaluateLandingRisk(limits, measurements),
+    measurements: each[0]!,
+    pointResults,
+    result: { ...centre, viability: expectedViability, risk: 100 - expectedViability },
+    passProbability,
   };
 }
 
@@ -445,13 +492,70 @@ export interface BuiltRiskMapGrid {
 }
 
 /**
+ * Expectation of a grid under a normal landing dispersion: normalised Gaussian convolution with
+ * sigma `sigmaPx` cells (square cells), separable, truncated at 3 sigma. Cells marked unknown
+ * (`value < 0`, e.g. -1 outside the map disk) carry no weight and stay unknown.
+ * Twin of `expect_uniform` in services/api/app/core/gauss.py.
+ */
+export function gaussianExpectationGrid(
+  values: readonly number[],
+  width: number,
+  height: number,
+  sigmaPx: number,
+): number[] {
+  if (!(sigmaPx >= 0.1)) return [...values];
+  const sx = Math.min(sigmaPx, width);
+  const sy = Math.min(sigmaPx, height);
+  const kernel = (s: number) => {
+    const r = Math.ceil(3 * s);
+    const k = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-0.5 * ((i - r) / s) ** 2));
+    const sum = k.reduce((a, b) => a + b, 0);
+    return { r, k: k.map((x) => x / sum) };
+  };
+  const kx = kernel(sx);
+  const ky = kernel(sy);
+  const n = width * height;
+  const num = new Float64Array(n);
+  const den = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    if (values[i]! >= 0) {
+      num[i] = values[i]!;
+      den[i] = 1;
+    }
+  }
+  const clamp = (v: number, hi: number) => (v < 0 ? 0 : v > hi ? hi : v);
+  const pass = (src: Float64Array, horizontal: boolean) => {
+    const { r, k } = horizontal ? kx : ky;
+    const out = new Float64Array(n);
+    for (let row = 0; row < height; row++) {
+      for (let col = 0; col < width; col++) {
+        let acc = 0;
+        for (let j = -r; j <= r; j++) {
+          const idx = horizontal
+            ? row * width + clamp(col + j, width - 1)
+            : clamp(row + j, height - 1) * width + col;
+          acc += k[j + r]! * src[idx]!;
+        }
+        out[row * width + col] = acc;
+      }
+    }
+    return out;
+  };
+  const numB = pass(pass(num, true), false);
+  const denB = pass(pass(den, true), false);
+  return values.map((v, i) => (v >= 0 && denB[i]! > 1e-9 ? numB[i]! / denB[i]! : v));
+}
+
+/**
  * Build a parametric viability grid for the current craft limits + mission window.
  * Swap `sampler` for real DEM/ephemeris; UI/API keep calling this (or the Python twin).
+ * Each cell is the expected viability under a normal landing dispersion of sigma
+ * `opts.sigmaM` (default: the landing precision, `limits.landingAccuracyM`).
  */
 export function buildParametricRiskMap(
   limits: LandingRiskLimits,
   ctx: RiskMapContext,
-  opts: { resolutionM?: number; sampler?: RiskMeasurementSampler } = {},
+  opts: { resolutionM?: number; sampler?: RiskMeasurementSampler; sigmaM?: number } = {},
 ): BuiltRiskMapGrid {
   const resolutionM = opts.resolutionM ?? RISK_MAP_DEFAULT_RESOLUTION_M;
   const sampler = opts.sampler ?? defaultRiskSampler;
@@ -476,5 +580,7 @@ export function buildParametricRiskMap(
     }
   }
 
-  return { width, height, extentM: RISK_MAP_EXTENT_M, resolutionM, values };
+  const sigmaM = opts.sigmaM ?? limits.landingAccuracyM;
+  const expected = gaussianExpectationGrid(values, width, height, sigmaM / resolutionM);
+  return { width, height, extentM: RISK_MAP_EXTENT_M, resolutionM, values: expected };
 }

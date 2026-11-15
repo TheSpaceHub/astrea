@@ -765,7 +765,7 @@ export function VehicleSelectorModal(props: VehicleSelectorModalProps) {
                     onChange={setParam("maxSlopeDeg")}
                   />
                   <NumberControl
-                    label="Precision"
+                    label="Landing precision σ"
                     unit="m"
                     value={mission.precisionM}
                     {...MISSION_LIMITS.precisionM}

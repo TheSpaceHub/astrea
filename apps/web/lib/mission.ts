@@ -18,7 +18,10 @@ export interface MissionParams {
   batteryH: number;
   /** Maximum tolerable landing slope, degrees. */
   maxSlopeDeg: number;
-  /** Landing precision: radius of the landing footprint, metres. */
+  /**
+   * Landing precision: standard deviation (sigma) of the normal landing dispersion, metres.
+   * Every viability (site score, map, best sites) is the expectation over that distribution.
+   */
   precisionM: number;
   /** Longest tolerable stretch without a direct-to-Earth link, hours. */
   maxCommsOutageH: number;
@@ -29,7 +32,7 @@ export interface MissionParams {
 export const MISSION_LIMITS = {
   batteryH: { min: 10, max: 100, step: 1 },
   maxSlopeDeg: { min: 0, max: 20, step: 0.5 },
-  precisionM: { min: 50, max: 5000, step: 50 },
+  precisionM: { min: 50, max: 10_000, step: 50 }, // sigma of the landing dispersion, up to 10 km
   maxCommsOutageH: { min: 1, max: 336, step: 1 },
   maxRoughnessM: { min: 0.05, max: 2, step: 0.05 },
 } as const;
@@ -77,7 +80,7 @@ export function timelineFromLaunch(launchUtc: string, days: number): MissionTime
 export const MISSION_DEFAULT: MissionParams = {
   batteryH: 24,
   maxSlopeDeg: 8,
-  precisionM: 100,
+  precisionM: 5000,
   maxCommsOutageH: 6,
   maxRoughnessM: 0.5,
 };

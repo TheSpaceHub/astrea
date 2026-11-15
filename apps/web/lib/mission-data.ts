@@ -568,9 +568,10 @@ export const RISK_LAYER_OPTIONS: RiskLayerMeta[] = [
     legendHigh: "1.0 Higher*",
     gradientCss: "linear-gradient(90deg, #22c55e 0%, #eab308 50%, #ef4444 100%)",
     isPlaceholder: true,
-    apiImageLayer: "pass",
+    apiImageLayer: "viability",
     liveDescription:
-      "1 km cells that meet this craft's battery, comms and slope limits during the stay (all constraints solved exactly). Matching cells are ringed in green.",
+      "Expected landing viability (0–100, same gates and margins as Landing Viability) for this craft's battery, comms, slope and roughness limits during the stay, averaged over a normal landing dispersion with σ = the landing precision.",
+    liveUnits: "expected viability 0–100",
   },
   {
     id: "illumination",

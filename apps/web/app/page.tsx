@@ -697,10 +697,11 @@ export default function HomePage() {
         .then((score) => {
           if (cancelled) return;
           const centre = score.samples[0] ?? null;
+          const sigma = Math.round(landingLimits.landingAccuracyM);
           const points =
             score.footprint.length > 1
-              ? ` Worst of ${score.footprint.length} footprint points at ±${Math.round(landingLimits.landingAccuracyM)} m.`
-              : "";
+              ? ` Expected over a normal landing dispersion, σ = ${sigma} m (${score.footprint.length} points); P(all gates pass) = ${Math.round(score.passProbability * 100)}%.`
+              : ` Landing dispersion σ = ${sigma} m stays inside the 1 km cell: scored at the centre.`;
           const risk: RiskEvaluateResponse = {
             ...score.result,
             placeholder: false,
@@ -741,6 +742,8 @@ export default function HomePage() {
     landingLimits.batteryAutonomyHours,
     landingLimits.maxCommsOutageHours,
     landingLimits.maxLandingSlopeDeg,
+    landingLimits.maxRoughnessM,
+    landingLimits.landingAccuracyM,
     mapConfirmCount,
   ].join("|");
   const [loadedMissionMapKey, setLoadedMissionMapKey] = useState<string | null>(null);
@@ -765,16 +768,20 @@ export default function HomePage() {
     // Long term: the battery / comms limits are for one stay; over 18.6 years the longest darkness
     // and blackout exceed them almost everywhere, which left no passing cells. There only the slope
     // limit filters, and sites are ranked by the cycle averages.
+    // landingSigmaM: the viability layers and best sites are the expectation over a normal
+    // landing dispersion with sigma = the mission's landing precision (same as the site score).
     const common = {
-      layer: "pass",
+      layer: "viability",
       top: 20,
       maxImageWidth: 2048,
+      landingSigmaM: landingLimits.landingAccuracyM,
       constraints: longTermAnalysis
-        ? { maxSlopeDeg: landingLimits.maxLandingSlopeDeg }
+        ? { maxSlopeDeg: landingLimits.maxLandingSlopeDeg, maxRoughnessM: landingLimits.maxRoughnessM }
         : {
             maxDarkHours: landingLimits.batteryAutonomyHours,
             maxBlackoutHours: landingLimits.maxCommsOutageHours,
             maxSlopeDeg: landingLimits.maxLandingSlopeDeg,
+            maxRoughnessM: landingLimits.maxRoughnessM,
           },
     } as const;
     const request = () =>
@@ -908,9 +915,11 @@ export default function HomePage() {
   const liveLayerImage = useMemo(() => {
     if (!activeLayerIsLive || !missionMap || !missionMapIsCurrent) return null;
     const want = activeLayerMeta.apiImageLayer;
+    // A server without the viability layers (no slope/roughness data) still has the pass map.
     const img =
       missionMap.images.find((i) => i.layer === want) ??
-      (want === "pass"
+      (want === "viability" ? missionMap.images.find((i) => i.layer === "pass") : undefined) ??
+      (want === "pass" || want === "viability"
         ? { layer: "pass", url: missionMap.imageUrl, description: missionMap.legend.description, min: null, max: null, note: null, colors: missionMap.legend.colors ?? null }
         : null);
     if (!img) return null;
@@ -1285,7 +1294,9 @@ export default function HomePage() {
                     footerLeft={
                       liveLayerImage.layer === "pass"
                         ? `${missionMap.cells.passing.toLocaleString()} / ${missionMap.cells.total.toLocaleString()} pass`
-                        : site.name
+                        : liveLayerImage.layer === "viability" && missionMap.cells.viable != null
+                          ? `${missionMap.cells.viable.toLocaleString()} / ${missionMap.cells.total.toLocaleString()} viable · σ ${Math.round(missionMap.landingSigmaM ?? landingLimits.landingAccuracyM)} m`
+                          : site.name
                     }
                     footerRight={riskHeadline}
                     footerColor={
@@ -1378,8 +1389,8 @@ export default function HomePage() {
                       className="hud-title"
                       title={
                         longTermAnalysis
-                          ? "Best passing cells over one lunar nodal cycle (18.6 y): Sun and Earth are averages over the cycle, darkness and blackout the longest in it. Ranked by Sun, then shorter darkness; kept apart."
-                          : "Best passing cells for this stay. Ranked by Sun, then shorter darkness; kept apart."
+                          ? "Best cells over one lunar nodal cycle (18.6 y): ranked by expected viability under the landing dispersion (σ = landing precision), ties by Sun; Sun and Earth are averages over the cycle, darkness and blackout the longest in it. Kept apart."
+                          : "Best cells for this stay: ranked by expected viability under the landing dispersion (σ = landing precision), ties by Sun then shorter darkness. Kept apart."
                       }
                     >
                       Best sites <span className="hud-count">{Math.min(10, missionMap.topSites.length)}</span>
@@ -1399,6 +1410,17 @@ export default function HomePage() {
                           <span className="hud-rank">{String(idx + 1).padStart(2, "0")}</span>
                           <span className="hud-site-name">{formatLatLon(t.site.latDeg, t.site.lonDeg)}</span>
                           <span className="hud-best-metrics">
+                            {t.viability != null ? (
+                              <span
+                                title={
+                                  t.passProbability != null
+                                    ? `Expected viability; P(all gates pass) ${Math.round(t.passProbability * 100)}%`
+                                    : "Expected viability"
+                                }
+                              >
+                                ◎ {Math.round(t.viability)}
+                              </span>
+                            ) : null}
                             <span title="Sun lit fraction">☀ {Math.round(t.sunLitFraction * 100)}%</span>
                             <span title="Longest darkness">◐ {formatSpanHours(t.sunLongestDarkHours)}</span>
                             <span title="Earth visible fraction">⊕ {Math.round(t.earthVisibleFraction * 100)}%</span>

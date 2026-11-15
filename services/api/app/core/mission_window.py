@@ -62,7 +62,14 @@ LAYERS = {
     "slopeMeanDeg": "mean slope of the 59/60 m terrain in the cell, degrees (time-independent)",
     "slopeMaxDeg": "steepest 59/60 m slope in the cell, degrees (time-independent)",
     "roughnessM": "RMS height about the cell's best-fit plane, from its 59/60 m elevations, metres (time-independent)",
+    "viability": "expected landing viability 0-100 (gates + margins as /risk), averaged over a normal landing "
+                 "dispersion of sigma = landingSigmaM",
+    "passProbability": "probability of touching down in a cell that passes every viability gate, under a normal "
+                       "landing dispersion of sigma = landingSigmaM",
 }
+# The viability layers, same scoring as packages/contracts/src/risk.ts evaluateLandingRisk.
+RISK_LAYERS = ("viability", "passProbability")
+VIABLE_PCT = 99.0  # worst slope in a cell = the slope at which 99 % of its 59/60 m pixels are landable
 SURFACE_BANDS = {"slopeMeanDeg": (1, 0.01), "slopeMaxDeg": (2, 0.01), "roughnessM": (3, 0.01)}  # band, scale
 WORSE_WHEN_HIGH = {"sunLongestDarkHours", "earthLongestBlackoutHours", "slopeMeanDeg", "slopeMaxDeg", "roughnessM"}
 MAP_STRIDE = 5  # maps solve one 1 km cell per 5 x 5 block (~5 km grid, 4 % of the cells)
@@ -231,7 +238,17 @@ def _site(req) -> dict:
                 v = ds.read(window=Window(col, row, 1, 1))[:, 0, 0]
             landable = [{"maxSlopeDeg": float(s), "landablePct": float(p)}
                         for s, p in zip(m.S15.SLOPE_LIMITS, v) if p != 255]
+        surface = None
+        if m.S15.SURFACE.exists():  # the cell's slope and roughness, as the map's surface layers
+            import rasterio
+            from rasterio.windows import Window
+            with rasterio.open(m.S15.SURFACE) as ds:
+                sv = ds.read(window=Window(col, row, 1, 1))[:, 0, 0].astype(np.float64)
+                nodata = ds.nodata
+            surface = {name: (None if sv[band - 1] == nodata else float(sv[band - 1] * scale))
+                       for name, (band, scale) in SURFACE_BANDS.items()}
     return {"site": {"latDeg": float(clat[0]), "lonDeg": float(clon[0])}, "heightM": hgt,
+            "surface": surface,
             "startUtc": _iso(start), "endUtc": _iso(end),
             "skyline": {"source": "stored" if store.mode != "live" else "live", "maxDeg": float(hdeg.max()),
                         "minDeg": float(hdeg.min())},
@@ -279,8 +296,10 @@ def _metric_idx(v: np.ndarray, layer: str):
     rev = layer in WORSE_WHEN_HIGH  # more darkness / blackout / slope / roughness = worse = darker
     if not fin.any():
         return np.full(v.shape, _RAMP_N, dtype=np.uint8), _PALS[rev], {"min": None, "max": None}
-    if "Fraction" in layer:
+    if "Fraction" in layer or layer == "passProbability":
         lo, hi = 0.0, 1.0
+    elif layer == "viability":
+        lo, hi = 0.0, 100.0
     elif layer.startswith("slope"):
         lo, hi = 0.0, 30.0
     else:
@@ -416,11 +435,121 @@ def _surface(m, r0: int, r1: int, c0: int, c1: int, rr: np.ndarray, cc: np.ndarr
     return {name: a[band - 1].ravel() * scale for name, (band, scale) in SURFACE_BANDS.items()}
 
 
+_LAND: dict = {}
+
+
+def _landable_grid(m):
+    """Landable % per slope limit (pipeline step 15 --landable) at the map grid's cells for the whole
+    Moon, (bands, rows, cols) uint8 with 255 = unknown, read once per worker (~19 MB); None if absent."""
+    path = m.S15.LANDABLE
+    if not path.exists():
+        return None
+    key = (str(path), path.stat().st_mtime, MAP_STRIDE)
+    if _LAND.get("key") != key:
+        import rasterio
+        rr, cc = m.grid_rc(0, m.S13.H, 0, m.S13.W, MAP_STRIDE)
+        with rasterio.open(path) as ds:
+            grid = np.stack([ds.read(b)[np.ix_(rr, cc)] for b in range(1, ds.count + 1)])
+        _LAND.update(key=key, grid=grid)
+    return _LAND["grid"]
+
+
+def _landable(m, r0: int, r1: int, c0: int, c1: int, rr: np.ndarray, cc: np.ndarray) -> np.ndarray | None:
+    """Landable % at the solved cells rr x cc, (len(SLOPE_LIMITS), n) float32 with NaN where unknown;
+    None if the landable map is not on this server."""
+    path = m.S15.LANDABLE
+    if not path.exists():
+        return None
+    off = MAP_STRIDE // 2
+    if ((rr - off) % MAP_STRIDE == 0).all() and ((cc - off) % MAP_STRIDE == 0).all():
+        g = _landable_grid(m)
+        a = g[:, ((rr - off) // MAP_STRIDE)[:, None], ((cc - off) // MAP_STRIDE)[None, :]]
+    else:
+        import rasterio
+        from rasterio.windows import Window
+        with rasterio.open(path) as ds:
+            a = ds.read(window=Window(c0, r0, c1 - c0, r1 - r0))
+        a = a[:, (rr - r0)[:, None], (cc - c0)[None, :]]
+    a = a.reshape(a.shape[0], -1).astype(np.float32)
+    a[a == 255] = np.nan
+    return a
+
+
+def slope_worst_from_landable(pct: np.ndarray, limits) -> np.ndarray:
+    """Worst slope per cell from its landable curve: the slope at which VIABLE_PCT % of the cell's
+    pixels are landable, interpolated between slope limits (as slopeWorstFromLandable in risk.ts).
+    pct: (len(limits), n) with NaN = unknown. NaN where the cell has no known value at all."""
+    n = pct.shape[1]
+    res = np.full(n, np.nan, dtype=np.float64)
+    prev_s = np.full(n, np.nan)
+    prev_p = np.full(n, np.nan)
+    for k in np.argsort(limits):
+        s = float(limits[k])
+        p = pct[k].astype(np.float64)
+        valid = np.isfinite(p)
+        hit = valid & np.isnan(res) & (p >= VIABLE_PCT)
+        span = p - prev_p
+        with np.errstate(invalid="ignore", divide="ignore"):
+            t = np.where(span <= 1e-9, 1.0, (VIABLE_PCT - prev_p) / span)
+        val = np.where(np.isnan(prev_p), s, prev_s + t * (s - prev_s))
+        res = np.where(hit, val, res)
+        prev_s = np.where(valid, s, prev_s)
+        prev_p = np.where(valid, p, prev_p)
+    return np.where(np.isnan(res), prev_s, res)  # never reaches 99 %: the steepest limit, as risk.ts
+
+
+def viability_of(factors: list[tuple[np.ndarray, float]]) -> tuple[np.ndarray, np.ndarray]:
+    """Viability 0-100 and suitability (1/0) per cell from (worst, limit) pairs, the formula of
+    evaluateLandingRisk (risk.ts / risk.py): any worst > limit fails a gate (viability 0); otherwise
+    the equally weighted geometric mean of the margins 100 * (1 - worst / limit). NaN where any
+    input is unknown."""
+    n = factors[0][0].size
+    known = np.ones(n, dtype=bool)
+    gate = np.zeros(n, dtype=bool)
+    zero = np.zeros(n, dtype=bool)
+    log_sum = np.zeros(n)
+    for worst, limit in factors:
+        w = worst.astype(np.float64)
+        known &= np.isfinite(w)
+        gate |= w > limit
+        if limit <= 0:
+            s = np.where(w > 0, 0.0, 100.0)
+        else:
+            s = np.clip((1.0 - w / limit) * 100.0, 0.0, 100.0)
+        zero |= s <= 0
+        log_sum += np.log(np.maximum(s, 1e-12) / 100.0)
+    v = np.where(gate | zero, 0.0, 100.0 * np.exp(log_sum / len(factors)))
+    v = np.where(known, v, np.nan).astype(np.float32)
+    ok = np.where(known, (~gate).astype(np.float32), np.nan).astype(np.float32)
+    return v, ok
+
+
+def _risk_factors(m, c, out, surface, r0, r1, c0, c1, rr, cc):
+    """(worst, limit) per viability factor for the solved cells, for the limits the request gives."""
+    if c is None:
+        return []
+    factors = []
+    if c.maxDarkHours is not None:
+        factors.append((out[:, 1], float(c.maxDarkHours)))
+    if c.maxBlackoutHours is not None:
+        factors.append((out[:, 3], float(c.maxBlackoutHours)))
+    if c.maxSlopeDeg is not None:
+        pct = _landable(m, r0, r1, c0, c1, rr, cc)
+        if pct is not None:
+            factors.append((slope_worst_from_landable(pct, m.S15.SLOPE_LIMITS), float(c.maxSlopeDeg)))
+        elif "slopeMaxDeg" in surface:
+            factors.append((surface["slopeMaxDeg"], float(c.maxSlopeDeg)))
+    if getattr(c, "maxRoughnessM", None) is not None and "roughnessM" in surface:
+        factors.append((surface["roughnessM"], float(c.maxRoughnessM)))
+    return factors
+
+
 def warm(m) -> None:
     """One-time per-worker loads, called at startup: terrain, the surface map grid, and the map grid's
     skylines on the GPU (~0.4 GB per worker)."""
     m.TERRAIN()
     _surface_grid(m)
+    _landable_grid(m)
     try:
         _long_term_data(m)
     except MissionDataUnavailable:
@@ -438,16 +567,22 @@ def warm(m) -> None:
                           constraints=None))
 
 
-def _top_sites(m, all_ok, vals, lat_all, lon_all, rows, cols, window_h, req):
-    """Best passing cells: the best cell of each 1 deg tile (rows/cols: the solved cells' grid indices,
+def _top_sites(m, all_ok, vals, lat_all, lon_all, rows, cols, window_h, req, viability=None, prob=None):
+    """Best cells: the best cell of each 1 deg tile (rows/cols: the solved cells' grid indices,
     row-major), then the tile winners in order of quality, kept spacingKm apart.
-    Quality: Sun lit fraction first, then shorter darkness, more Earth, shorter blackout."""
+    With `viability` (expected viability under the landing dispersion): cells with viability > 0,
+    ranked by it, ties by the order below. Without it: passing cells ranked by Sun lit fraction
+    first, then shorter darkness, more Earth, shorter blackout."""
     PPD = m.S13.PPD
-    if req.top == 0 or not all_ok.any():
+    cand = (np.isfinite(viability) & (viability > 0) & np.isfinite(vals[:, 0])) if viability is not None else all_ok
+    if req.top == 0 or not cand.any():
         return []
-    ok = np.nonzero(all_ok)[0]
+    ok = np.nonzero(cand)[0]
     sun, dark, earth, blk = (vals[ok, k] for k in range(4))
     score = sun - 1e-3 * dark / window_h + 1e-6 * earth - 1e-9 * blk / window_h
+    score = np.nan_to_num(score, nan=-1.0)
+    if viability is not None:
+        score = viability[ok].astype(np.float64) + 1e-3 * score
     tile = (rows[ok] // PPD) * (360 * PPD) + cols[ok] // PPD
     order = np.lexsort((-score, tile))           # by tile, best first, ties in grid order
     first = np.ones(order.size, dtype=bool)
@@ -459,11 +594,17 @@ def _top_sites(m, all_ok, vals, lat_all, lon_all, rows, cols, window_h, req):
         la, lo = float(lat_all[i]), float(lon_all[i])
         if any(m._dist_km(la, lo, p[0], p[1]) < req.spacingKm for p in picked):
             continue
-        picked.append((la, lo, [float(x) for x in vals[i]]))
+        extra = {}
+        if viability is not None:
+            extra["viability"] = float(viability[i])
+        if prob is not None and np.isfinite(prob[i]):
+            extra["passProbability"] = float(prob[i])
+        picked.append((la, lo, [float(x) for x in vals[i]], extra))
         if len(picked) >= req.top:
             break
     return [{"site": {"latDeg": la, "lonDeg": lo}, "sunLitFraction": v[0], "sunLongestDarkHours": v[1],
-             "earthVisibleFraction": v[2], "earthLongestBlackoutHours": v[3]} for la, lo, v in picked]
+             "earthVisibleFraction": v[2], "earthLongestBlackoutHours": v[3], **extra}
+            for la, lo, v, extra in picked]
 
 
 def long_term(req) -> dict:
@@ -547,7 +688,23 @@ def _map_query(req, long_term: bool = False) -> dict:
             all_ok &= v
         n_pass = int(all_ok.sum())
         surface = _surface(m, r0, r1, c0, c1, rr, cc)
-        top = _top_sites(m, all_ok, out[:, :4], lat_all, lon_all, rows_all, cols_all, window_h, req)
+        # Viability per cell (same gates + margins as the site score), then its expectation under a
+        # normal landing dispersion of sigma = landingSigmaM: expected viability and the probability
+        # of touching down in a cell that passes every gate.
+        risk: dict[str, np.ndarray] = {}
+        factors = _risk_factors(m, c, out, surface, r0, r1, c0, c1, rr, cc)
+        if factors:
+            from .gauss import expect_latlon
+            via, suit = viability_of(factors)
+            lat_rows = lat_all.reshape(H, W)[:, 0].astype(np.float64)
+            dlat = float(rr[1] - rr[0]) / S13.PPD if H > 1 else MAP_STRIDE / S13.PPD
+            dlon = float(cc[1] - cc[0]) / S13.PPD if W > 1 else MAP_STRIDE / S13.PPD
+            wrap = c0 == 0 and c1 == S13.W
+            sigma = req.landingSigmaM
+            risk["viability"] = expect_latlon(via.reshape(H, W), lat_rows, dlat, dlon, sigma, wrap).ravel()
+            risk["passProbability"] = expect_latlon(suit.reshape(H, W), lat_rows, dlat, dlon, sigma, wrap).ravel()
+        top = _top_sites(m, all_ok, out[:, :4], lat_all, lon_all, rows_all, cols_all, window_h, req,
+                         risk.get("viability"), risk.get("passProbability"))
     region = {"latMinDeg": 90 - r1 / S13.PPD, "latMaxDeg": 90 - r0 / S13.PPD,
               "lonMinDeg": -180 + c0 / S13.PPD, "lonMaxDeg": -180 + c1 / S13.PPD}
     ri, ci = _sample_index(H, W, req.maxImageWidth)
@@ -558,8 +715,13 @@ def _map_query(req, long_term: bool = False) -> dict:
     p_known, p_ok = pick(known), pick(all_ok)
     p_cond = {k: pick(v) for k, v in conds.items()}
     p_surf = {k: pick(v) for k, v in surface.items()}
+    p_risk = {k: pick(v) for k, v in risk.items()}
     def render(layer):  # colour and encode one layer (numpy and PNG encoding release the GIL)
-        if layer == "pass":
+        if layer in p_risk:
+            idx, pal, leg = _metric_idx(p_risk[layer], layer)
+            if req.landingSigmaM:
+                leg = {**leg, "note": f"landing sigma {req.landingSigmaM:g} m"}
+        elif layer == "pass":
             (idx, pal), leg = _bool_idx(p_ok, p_known), {"colors": BOOL_COLORS}
         elif layer in conds:
             (idx, pal), leg = _bool_idx(p_cond[layer], np.ones_like(p_known) if layer == "passSlope" else p_known), \
@@ -569,7 +731,7 @@ def _map_query(req, long_term: bool = False) -> dict:
         return layer, _png_indexed(idx, pal), leg
 
     from concurrent.futures import ThreadPoolExecutor
-    layers = ["pass", *conds, *METRIC_COL, *surface]
+    layers = ["pass", *conds, *METRIC_COL, *surface, *risk]
     with ThreadPoolExecutor(max_workers=min(8, len(layers))) as pool:
         rendered = list(pool.map(render, layers))
     images = [{"layer": layer, "url": f"/mission/map/{_store_bytes(_IMAGES, png)}.png", "description": LAYERS[layer], **leg}
@@ -580,13 +742,17 @@ def _map_query(req, long_term: bool = False) -> dict:
     if slope_ok is not None:
         bands["landable"] = p_cond["passSlope"].astype(np.float32)
     bands.update(p_surf)
+    bands.update(p_risk)
     legend = {k: v for k, v in main_img.items() if k not in ("layer", "url")}
+    via_all = risk.get("viability")
     return {
         "startUtc": _iso(start), "endUtc": _iso(end), "layer": main_img["layer"], "region": region,
         "imageUrl": main_img["url"], "imageWidth": int(ci.size), "imageHeight": int(ri.size), "legend": legend,
         "images": images, "dataUrl": f"/mission/data/{_geotiff_later(bands, region)}.tif",
         "cells": {"total": int(H * W), "passing": n_pass,
-                  "excludedBySlope": int((~slope_ok).sum()) if slope_ok is not None else 0},
+                  "excludedBySlope": int((~slope_ok).sum()) if slope_ok is not None else 0,
+                  "viable": int(np.count_nonzero(via_all > 0)) if via_all is not None else None},
+        "landingSigmaM": req.landingSigmaM,
         "backend": "precomputed" if long_term else m.BACKEND, "seconds": round(time.perf_counter() - t0, 2), "topSites": top,
     }
 
