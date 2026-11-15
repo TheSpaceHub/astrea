@@ -1,7 +1,7 @@
 """Earth -> Moon transfer solver behind `trajectory.compute`.
 
 Delegates to `targeting.solve`: launch window nearest the requested departure, parking orbit,
-translunar leg integrated under Earth + Moon gravity with the TLI burn targeted so the lunar
+translunar leg integrated under Earth + Moon gravity with the TLI burn targeted (B-plane, damped least squares) so the lunar
 orbit passes over the landing site, LOI, the lunar orbit, and a guided descent ending on the
 site. The Moon comes from `bodies` (DE440). See targeting.py for the model and its limits.
 
@@ -19,7 +19,7 @@ from ..models import TrajectoryEvent, TrajectoryPoint
 from . import targeting
 from .spacecraft import Spacecraft
 
-SOLVER = "dop853+newton-targeting"
+SOLVER = "dop853+bplane-lm"
 
 
 @dataclass(frozen=True)
