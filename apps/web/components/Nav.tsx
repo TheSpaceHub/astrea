@@ -26,9 +26,6 @@ export function Nav() {
         >
           Moon
         </Link>
-        <Link href="/moon" className={pathname === "/moon" ? "nav-link active" : "nav-link"}>
-          Orbit &amp; Phases
-        </Link>
         <Link
           href="/spacecraft"
           className={pathname === "/spacecraft" || vehicleModalOpen ? "nav-link active" : "nav-link"}
