@@ -313,14 +313,152 @@ g_N = \frac{G - 128}{127} \times 0.8 \\
             </div>
           </details>
 
-          <details id="horizon-occlusion" className="learn-topic">
+          <details id="viability-params" className="learn-topic">
             <summary className="learn-topic-summary">
               <span className="learn-topic-number">02</span>
+              <span className="learn-topic-label"><strong>Site viability: Sun, comms, slope &amp; roughness</strong><small>The four environmental metrics evaluated at every site</small></span>
+              <span className="learn-topic-toggle" aria-hidden="true"></span>
+            </summary>
+            <div className="learn-topic-content">
+              <h2>2. Site viability: sunlight, comms, slope, and roughness</h2>
+              <p className="learn-plain">To know whether a landing site is safe and useful, the app checks four things: how long the Sun disappears, how long Earth is out of sight, how steep the ground is, and how bumpy the surface is.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
+              <p>
+                Every candidate landing site is evaluated across four physical dimensions during the
+                chosen stay window:
+              </p>
+              <ul>
+                <li><strong>Sunlight (power):</strong> measures both average solar illumination and the <strong>longest continuous darkness gap</strong> (<code>maxDarkGapHours</code>), which determines whether solar-powered landers can keep batteries charged and electronics warm.</li>
+                <li><strong>Comms (Earth visibility):</strong> measures direct line-of-sight to Earth and the <strong>longest continuous radio blackout</strong> (<code>maxNoEarthGapHours</code>) when Earth dips below the local horizon or is blocked by terrain.</li>
+                <li><strong>Slope:</strong> measures the steepest terrain tilt inside the landing circle (<code>slopeWorstDeg</code>) from local elevation gradients, because excessive tilt risks tipping the lander on touchdown.</li>
+                <li><strong>Roughness:</strong> measures small-scale surface unevenness (<code>roughnessWorstM</code>), defined as the root-mean-square (RMS) height variation around the local best-fit plane in meters:</li>
+              </ul>
+              <MathBlock tex={String.raw`\text{roughness}_{\text{RMS}} = \sqrt{\frac{1}{N} \sum_{k=1}^{N} \left(h_k - h_{\text{plane}}(E_k, N_k)\right)^2}`} />
+              <p>
+                Sunlight and comms vary with the date and lunar libration, while slope and roughness
+                are fixed properties of the terrain around the target coordinates.
+              </p>
+                </div>
+              </details>
+            </div>
+          </details>
+
+          <details id="lander-feasibility" className="learn-topic">
+            <summary className="learn-topic-summary">
+              <span className="learn-topic-number">03</span>
+              <span className="learn-topic-label"><strong>Lander limits &amp; landing feasibility</strong><small>How spacecraft tolerances turn site metrics into a viability score</small></span>
+              <span className="learn-topic-toggle" aria-hidden="true"></span>
+            </summary>
+            <div className="learn-topic-content">
+              <h2>3. Lander limits and landing feasibility</h2>
+              <p className="learn-plain">A site is only viable if your specific lander can survive it. The app compares the site&apos;s worst conditions against your spacecraft&apos;s limits—like max tilt, ground bumps, battery life, and landing precision—to calculate whether a touchdown is feasible.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
+              <p>
+                Each spacecraft profile defines five engineering limits that directly govern landing
+                feasibility at a site:
+              </p>
+              <ul>
+                <li><code>maxLandingSlopeDeg</code> — steepest terrain angle the lander legs can tolerate (default 15°).</li>
+                <li><code>maxRoughnessM</code> — maximum RMS surface bumpiness the lander can clear (default 0.5 m).</li>
+                <li><code>batteryAutonomyHours</code> — maximum continuous darkness the batteries can survive (default 72 h).</li>
+                <li><code>maxCommsOutageHours</code> — longest acceptable Earth radio blackout (default 6 h).</li>
+                <li><code>landingAccuracyM</code> — dispersion radius around the target where worst-case slope and roughness are sampled (default 100 m).</li>
+              </ul>
+              <p>
+                First, the evaluator runs a <strong>hard gate check</strong>: if any worst-case site
+                measurement <MathInline tex="w_i" /> exceeds the lander&apos;s limit <MathInline tex="L_i" />, that gate fails and the site is
+                marked unsuitable (<MathInline tex="\text{viability} = 0" />). If all four gates pass,
+                each factor receives a 0–100 margin score:
+              </p>
+              <MathBlock tex={String.raw`\text{score}_i = \operatorname{clamp}\!\left(\left(1 - \frac{w_i}{L_i}\right) \times 100,\; 0,\; 100\right)`} />
+              <p>
+                The four factor scores are combined with a <strong>weighted geometric mean</strong> (with
+                equal default weights <MathInline tex="w_i = 0.25" />), so a tight bottleneck in any single
+                constraint pulls down the overall viability rather than being masked by the other three:
+              </p>
+              <MathBlock tex={String.raw`\text{viability} = 100 \exp\!\left(\frac{\sum_i w_i \ln(\text{score}_i / 100)}{\sum_i w_i}\right), \qquad \text{risk} = 100 - \text{viability}`} />
+                </div>
+              </details>
+            </div>
+          </details>
+
+          <details id="scores" className="learn-topic">
+            <summary className="learn-topic-summary">
+              <span className="learn-topic-number">04</span>
+              <span className="learn-topic-label"><strong>Global suitability score &amp; globe overlays</strong><small>Weighted global calculation, smoothstep, and 3D map layers</small></span>
+              <span className="learn-topic-toggle" aria-hidden="true"></span>
+            </summary>
+            <div className="learn-topic-content">
+              <h2>4. Global suitability score and 3D map overlays</h2>
+              <p className="learn-plain">Each site gets a global score from 0 to 100 that blends sunlight, contact with Earth, slope safety, and fuel cost using fixed weights. Higher is better, and the colored layer on the 3D Moon shows the same idea across the whole surface.</p>
+              <details className="learn-more">
+                <summary className="learn-more-summary">
+                  <span className="learn-more-closed">Read more</span>
+                  <span className="learn-more-open">Show less</span>
+                  <span className="learn-more-chevron" aria-hidden="true"></span>
+                </summary>
+                <div className="learn-more-body">
+              <p>
+                The global suitability card combines four 0–100 scores: illumination, direct Earth
+                communication, slope safety, and velocity cost (<MathInline tex="\Delta v" />). With default weights —30, 25,
+                30, and 15— it computes a weighted average:
+              </p>
+              <MathBlock tex={String.raw`\begin{aligned}
+\text{suitability} &= \frac{\sum_i (\text{score}_i \cdot w_i)}{\sum_i w_i} \\
+\text{risk} &= 1 - \frac{\text{suitability}}{100}
+\end{aligned}`} />
+              <p>
+                Totals of 80+ are low risk; 60–79, moderate; below 60, high. Component updates work
+                like this:
+              </p>
+              <ul>
+                <li><strong>Sun:</strong> 8 stay samples averaged and blended: <MathInline tex="0.55 \times \text{base} + 0.45 \times \text{Sun}\%" />.</li>
+                <li><strong>Earth:</strong> visible-Earth fraction blended 50/50 with base.</li>
+                <li><strong>Slope:</strong> adjusted by <MathInline tex="(\text{maxSlope} - 12^\circ) \times 1.5 \times \max\!\big(0.25,\, (100 - \text{base}) / 30\big)" />.</li>
+                <li><strong>Δv:</strong> subtracts <MathInline tex="25 \times \Delta v\text{ penalty}" /> relative to 384,400 km distance.</li>
+                <li><strong>Long stay:</strong> stays over 14 days at non-polar sites subtract <code>2.2 pts/extra day</code> (capped at 28).</li>
+              </ul>
+              <h3>The 3D globe risk layer</h3>
+              <p>
+                The colored 3D globe overlay combines normalized slope, Earth visibility, and
+                illumination using cubic <MathInline tex="\operatorname{smoothstep}(t) = t^2(3 - 2t)" /> transitions so limb
+                terminators fade smoothly:
+              </p>
+              <MathBlock tex={String.raw`\begin{aligned}
+\text{risk}_{\text{px}} &= \operatorname{clamp}\!\big(0.38\,\text{slope} + 0.32\,(1 - \text{Earth\_vis}) + 0.30\,(1 - \text{illum}),\; 0.05,\; 0.96\big) \\
+S &= \operatorname{smoothstep}(\hat{\mathbf{s}} \cdot \hat{\mathbf{u}}_{\text{subsolar}},\; -0.05,\; 0.28) \\
+\text{illum} &= \operatorname{clamp}\!\big(S \cdot (1 - 0.18\,\text{slope} - 0.32\,\max(0, \text{dark\_pocket})) + 0.05\,\text{polar\_factor},\; 0.04,\; 0.98\big)
+\end{aligned}`} />
+              <p>
+                When LOLA gradients are absent, slope falls back to a procedural pattern; the globe&apos;s
+                &ldquo;elevation&rdquo; color ramp is likewise a synthetic visual composition, whereas
+                the dedicated slope texture and site terrains use real LOLA/NAC data.
+              </p>
+                </div>
+              </details>
+            </div>
+          </details>
+
+          <details id="horizon-occlusion" className="learn-topic">
+            <summary className="learn-topic-summary">
+              <span className="learn-topic-number">05</span>
               <span className="learn-topic-label"><strong>Real mountain horizons &amp; grazing light</strong><small>360° terrain raymarching and shadows</small></span>
               <span className="learn-topic-toggle" aria-hidden="true"></span>
             </summary>
             <div className="learn-topic-content">
-              <h2>2. Real mountain horizons and grazing-angle lighting</h2>
+              <h2>5. Real mountain horizons and grazing-angle lighting</h2>
               <p className="learn-plain">Near the Moon&apos;s poles the Sun barely skims the horizon, so mountains and crater rims can hide it even when it is technically up. The app pre-computes the skyline around each site to know exactly when it is lit or in shadow.</p>
               <details className="learn-more">
                 <summary className="learn-more-summary">
@@ -360,56 +498,12 @@ g_N = \frac{G - 128}{127} \times 0.8 \\
 
           <details id="stereographic" className="learn-topic">
             <summary className="learn-topic-summary">
-              <span className="learn-topic-number">03</span>
+              <span className="learn-topic-number">06</span>
               <span className="learn-topic-label"><strong>Polar stereographic projection</strong><small>Why the Risk Map avoids polar distortion</small></span>
               <span className="learn-topic-toggle" aria-hidden="true"></span>
             </summary>
             <div className="learn-topic-content">
-              <h2>3. Polar stereographic projection in the Risk Map</h2>
-              <p className="learn-plain">Flat maps stretch the poles badly. For the south pole, the Risk Map uses a view like looking straight down at the pole, so craters keep their shape and every pixel covers the same distance on the ground.</p>
-              <details className="learn-more">
-                <summary className="learn-more-summary">
-                  <span className="learn-more-closed">Read more</span>
-                  <span className="learn-more-open">Show less</span>
-                  <span className="learn-more-chevron" aria-hidden="true"></span>
-                </summary>
-                <div className="learn-more-body">
-              <p>
-                A standard equirectangular map (<code>longitude</code> on X, <code>latitude</code> on Y)
-                stretches the poles into a giant horizontal line, making craters near 85°S–90°S look
-                unrecognizably wide. For the <code>/risk</code> polar survey (covering down to 80°S),
-                the app switches to a <strong>South Polar Stereographic</strong> grid in meters.
-              </p>
-              <p>
-                Imagine placing a flat sheet tangent to the Moon&apos;s South Pole and projecting rays
-                from the North Pole through the surface onto the sheet. Given planar coordinates{" "}
-                <MathInline tex="(x, y)" /> in meters from the South Pole, radial distance is{" "}
-                <MathInline tex="\rho = \sqrt{x^2 + y^2}" />, and the inverse projection recovers exact selenographic
-                latitude and longitude:
-              </p>
-              <MathBlock tex={String.raw`\begin{aligned}
-\rho &= \sqrt{x^2 + y^2} \\
-\varphi &= 2 \arctan\!\left(\frac{\rho}{2 R_{\text{moon}}}\right) - \frac{\pi}{2} \\
-\lambda &= \operatorname{atan2}(x, y)
-\end{aligned}`} />
-              <p>
-                Stereographic projection is <em>conformal</em> (it preserves local angles and crater
-                shapes) and keeps pixel spacing uniform in meters across the entire polar cap, which
-                is essential for sampling circular landing footprints accurately.
-              </p>
-                </div>
-              </details>
-            </div>
-          </details>
-
-          <details id="scores" className="learn-topic">
-            <summary className="learn-topic-summary">
-              <span className="learn-topic-number">04</span>
-              <span className="learn-topic-label"><strong>Site suitability &amp; globe overlays</strong><small>Weighted scores, smoothstep, and synthetic vs. LOLA layers</small></span>
-              <span className="learn-topic-toggle" aria-hidden="true"></span>
-            </summary>
-            <div className="learn-topic-content">
-              <h2>4. Site scoring and 3D map overlays</h2>
+              <h2>6. Polar stereographic projection in the Risk Map</h2>
               <p className="learn-plain">Each site gets a score from 0 to 100 that mixes sunlight, contact with Earth, slope safety and fuel cost. Higher is better, and the colored layer on the 3D Moon shows the same idea across the whole surface.</p>
               <details className="learn-more">
                 <summary className="learn-more-summary">
@@ -461,12 +555,12 @@ S &= \operatorname{smoothstep}(\hat{\mathbf{s}} \cdot \hat{\mathbf{u}}_{\text{su
 
           <details id="vehicle" className="learn-topic">
             <summary className="learn-topic-summary">
-              <span className="learn-topic-number">05</span>
+              <span className="learn-topic-number">07</span>
               <span className="learn-topic-label"><strong>Propellant, Tsiolkovsky &amp; TWR</strong><small>How much fuel a spacecraft needs for Δv</small></span>
               <span className="learn-topic-toggle" aria-hidden="true"></span>
             </summary>
             <div className="learn-topic-content">
-              <h2>5. Propellant and vehicle capacity</h2>
+              <h2>7. Propellant and vehicle capacity</h2>
               <p className="learn-plain">The more speed change a mission needs, the much more fuel it takes: that is the rocket equation. The app uses it to check whether your spacecraft carries enough propellant and has enough thrust to lift off.</p>
               <details className="learn-more">
                 <summary className="learn-more-summary">
@@ -505,12 +599,12 @@ m_{\text{prop}} &= m_0 - m_f \\
 
           <details id="safety-margins" className="learn-topic">
             <summary className="learn-topic-summary">
-              <span className="learn-topic-number">06</span>
+              <span className="learn-topic-number">08</span>
               <span className="learn-topic-label"><strong>Mission safety margins</strong><small>Comparing worst-case streaks against vehicle limits</small></span>
               <span className="learn-topic-toggle" aria-hidden="true"></span>
             </summary>
             <div className="learn-topic-content">
-              <h2>6. Mission safety margins</h2>
+              <h2>8. Mission safety margins</h2>
               <p className="learn-plain">A site can look great on average and still be risky if one long night or one long radio blackout drains the lander. The app checks the worst stretch of each risk against what your spacecraft can handle and shows how much room is left.</p>
               <details className="learn-more">
                 <summary className="learn-more-summary">
@@ -655,7 +749,7 @@ r_{\text{Moon}}      &= 385{,}000.56 - 20{,}905.36\cos(M) - 3{,}699.11\cos(2D - 
             </summary>
             <div className="learn-topic-content">
               <h2>3. Transit physics: from vis-viva to 3 bodies</h2>
-              <p className="learn-plain">Getting to the Moon is not only about Earth&apos;s gravity: the Moon pulls on the spacecraft too. The simulation includes both pulls at once, so the path to the Moon is realistic and not a simple ellipse.</p>
+              <p className="learn-plain">Getting to the Moon is not only about Earth&apos;s gravity: the Moon pulls on the spacecraft too, so a real path is not a simple ellipse. In theory this is solved with three-body physics, though in this app we rely directly on NASA&apos;s data instead of computing the full three-body problem from scratch.</p>
               <details className="learn-more">
                 <summary className="learn-more-summary">
                   <span className="learn-more-closed">Read more</span>
@@ -673,17 +767,23 @@ v^2 &= \mu_E \left(\frac{2}{r} - \frac{1}{a}\right) \\
 \Delta v_{\text{dep}} &\approx v_{\text{transfer}}(\text{perigee}) - v_{\text{circular}}
 \end{aligned}`} />
               <p>
-                Once the spacecraft approaches the Moon (~66,100 km Hill/SOI region), Earth&apos;s
-                two-body ellipse breaks down. The trajectory solver integrates the restricted
-                three-body equations of motion in an Earth-centered frame:
+                Once a spacecraft approaches the Moon (~66,100 km Hill/SOI region), Earth&apos;s
+                two-body ellipse breaks down. In astrodynamics, an Earth-centered trajectory obeys the
+                restricted three-body equations of motion:
               </p>
               <MathBlock tex={String.raw`\mathbf{a} = -\mu_E \frac{\mathbf{r}}{\lVert\mathbf{r}\rVert^3} + \mu_L \left( \frac{\mathbf{r}_L - \mathbf{r}}{\lVert\mathbf{r}_L - \mathbf{r}\rVert^3} - \frac{\mathbf{r}_L}{\lVert\mathbf{r}_L\rVert^3} \right)`} />
               <p>
                 Here <MathInline tex="\mathbf{r}" /> is the spacecraft&apos;s position and <MathInline tex="\mathbf{r}_L" /> is the
-                Moon&apos;s position. Why does the extra <strong>indirect term</strong>{" "}
-                <MathInline tex="-\mathbf{r}_L / \lVert\mathbf{r}_L\rVert^3" /> appear? Because our coordinate origin is attached to Earth,
-                and Earth itself is accelerating toward the Moon under lunar gravity! Subtracting
-                Earth&apos;s acceleration keeps the relative trajectory physically exact.
+                Moon&apos;s position. The extra <strong>indirect term</strong>{" "}
+                <MathInline tex="-\mathbf{r}_L / \lVert\mathbf{r}_L\rVert^3" /> appears because our coordinate origin is attached to Earth,
+                and Earth itself is accelerating toward the Moon under lunar gravity — subtracting
+                Earth&apos;s acceleration keeps the relative motion physically exact.
+              </p>
+              <p>
+                <strong>How this app does it:</strong> rather than running a full three-body mission
+                propagator from scratch, we use <strong>NASA&apos;s data</strong> (JPL DE440 ephemerides
+                and Horizons reference data) for the underlying positions and trajectories, and build the
+                planning and 3D visualization on top of it.
               </p>
                 </div>
               </details>
