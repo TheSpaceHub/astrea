@@ -331,6 +331,20 @@ export default function HomePage() {
   const [bodies, setBodies] = useState<BodiesResponse | null>(null);
 
   const [panelTab, setPanelTab] = useState<PanelTab>("sites");
+  /** Row whose coordinates were just copied (shows "Copied" for a moment). */
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyCoords = (key: string, latDeg: number, lonDeg: number) => {
+    const text = `${latDeg.toFixed(5)}, ${lonDeg.toFixed(5)}`;
+    navigator.clipboard?.writeText(text).then(
+      () => {
+        setCopiedKey(key);
+        if (copiedTimer.current) clearTimeout(copiedTimer.current);
+        copiedTimer.current = setTimeout(() => setCopiedKey(null), 1400);
+      },
+      () => undefined,
+    );
+  };
   const [panelOpen, setPanelOpen] = useState(true);
   /** The landing-site list is collapsed by default; the header toggles it. */
   const [sitesOpen, setSitesOpen] = useState(false);
@@ -1319,11 +1333,24 @@ export default function HomePage() {
                   {rankedSites.slice(0, 10).map(({ site: s, risk, live }, idx) => (
                     <div
                       key={s.id}
-                      className={`hud-site-row ${s.id === site.id ? "selected" : ""}`}
-                      title={s.name}
+                      className={`hud-site-row hud-site-click ${s.id === site.id ? "selected" : ""}`}
+                      title={`${s.name} · click to select and copy coordinates`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        setSiteId(s.id);
+                        copyCoords(s.id, s.latDeg, s.lonDeg);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSiteId(s.id);
+                          copyCoords(s.id, s.latDeg, s.lonDeg);
+                        }
+                      }}
                     >
                       <span className="hud-rank">{String(idx + 1).padStart(2, "0")}</span>
-                      <span className="hud-site-name">{s.name}</span>
+                      <span className="hud-site-name">{copiedKey === s.id ? "Coordinates copied" : s.name}</span>
                       <span
                         className={`hud-score ${live ? "" : "estimate"}`}
                         style={{ color: getScoreStroke(risk.viability, risk.suitable) }}
@@ -1505,11 +1532,26 @@ export default function HomePage() {
                       return (
                         <div
                           key={`${t.site.latDeg},${t.site.lonDeg}`}
-                          className={`hud-site-row hud-best-row ${selected ? "selected" : ""}`}
-                          title={formatLatLon(t.site.latDeg, t.site.lonDeg)}
+                          className={`hud-site-row hud-best-row hud-site-click ${selected ? "selected" : ""}`}
+                          title={`${formatLatLon(t.site.latDeg, t.site.lonDeg)} · click to select and copy coordinates`}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => {
+                            selectPoint(t.site);
+                            copyCoords(`best-${idx}`, t.site.latDeg, t.site.lonDeg);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              selectPoint(t.site);
+                              copyCoords(`best-${idx}`, t.site.latDeg, t.site.lonDeg);
+                            }
+                          }}
                         >
                           <span className="hud-rank">{String(idx + 1).padStart(2, "0")}</span>
-                          <span className="hud-site-name">{formatLatLon(t.site.latDeg, t.site.lonDeg)}</span>
+                          <span className="hud-site-name">
+                            {copiedKey === `best-${idx}` ? "Copied" : formatLatLon(t.site.latDeg, t.site.lonDeg)}
+                          </span>
                           <span className="hud-best-metrics">
                             {t.viability != null ? (
                               <span

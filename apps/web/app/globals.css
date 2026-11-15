@@ -3954,3 +3954,7 @@ input[type="range"].dock-scrubber {
 .compare-panel .cmp-table col.cmp-col-label {
   width: 130px;
 }
+
+/* Site lists: a row click selects the site and copies its coordinates */
+.hud-site-click { cursor: pointer; }
+.hud-site-click:focus-visible { outline: 1px solid rgba(255, 255, 255, 0.5); outline-offset: -1px; }
