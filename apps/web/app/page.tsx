@@ -32,6 +32,7 @@ import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import { SpaceScene } from "@/components/scenes";
 import { MissionCheck } from "@/components/MissionCheck";
+import { COMPARE_COLORS, COMPARE_MAX, CompareDock, type CompareSite } from "@/components/CompareDock";
 import { landingLimitsFromMission, MISSION_DEFAULT } from "@/lib/mission";
 import { getCachedScore, saveScore, scoreKey, type ScoreMission } from "@/lib/live-score-cache";
 import { skyAt } from "@/lib/mission-store";
@@ -42,7 +43,6 @@ import {
   FIXED_LAUNCH_SITE,
   LIVE_METRIC_GRADIENT_CSS,
   RISK_LAYER_OPTIONS,
-  SITE_CATEGORY_LABELS,
   type RiskLayerMeta,
   computeSiteScore,
 } from "@/lib/mission-data";
@@ -53,7 +53,6 @@ type PanelTab = "sites" | "risk";
 const toLocalInput = (utc: string) => utc.slice(0, 16);
 const fromLocalInput = (v: string) => `${v.length === 16 ? v : v.slice(0, 16)}:00Z`;
 
-type CategoryFilter = "all" | Site["category"];
 
 const SHORT_LAYER_LABELS: Record<Layer["id"], string> = {
   risk: "Risk",
@@ -354,7 +353,6 @@ export default function HomePage() {
 
   const [panelTab, setPanelTab] = useState<PanelTab>("sites");
   const [panelOpen, setPanelOpen] = useState(true);
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
 
   // Launch & camera state
   const [preparingLaunch, setPreparingLaunch] = useState(false);
@@ -789,15 +787,20 @@ export default function HomePage() {
     if (mapInFlightRef.current !== null) return;
 
     const requestKey = missionMapKey;
+    // Long term: the battery / comms limits are for one stay; over 18.6 years the longest darkness
+    // and blackout exceed them almost everywhere, which left no passing cells. There only the slope
+    // limit filters, and sites are ranked by the cycle averages.
     const common = {
       layer: "pass",
       top: 20,
       maxImageWidth: 2048,
-      constraints: {
-        maxDarkHours: landingLimits.batteryAutonomyHours,
-        maxBlackoutHours: landingLimits.maxCommsOutageHours,
-        maxSlopeDeg: landingLimits.maxLandingSlopeDeg,
-      },
+      constraints: longTermAnalysis
+        ? { maxSlopeDeg: landingLimits.maxLandingSlopeDeg }
+        : {
+            maxDarkHours: landingLimits.batteryAutonomyHours,
+            maxBlackoutHours: landingLimits.maxCommsOutageHours,
+            maxSlopeDeg: landingLimits.maxLandingSlopeDeg,
+          },
     } as const;
     const request = () =>
       longTermAnalysis
@@ -884,10 +887,7 @@ export default function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [landingLimits, site.id, displayedRisk, apiRisk, scoreMission, savedScores]);
 
-  const rankedSites = useMemo(() => {
-    if (categoryFilter === "all") return allRankedSites;
-    return allRankedSites.filter((item) => item.site.category === categoryFilter);
-  }, [allRankedSites, categoryFilter]);
+  const rankedSites = allRankedSites;
 
   const autoFocus: SpaceCameraFocus = launched
     ? progress >= 0.44
@@ -997,6 +997,37 @@ export default function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLaunchPending, trajLoading, traj, twrInvalid]);
 
+  // ---- Site comparison (dock at the bottom; colours match the rings on the Moon) ----
+  const [compare, setCompare] = useState<CompareSite[]>([]);
+  const siteKey = `${site.latDeg.toFixed(5)},${site.lonDeg.toFixed(5)}`;
+  const inCompare = compare.some((c) => c.key === siteKey);
+  function addToCompare() {
+    if (inCompare || compare.length >= COMPARE_MAX) return;
+    const used = new Set(compare.map((c) => c.color));
+    const color = COMPARE_COLORS.find((c) => !used.has(c)) ?? COMPARE_COLORS[0];
+    const name = site.id === "custom" ? formatLatLon(site.latDeg, site.lonDeg) : site.name;
+    setCompare((cs) => [...cs, { key: siteKey, name, latDeg: site.latDeg, lonDeg: site.lonDeg, color }]);
+  }
+  // Viability per compared site: live for the selected site or a cached live score, else the estimate.
+  const compareRisk = useMemo(() => {
+    const out: Record<string, { value: number; live: boolean }> = {};
+    for (const c of compare) {
+      if (c.key === siteKey) {
+        if (!riskScoring) out[c.key] = { value: displayedRisk.viability, live: Boolean(apiRisk && !apiRisk.placeholder) };
+        continue;
+      }
+      const p = { latDeg: c.latDeg, lonDeg: c.lonDeg };
+      const saved = api.mock ? undefined : getCachedScore(scoreKey(p, scoreMission));
+      const cat = sites.find((x) => Math.abs(x.latDeg - c.latDeg) < 1e-6 && Math.abs(x.lonDeg - c.lonDeg) < 1e-6);
+      out[c.key] = saved
+        ? { value: saved.risk.viability, live: true }
+        : { value: scoreLandingRisk(cat ?? ({ ...site, ...p } as Site), landingLimits).viability, live: false };
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compare, siteKey, riskScoring, displayedRisk, apiRisk, scoreMission, landingLimits, savedScores]);
+  const compareMarkers = useMemo(() => compare.map(({ latDeg, lonDeg, color }) => ({ latDeg, lonDeg, color })), [compare]);
+
   function resetFlight() {
     clearLaunchTimer();
     setPlaying(false);
@@ -1032,6 +1063,7 @@ export default function HomePage() {
           activeLayer={globeLayer}
           layerImageUrl={globeLayerImageUrl}
           layerHighlights={globeHighlights}
+          compareMarkers={compareMarkers}
           subSolar={launched && !afterLanding ? stayMetrics.subSolar : globeSky.subSolar}
           subEarth={launched && !afterLanding ? stayMetrics.subEarth : globeSky.subEarth}
         />
@@ -1205,19 +1237,6 @@ export default function HomePage() {
                   <h3 className="hud-title">
                     Landing sites <span className="hud-count">{rankedSites.length}</span>
                   </h3>
-                  <select
-                    aria-label="Filter category"
-                    className="hud-select"
-                    value={categoryFilter}
-                    onChange={(e) => setCategoryFilter(e.target.value as CategoryFilter)}
-                  >
-                    <option value="all">All ({allRankedSites.length})</option>
-                    {(["artemis_candidate", "apollo", "international", "clps"] as const).map((cat) => (
-                      <option key={cat} value={cat}>
-                        {SITE_CATEGORY_LABELS[cat]}
-                      </option>
-                    ))}
-                  </select>
                 </div>
 
                 <div className="hud-site-list">
@@ -1395,7 +1414,7 @@ export default function HomePage() {
                     >
                       Best sites <span className="hud-count">{missionMap.topSites.length}</span>
                     </h3>
-                    <span className="hud-count">{longTermAnalysis ? "18.6 y average" : "this stay"}</span>
+                    {longTermAnalysis && <span className="hud-count">18.6 y average</span>}
                   </div>
                   <div className="hud-site-list">
                     {missionMap.topSites.map((t, idx) => {
@@ -1542,6 +1561,21 @@ export default function HomePage() {
             <button type="button" className="dock-home-btn" onClick={() => setViewTimeNow(timeline.landingUtc)} title={`Landing ${timeline.landingUtc}`}>
               Landing
             </button>
+            <button
+              type="button"
+              className={`dock-home-btn compare-btn ${compare.length >= COMPARE_MAX && !inCompare ? "full" : ""}`}
+              onClick={addToCompare}
+              aria-pressed={inCompare}
+              title={
+                inCompare
+                  ? "This site is already in the comparison"
+                  : compare.length >= COMPARE_MAX
+                    ? `Up to ${COMPARE_MAX} sites; remove one to add another`
+                    : `Add ${site.name} to the comparison`
+              }
+            >
+              {inCompare ? "Comparing" : "Compare"}
+            </button>
           </div>
 
           {shownTraj && (
@@ -1656,6 +1690,17 @@ export default function HomePage() {
             </div>
           )}
         </div>
+      </div>
+
+      <div className={`compare-wrap ${panelOpen ? "with-panel" : ""}`}>
+        <CompareDock
+          sites={compare}
+          startUtc={stayMetrics.arrivalUtc}
+          days={Math.max(1 / 24, stayMetrics.stayDays)}
+          slopeDeg={landingLimits.maxLandingSlopeDeg}
+          risk={compareRisk}
+          onRemove={(key) => setCompare((cs) => cs.filter((c) => c.key !== key))}
+        />
       </div>
 
       {/* Bottom-left flight readout while launched: mission clock, velocity, acceleration. */}

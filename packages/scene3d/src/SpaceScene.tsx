@@ -62,6 +62,8 @@ export interface SpaceSceneProps {
   onSelectPoint?: (p: LatLon) => void;
   /** Double-click on the Moon: stand on that point. */
   onStandOnPoint?: (p: LatLon) => void;
+  /** Sites being compared: a coloured ring on the Moon in each one's dock colour. */
+  compareMarkers?: readonly { latDeg: number; lonDeg: number; color: string }[];
   /** "moon" for real Moon view, "earth" for transfer orbit view, "arrival" for translucent landing view. */
   focus?: SpaceCameraFocus;
   /** Fixed Earth launch pad coordinates (defaults to Kennedy Space Center LC-39A). */
@@ -1541,6 +1543,8 @@ interface RealisticBodiesProps {
   selectedPoint?: LatLon | null;
   onSelectPoint?: (p: LatLon) => void;
   onStandOnPoint?: (p: LatLon) => void;
+  /** Sites being compared: a coloured ring on the Moon in each one's dock colour. */
+  compareMarkers?: readonly { latDeg: number; lonDeg: number; color: string }[];
 }
 
 /** Inverse of moonFixedToGroup + latLonToMoonFixed: a point in the Moon group's local space -> lat/lon. */
@@ -1691,6 +1695,7 @@ function RealisticBodies({
   selectedPoint,
   onSelectPoint,
   onStandOnPoint,
+  compareMarkers,
 }: RealisticBodiesProps) {
   const { gl } = useThree();
   const [hoverSiteId, setHoverSiteId] = useState<string | null>(null);
@@ -2022,6 +2027,18 @@ function RealisticBodies({
             </group>
           );
         })}
+        {(compareMarkers ?? []).map((c) => (
+          <group key={`cmp-${c.latDeg},${c.lonDeg}`} position={moonFixedToGroup(latLonToMoonFixed(c.latDeg, c.lonDeg, 4000))}>
+            <mesh>
+              <sphereGeometry args={[0.03, 14, 14]} />
+              <meshBasicMaterial color={c.color} toneMapped={false} />
+            </mesh>
+            <mesh>
+              <sphereGeometry args={[0.06, 16, 16]} />
+              <meshBasicMaterial color={c.color} transparent opacity={0.35} depthWrite={false} toneMapped={false} />
+            </mesh>
+          </group>
+        ))}
         {selectedPoint && !sites.some((s) => s.id === selectedSiteId) && (
           <group position={moonFixedToGroup(latLonToMoonFixed(selectedPoint.latDeg, selectedPoint.lonDeg, 0))}>
             <mesh>
@@ -2079,6 +2096,7 @@ export function SpaceScene({
   activeLayer = "none",
   layerImageUrl = null,
   layerHighlights,
+  compareMarkers,
   showGrid = false,
   subSolar = null,
   subEarth = null,
@@ -2603,6 +2621,7 @@ export function SpaceScene({
         selectedPoint={selectedPoint}
         onSelectPoint={onSelectPoint}
         onStandOnPoint={onStandOnPoint}
+        compareMarkers={compareMarkers}
       />
 
       {/* Transfer Trajectory (velocity-proportional dashed path + zero-alloc gold traveled arc) */}
