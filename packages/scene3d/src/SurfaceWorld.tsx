@@ -6,11 +6,11 @@
  * own DEMs: the LROC NAC DTM at Apollo 17, the Site 04 DTM at Esqueleton Point, and the
  * global LOLA raster everywhere else. Sun and Earth sit where the ephemeris samples say.
  */
-import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Html, Line, useTexture } from "@react-three/drei";
+import { Line, useTexture } from "@react-three/drei";
 import {
-  BufferGeometry, ClampToEdgeWrapping, Color, DataTexture, Float32BufferAttribute, Group,
+  AdditiveBlending, BackSide, BufferGeometry, CanvasTexture, ClampToEdgeWrapping, Color, DataTexture, Float32BufferAttribute, Group,
   InstancedMesh, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, MeshStandardMaterial,
   NoColorSpace, NormalBlending, Object3D, PlaneGeometry, RGBAFormat, RepeatWrapping, SRGBColorSpace,
   ShaderMaterial, SphereGeometry, UnsignedByteType, Vector2, type Texture,
@@ -635,34 +635,41 @@ function LunarRocks({ tile, latDeg, lonDeg }: { tile: TerrainTile; latDeg: numbe
   return <primitive object={instanced} />;
 }
 
-function Earth({ position }: { position: Vec3 }) {
+function Earth({ position, sunDir }: { position: Vec3; sunDir: Vec3 }) {
   const earth = useTexture("/textures/earth-clouds-nasa.jpg");
   earth.colorSpace = SRGBColorSpace;
   const group = useRef<Group>(null);
+  const atmoUniforms = useMemo(
+    () => ({ uSunDir: { value: [...sunDir] as Vec3 } }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  useEffect(() => {
+    atmoUniforms.uSunDir.value = [...sunDir];
+  }, [atmoUniforms, sunDir]);
   useFrame(() => {
     if (!group.current) return;
     group.current.rotation.y = ((Date.now() / 86_400_000) * Math.PI * 2) % (Math.PI * 2);
   });
   return (
     <group ref={group} position={position}>
-      <mesh renderOrder={1}>
+      <mesh>
         <sphereGeometry args={[SKY_M * 0.0166, 48, 32]} />
         <meshStandardMaterial
           map={earth}
-          emissive="#1a2a44"
-          emissiveMap={earth}
-          emissiveIntensity={0.22}
-          roughness={1}
-          depthWrite={false}
+          roughness={0.95}
         />
       </mesh>
-      <mesh scale={1.035} renderOrder={2}>
+      <mesh scale={1.055}>
         <sphereGeometry args={[SKY_M * 0.0166, 48, 32]} />
         <shaderMaterial
           transparent
           depthWrite={false}
-          vertexShader="varying vec3 n; varying vec3 v; void main(){ vec4 p=modelViewMatrix*vec4(position,1.0); n=normalize(normalMatrix*normal); v=normalize(-p.xyz); gl_Position=projectionMatrix*p; }"
-          fragmentShader="varying vec3 n; varying vec3 v; void main(){ float r=pow(1.0-max(dot(normalize(n),normalize(v)),0.0),3.0); gl_FragColor=vec4(0.18,0.5,1.0,r*0.52); }"
+          side={BackSide}
+          blending={AdditiveBlending}
+          uniforms={atmoUniforms}
+          vertexShader="varying vec3 wn; varying vec3 vn; varying vec3 vv; void main(){ vec4 p=modelViewMatrix*vec4(position,1.0); wn=normalize(mat3(modelMatrix)*normal); vn=normalize(normalMatrix*normal); vv=normalize(-p.xyz); gl_Position=projectionMatrix*p; }"
+          fragmentShader="uniform vec3 uSunDir; varying vec3 wn; varying vec3 vn; varying vec3 vv; void main(){ float rim=pow(clamp(0.65-dot(-normalize(vn),normalize(vv)),0.0,1.0),3.2); float day=smoothstep(-0.2,0.45,dot(normalize(wn),normalize(uSunDir))); gl_FragColor=vec4(0.22,0.55,1.0,rim*day*0.55); }"
         />
       </mesh>
     </group>
@@ -671,22 +678,35 @@ function Earth({ position }: { position: Vec3 }) {
 
 /* ---------- sky guides: horizon, paths, projection lines, labels ---------- */
 
-const LABEL_STYLE: CSSProperties = {
-  fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif",
-  fontVariantNumeric: "tabular-nums",
-  fontSize: 11,
-  letterSpacing: "0.08em",
-  lineHeight: 1.25,
-  whiteSpace: "nowrap",
-  padding: "3px 7px",
-  background: "rgba(14,15,18,0.62)",
-  border: "1px solid rgba(255,255,255,0.18)",
-  pointerEvents: "none",
-  userSelect: "none",
-  transform: "translate(14px, -50%)",
-};
-
 const fmtSigned = (v: number) => `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(1)}°`;
+
+function drawLabelBox(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "rgba(14, 15, 18, 0.72)";
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, w - 2, h - 2);
+}
+
+function makeCardinalTexture(label: string): CanvasTexture {
+  const w = 64;
+  const h = 52;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+  drawLabelBox(ctx, w, h);
+  ctx.fillStyle = "#e4e7ee";
+  ctx.font = "700 24px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, w / 2, h / 2 + 1);
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  tex.minFilter = LinearFilter;
+  return tex;
+}
 
 function unwrapAz(prev: number, next: number) {
   let d = next - prev;
@@ -734,23 +754,90 @@ function ProjectionLine({ azDeg, elDeg, color }: { azDeg: number; elDeg: number;
 
 function BodyLabel({ name, azDeg, elDeg, color, visible }: { name: string; azDeg: number; elDeg: number; color: string; visible: boolean }) {
   const position = skyPoint(azDeg, Math.max(elDeg, 0.6), GUIDE_M);
+  const line1 = `${name} ${fmtSigned(elDeg)}`;
+  const line2 = `AZ ${azDeg.toFixed(1)}°${visible ? "" : " · BELOW HORIZON"}`;
+
+  const { canvas, tex } = useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 96;
+    const t = new CanvasTexture(c);
+    t.colorSpace = SRGBColorSpace;
+    t.minFilter = LinearFilter;
+    return { canvas: c, tex: t };
+  }, []);
+
+  useEffect(() => () => tex.dispose(), [tex]);
+
+  const widthFrac = useMemo(() => {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return 0.25;
+    ctx.font = "700 24px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+    const w1 = ctx.measureText(line1).width;
+    ctx.font = "500 20px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+    const w2 = ctx.measureText(line2).width;
+    const boxW = Math.min(canvas.width, Math.max(w1, w2) + 32);
+    const boxH = canvas.height;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "rgba(14, 15, 18, 0.72)";
+    ctx.fillRect(16, 0, boxW - 16, boxH);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(17, 1, boxW - 18, boxH - 2);
+    ctx.globalAlpha = visible ? 1 : 0.62;
+    ctx.fillStyle = color;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.font = "700 24px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+    ctx.fillText(line1, 30, 18);
+    ctx.globalAlpha = visible ? 0.78 : 0.48;
+    ctx.font = "500 20px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+    ctx.fillText(line2, 30, 52);
+    ctx.globalAlpha = 1;
+    tex.needsUpdate = true;
+    return boxW / canvas.width;
+  }, [canvas, tex, line1, line2, color, visible]);
+
+  const h = 0.052;
+  const w = h * (canvas.width / canvas.height);
+  void widthFrac;
   return (
-    <Html position={position} zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
-      <div style={{ ...LABEL_STYLE, color, opacity: visible ? 1 : 0.62 }}>
-        <div style={{ fontWeight: 700 }}>{name} {fmtSigned(elDeg)}</div>
-        <div style={{ opacity: 0.75, fontSize: 10 }}>AZ {azDeg.toFixed(1)}°{visible ? "" : " · BELOW HORIZON"}</div>
-      </div>
-    </Html>
+    <sprite position={position} center={[0, 0.5]} scale={[w, h, 1]} renderOrder={10}>
+      <spriteMaterial map={tex} transparent depthTest={false} depthWrite={false} sizeAttenuation={false} />
+    </sprite>
   );
 }
 
-function SkyGuides({ sample, samples }: { sample: EphemerisSample; samples: EphemerisSample[] }) {
-  const index = Math.max(0, samples.findIndex((s) => s.utc === sample.utc));
+const CARDINALS: [string, number][] = [["N", 0], ["E", 90], ["S", 180], ["W", 270]];
+
+const CardinalLabels = memo(function CardinalLabels() {
+  const textures = useMemo(() => CARDINALS.map(([label]) => makeCardinalTexture(label)), []);
+  useEffect(() => () => textures.forEach((t) => t.dispose()), [textures]);
+  const h = 0.032;
+  const w = h * (64 / 52);
+  return (
+    <>
+      {CARDINALS.map(([label, az], idx) => (
+        <sprite key={label} position={skyPoint(az, 0.35, GUIDE_M)} scale={[w, h, 1]} renderOrder={9}>
+          <spriteMaterial map={textures[idx]} transparent depthTest={false} depthWrite={false} sizeAttenuation={false} />
+        </sprite>
+      ))}
+    </>
+  );
+});
+
+const SkyGuides = memo(function SkyGuides({ sample, samples }: { sample: EphemerisSample; samples: EphemerisSample[] }) {
   const halfSpan = 15 * 86_400_000;
+  // Recompute body paths only when `samples` changes (or if a multi-month array is scrubbed across windows).
+  const totalSpanMs = samples.length > 1
+    ? Math.abs(Date.parse(samples[samples.length - 1].utc) - Date.parse(samples[0].utc))
+    : 0;
+  const pathAnchorIndex = totalSpanMs <= halfSpan * 2
+    ? Math.floor(samples.length / 2)
+    : Math.max(0, samples.findIndex((s) => s.utc === sample.utc));
   const horizon = useMemo(() => Array.from({ length: 181 }, (_, k) => skyPoint(k * 2, 0, GUIDE_M)), []);
-  const sunPath = useMemo(() => bodyPath(samples, index, "sun", halfSpan), [samples, index, halfSpan]);
-  const earthPath = useMemo(() => bodyPath(samples, index, "earth", halfSpan), [samples, index, halfSpan]);
-  const cardinals: [string, number][] = [["N", 0], ["E", 90], ["S", 180], ["W", 270]];
+  const sunPath = useMemo(() => bodyPath(samples, pathAnchorIndex, "sun", halfSpan), [samples, pathAnchorIndex, halfSpan]);
+  const earthPath = useMemo(() => bodyPath(samples, pathAnchorIndex, "earth", halfSpan), [samples, pathAnchorIndex, halfSpan]);
   return (
     <group renderOrder={2}>
       <Line points={horizon} color="#d8dde6" lineWidth={1} transparent opacity={0.4} depthWrite={false} />
@@ -758,16 +845,12 @@ function SkyGuides({ sample, samples }: { sample: EphemerisSample; samples: Ephe
       {earthPath.length > 1 && <Line points={earthPath} color="#8fc0ff" lineWidth={1} transparent opacity={0.5} depthWrite={false} />}
       <ProjectionLine azDeg={sample.sun.azDeg} elDeg={sample.sun.elDeg} color="#ffcf7a" />
       <ProjectionLine azDeg={sample.earth.azDeg} elDeg={sample.earth.elDeg} color="#8fc0ff" />
-      {cardinals.map(([label, az]) => (
-        <Html key={label} position={skyPoint(az, 0.35, GUIDE_M)} center zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
-          <div style={{ ...LABEL_STYLE, transform: "none", color: "#e4e7ee", padding: "1px 5px", fontWeight: 700 }}>{label}</div>
-        </Html>
-      ))}
+      <CardinalLabels />
       <BodyLabel name="SUN" azDeg={sample.sun.azDeg} elDeg={sample.sun.elDeg} color="#ffd88f" visible={sample.sun.visible} />
       <BodyLabel name="EARTH" azDeg={sample.earth.azDeg} elDeg={sample.earth.elDeg} color="#a9d0ff" visible={sample.earth.visible} />
     </group>
   );
-}
+});
 
 /* ---------- touchdown dust: ballistic regolith in 1/6 g, no air drag ---------- */
 
@@ -929,7 +1012,9 @@ export function SurfaceWorld({
   const sunUp = sample ? sample.sun.elDeg > -0.27 : true;
   const sunFadeT = Math.max(0, Math.min(1, (sunElDeg + 0.27) / 4.27));
   const sunFade = sunFadeT * sunFadeT * (3 - 2 * sunFadeT);
-  const earthUp = sample ? sample.earth.elDeg > 0 : true;
+  // Same truth as the telemetry: Earth counts as up only above the terrain skyline (which includes ridges
+  // up to 150 km away, beyond the drawn terrain), so it is never drawn floating above a ridge that hides it.
+  const earthUp = sample ? sample.earth.visible && sample.earth.elDeg > -5 : true;
   const sunRadius = SKY_M * 0.00465;
   const sunSprite = useMemo(() => createSunSprite(), []);
   const isMobile = useMemo(() => isMobileDevice(), []);
@@ -955,7 +1040,12 @@ export function SurfaceWorld({
       {sunUp && <AstronautShadow sunAzDeg={sunAzDeg} />}
       <primitive object={sunSprite} position={sun} scale={(2 * sunRadius) / SUN_CORE_FRACTION} />
       <Suspense fallback={null}>
-        <Earth position={earth} />
+        {earthUp && (
+          <Earth
+            position={earth}
+            sunDir={[sun[0] - earth[0], sun[1] - earth[1], sun[2] - earth[2]]}
+          />
+        )}
       </Suspense>
       {skyGuides && sample && samples && samples.length > 0 && <SkyGuides sample={sample} samples={samples} />}
     </>

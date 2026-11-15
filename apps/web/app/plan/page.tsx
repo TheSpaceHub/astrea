@@ -136,7 +136,8 @@ export default function PlanPage() {
 
   useEffect(() => {
     if (!arrived || !launched || !traj) return;
-    const id = window.setTimeout(goToSurface, 1200);
+    // Leave time for the touchdown smoke to play before switching to the surface view.
+    const id = window.setTimeout(goToSurface, 3200);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrived, launched, traj]);
