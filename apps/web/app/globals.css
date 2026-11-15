@@ -171,6 +171,21 @@ nav.side-nav.floating .nav-main-text {
   border-color: var(--border-active);
 }
 
+/* Count of compared sites on the COMPARE square. */
+.nav-main-btn {
+  position: relative;
+}
+
+.nav-badge {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #fbbf24;
+}
+
 /* LAUNCH during long-term analysis: greyed out, no hover. */
 .nav-main-btn.disabled,
 .nav-main-btn.disabled:hover {
@@ -2204,15 +2219,12 @@ main:has(> .stage) {
 
 /* ---------- Minimal Centered Floating Bottom Dock ---------- */
 /* ---------- Bottom-Left Live Launch Telemetry Visor ---------- */
-/* Flight readout: first item of the comparison row, in the nav column (168px, like the squares),
-   stretched to the table's height. */
+/* Bottom-left flight readout, in the nav column (same left edge and width as the squares). */
 .launch-visor {
-  pointer-events: auto;
-  flex-shrink: 0;
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  position: absolute;
+  left: 32px;
+  bottom: 24px;
+  z-index: 12;
   width: 168px;
   padding: 12px 14px;
   border-radius: 14px;
@@ -3386,6 +3398,16 @@ input[type="range"].dock-scrubber {
     overflow: visible;
     max-height: none;
   }
+  .compare-panel,
+  .compare-panel.with-panel {
+    position: relative;
+    left: auto;
+    top: auto;
+    order: 6;
+    max-width: none;
+    max-height: none;
+    margin: 0 10px 10px;
+  }
   .launch-visor {
     order: 5;
     position: relative;
@@ -3483,105 +3505,115 @@ input[type="range"].dock-scrubber {
   z-index: 3;
 }
 
-/* Compare: dock along the bottom, the button to its right at the table's full height */
-.compare-btn {
+/* Compare: side panel to the right of the nav column, opened from the COMPARE square. */
+/* The time bar and the comparison stack: the panel hangs under the bar, left edges aligned,
+   and may grow wider than the bar without moving it. */
+/* Time bar and comparison share one width (up to 900px, within the space between the nav and
+   the side panel); both edges line up. */
+.time-stack {
+  position: relative;
+  width: min(900px, 100%);
+}
+
+.time-stack > .time-bar {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.time-stack .time-bar-playback {
+  flex: 1;
+  width: auto;
+  min-width: 240px;
+}
+
+.compare-panel {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 12px);
+  z-index: 13;
   pointer-events: auto;
-  align-self: stretch;
-  flex-shrink: 0;
-  min-width: 118px;
-  padding: 9px 20px;
+  /* Exactly the time bar's width. */
+  width: 100%;
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+  padding: 12px 14px 14px;
   border-radius: 14px;
-  background: rgba(8, 11, 18, 0.74);
+  background: rgba(8, 11, 18, 0.86);
   border: 1px solid rgba(255, 255, 255, 0.11);
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
   backdrop-filter: blur(20px) saturate(135%);
   -webkit-backdrop-filter: blur(20px) saturate(135%);
   color: #e8edf3;
+}
+
+
+.compare-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.compare-panel-head h3 {
+  margin: 0 auto 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.compare-add {
+  max-width: 260px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e8edf3;
   font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
-.compare-btn:hover {
-  border-color: rgba(255, 255, 255, 0.24);
-}
-
-.compare-btn[aria-pressed="true"] {
+.compare-add:hover:not(:disabled) {
+  border-color: rgba(251, 191, 36, 0.6);
   color: #fbbf24;
 }
 
-.compare-btn.full {
-  opacity: 0.5;
+.compare-add:disabled {
+  opacity: 0.45;
   cursor: default;
 }
 
-/* Spacer for the flight readout's place when there is no flight (keeps the table at 224px). */
-.compare-spacer {
-  flex-shrink: 0;
-  width: 168px;
-}
-
-/* One margin everywhere: the row starts under the nav squares (32px); 24px between items, to the panel,
-   the bottom edge and between the table and the button. */
-.compare-wrap {
-  position: absolute;
-  bottom: 24px;
-  left: 32px;
-  right: 24px;
-  z-index: 12;
-  display: flex;
-  justify-content: center;
-  align-items: stretch;
-  gap: 24px;
-  pointer-events: none;
-}
-
-.compare-wrap.with-panel {
-  right: 404px;
-}
-
-/* The table always takes all the room between those margins (room reserved for 4 sites). */
-.compare-wrap .compare-dock {
-  flex: 1;
-  min-width: 0;
-}
-
-.compare-wrap .cmp-table {
-  width: 100%;
-  table-layout: fixed;
-}
-
-/* Equal site columns; long names are cut with an ellipsis instead of widening theirs. */
-.compare-wrap .cmp-table th {
-  width: auto;
-  max-width: none;
-}
-
-.compare-wrap .cmp-table th:first-child {
-  width: 130px;
-}
-
-/* Columns without a site yet: one frosted-glass slot over all of them. */
-.compare-wrap .cmp-table th.cmp-slot-cell {
-  position: relative;
+.compare-close {
+  width: 28px;
+  height: 28px;
   padding: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: #e8edf3;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
 }
 
-.cmp-slot {
-  position: absolute;
-  inset: 0 0 0 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+.compare-empty {
+  margin: 4px 0 0;
+  font-size: 12px;
   color: #8a94a6;
-  font-size: 11.5px;
-  font-weight: 500;
+}
+
+/* The table inside the panel: no second frosted box. */
+.compare-panel .compare-dock {
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .compare-dock {
@@ -3713,8 +3745,27 @@ input[type="range"].dock-scrubber {
   height: auto;
 }
 
-/* Landing factors without the pie: the legend rows on their own. */
+/* Landing factors without the pie: the legend rows on their own (dot, name, score). */
 .factor-list {
   flex: none;
   width: 100%;
+}
+
+.factor-list .pie-legend-row {
+  grid-template-columns: 6px minmax(0, 1fr) 32px;
+}
+
+/* Comparison table fills the panel: label column plus equal site columns. */
+.compare-panel .cmp-table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.compare-panel .cmp-table th {
+  width: auto;
+  max-width: none;
+}
+
+.compare-panel .cmp-table col.cmp-col-label {
+  width: 130px;
 }

@@ -52,7 +52,7 @@ export function siteAtPoint(p: LatLon): Site {
   const lon = p.lonDeg.toFixed(3);
   return {
     id: "custom",
-    name: `Custom point ${lat}°, ${lon}°`,
+    name: `${lat}°, ${lon}°`,
     category: "custom",
     latDeg: p.latDeg,
     lonDeg: p.lonDeg,

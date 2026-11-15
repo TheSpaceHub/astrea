@@ -292,6 +292,9 @@ export default function HomePage() {
     trajectoryShown,
     setTrajectoryShown,
     longTermAnalysis,
+    compareOpen,
+    setCompareOpen,
+    setCompareCount,
   } = useAppState();
 
   // Heavy per-window queries wait for the trajectory, so they run once on the real landing time
@@ -969,8 +972,9 @@ export default function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLaunchPending, trajLoading, traj, twrInvalid]);
 
-  // ---- Site comparison (dock at the bottom; colours match the rings on the Moon) ----
+  // ---- Site comparison (side panel from the COMPARE nav square; colours match the rings on the Moon) ----
   const [compare, setCompare] = useState<CompareSite[]>([]);
+  useEffect(() => setCompareCount(compare.length), [compare.length, setCompareCount]);
   const siteKey = `${site.latDeg.toFixed(5)},${site.lonDeg.toFixed(5)}`;
   const inCompare = compare.some((c) => c.key === siteKey);
   function addToCompare() {
@@ -1494,6 +1498,7 @@ export default function HomePage() {
 
       {/* Time control, top centre: the view instant; the scrubber plays the flight when a trajectory is shown, the view time otherwise. */}
       <div className={`time-bar-wrap ${panelOpen ? "with-panel" : ""}`}>
+        <div className="time-stack">
         <div className="time-bar" role="group" aria-label="Time control">
           <div className="time-bar-group" title="The instant shown on the globe and on the surface; it does not change any result">
             <label className="dock-window-label" htmlFor="view-time">View</label>
@@ -1624,49 +1629,61 @@ export default function HomePage() {
             </div>
           )}
         </div>
+          {/* Site comparison (COMPARE nav square): directly under the time bar, left edges aligned. */}
+          {compareOpen && (
+            <section className="compare-panel" aria-label="Site comparison">
+              <div className="compare-panel-head">
+                <h3>Compare sites</h3>
+                <button
+                  type="button"
+                  className="compare-add"
+                  onClick={addToCompare}
+                  disabled={inCompare || compare.length >= COMPARE_MAX}
+                  title={
+                    inCompare
+                      ? "This site is already in the comparison"
+                      : compare.length >= COMPARE_MAX
+                        ? `Up to ${COMPARE_MAX} sites; remove one to add another`
+                        : `Add ${site.name} to the comparison`
+                  }
+                >
+                  + Add {site.id === "custom" ? formatLatLon(site.latDeg, site.lonDeg) : site.name}
+                </button>
+                <button type="button" className="compare-close" onClick={() => setCompareOpen(false)} aria-label="Close comparison" title="Close">
+                  ×
+                </button>
+              </div>
+              {compare.length === 0 ? (
+                <p className="compare-empty">Pick a site on the Moon, then add it. Up to {COMPARE_MAX}.</p>
+              ) : (
+                <CompareDock
+                  sites={compare}
+                  startUtc={stayMetrics.arrivalUtc}
+                  days={Math.max(1 / 24, stayMetrics.stayDays)}
+                  slopeDeg={landingLimits.maxLandingSlopeDeg}
+                  risk={compareRisk}
+                  onRemove={(key) => setCompare((cs) => cs.filter((c) => c.key !== key))}
+                />
+              )}
+            </section>
+          )}
+        </div>
       </div>
 
-      <div className={`compare-wrap${panelOpen ? " with-panel" : ""}`}>
-        {/* Flight readout (mission clock, velocity, acceleration) in the nav column, same height
-            as the table; an empty spacer holds its place when there is no flight. */}
-        {liveTelemetry && (launched || preparingLaunch || progress > 0) ? (
-          <aside className="launch-visor" aria-label="Flight readout">
-            <dl className="visor-grid">
-              <dt>Time</dt>
-              <dd>{preparingLaunch && progress === 0 ? "T-00:02" : liveTelemetry.clock}</dd>
-              <dt>Velocity</dt>
-              <dd>{liveTelemetry.velocityKmS.toFixed(2)} km/s</dd>
-              <dt>Acceleration</dt>
-              <dd>{liveTelemetry.accelMS2.toFixed(1)} m/s²</dd>
-            </dl>
-          </aside>
-        ) : (
-          <div className="compare-spacer" aria-hidden="true" />
-        )}
-        <CompareDock
-          sites={compare}
-          startUtc={stayMetrics.arrivalUtc}
-          days={Math.max(1 / 24, stayMetrics.stayDays)}
-          slopeDeg={landingLimits.maxLandingSlopeDeg}
-          risk={compareRisk}
-          onRemove={(key) => setCompare((cs) => cs.filter((c) => c.key !== key))}
-        />
-        <button
-          type="button"
-          className={`compare-btn ${compare.length >= COMPARE_MAX && !inCompare ? "full" : ""}`}
-          onClick={addToCompare}
-          aria-pressed={inCompare}
-          title={
-            inCompare
-              ? "This site is already in the comparison"
-              : compare.length >= COMPARE_MAX
-                ? `Up to ${COMPARE_MAX} sites; remove one to add another`
-                : `Add ${site.name} to the comparison`
-          }
-        >
-          {inCompare ? "Comparing" : "Compare"}
-        </button>
-      </div>
+      {/* Bottom-left flight readout (mission clock, velocity, acceleration), in the nav column. */}
+      {liveTelemetry && (launched || preparingLaunch || progress > 0) && (
+        <aside className="launch-visor" aria-label="Flight readout">
+          <dl className="visor-grid">
+            <dt>Time</dt>
+            <dd>{preparingLaunch && progress === 0 ? "T-00:02" : liveTelemetry.clock}</dd>
+            <dt>Velocity</dt>
+            <dd>{liveTelemetry.velocityKmS.toFixed(2)} km/s</dd>
+            <dt>Acceleration</dt>
+            <dd>{liveTelemetry.accelMS2.toFixed(1)} m/s²</dd>
+          </dl>
+        </aside>
+      )}
+
 
     </div>
   );
@@ -1688,7 +1705,6 @@ function LandingFactorList({ risk }: { risk: LandingRiskResult }) {
         <div key={it.key} className="pie-legend-row">
           <span className="pie-dot" style={{ backgroundColor: it.factor.gateFailed ? "#d98a82" : it.color }} />
           <span className="pie-label">{it.label}</span>
-          <span className="pie-weight">{Math.round(it.weight * 100)}%</span>
           <strong className="pie-val">{it.factor.gateFailed ? "FAIL" : Math.round(it.factor.score)}</strong>
         </div>
       ))}
