@@ -25,7 +25,7 @@ export function Nav() {
   const pathname = usePathname();
   const isFullBleed = pathname === "/" || pathname === "/plan";
 
-  const { advanced, setAdvanced, resetView, vehicleModalOpen, setVehicleModalOpen, launchVehicle, requestLaunch } =
+  const { resetView, vehicleModalOpen, setVehicleModalOpen, launchVehicle, requestLaunch } =
     useAppState();
 
   // Vehicle config when New Launch opened the setup; null = setup not opened by New Launch.
@@ -69,10 +69,6 @@ export function Nav() {
 
       <div className="nav-actions">
         {api.mock && <span className="tag">mock data</span>}
-        <label className="advanced-toggle">
-          <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
-          <span>Advanced</span>
-        </label>
       </div>
     </nav>
   );
