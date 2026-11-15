@@ -8,7 +8,21 @@
 import { useEffect, useRef, useState } from "react";
 import { MISSION_WINDOW_MAX_DAYS, type MissionSiteResponse } from "@lunar/contracts";
 import { api } from "@/lib/api";
-import { landablePctAt } from "@/components/MissionCheck";
+
+/** Landable % at a slope limit, interpolated between the tabulated limits (clamped at the ends). */
+function landablePctAt(table: { maxSlopeDeg: number; landablePct: number }[], limitDeg: number): number | null {
+  const t = [...table].sort((a, b) => a.maxSlopeDeg - b.maxSlopeDeg);
+  if (t.length === 0) return null;
+  if (limitDeg <= t[0].maxSlopeDeg) return t[0].landablePct;
+  for (let k = 1; k < t.length; k++) {
+    if (limitDeg <= t[k].maxSlopeDeg) {
+      const a = t[k - 1];
+      const b = t[k];
+      return a.landablePct + ((limitDeg - a.maxSlopeDeg) / (b.maxSlopeDeg - a.maxSlopeDeg)) * (b.landablePct - a.landablePct);
+    }
+  }
+  return t[t.length - 1].landablePct;
+}
 
 export const COMPARE_MAX = 4;
 export const COMPARE_COLORS = ["#2ecc9a", "#8b7cf6", "#f08a5d", "#4fb3f6"] as const;
