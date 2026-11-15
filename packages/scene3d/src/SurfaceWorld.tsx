@@ -203,27 +203,27 @@ function getRegolithPbr(): RegolithPbr {
     for (let x = 0; x < N; x += 1) {
       const u = x / N;
       let sum = 0;
-      let amp = 0.5;
+      let amp = 0.45;
       let period = 8;
-      for (let oct = 0; oct < 6; oct += 1) {
+      for (let oct = 0; oct < 7; oct += 1) {
         sum += amp * tileNoise(u, v, period, 101 + oct * 37);
         period *= 2;
-        amp *= 0.52;
+        amp *= 0.56;
       }
-      // Subtle fine dust & pebble grain (low amplitude so normals don't spike at grazing Sun)
-      const grit = tileHash(x, y, N, 991) * 0.035;
+      // Subtle clod/pebble micro-texture without single-pixel white-noise spikes
+      const grit = tileNoise(u, v, 192, 991) * 0.06 + tileHash(x, y, N, 991) * 0.02;
       height[y * N + x] = sum + grit;
     }
   }
 
-  // Stamp 200 tileable micro-impact pits (2..32 px) into the heightmap (replaces expensive shader loops)
+  // Stamp 260 tileable micro-impact pits (1.5..24 px) into the heightmap
   let seed = 424242;
   const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
-  for (let c = 0; c < 200; c += 1) {
+  for (let c = 0; c < 260; c += 1) {
     const cx = rand() * N;
     const cy = rand() * N;
-    const r = 2.0 + rand() ** 2.4 * 28;
-    const depth = 0.04 + rand() * 0.1;
+    const r = 1.5 + rand() ** 2.4 * 22;
+    const depth = 0.05 + rand() * 0.12;
     const reach = Math.ceil(r * 1.7);
     for (let dy = -reach; dy <= reach; dy += 1) {
       const py = ((Math.floor(cy) + dy) % N + N) % N;
@@ -232,8 +232,8 @@ function getRegolithPbr(): RegolithPbr {
         const dist = Math.hypot(dx, dy) / r;
         if (dist > 1.7) continue;
         const delta = dist < 1
-          ? -depth * (1 - dist * dist) + depth * 0.18 * dist ** 6
-          : depth * 0.18 * Math.exp(-(((dist - 1) / 0.35) ** 2));
+          ? -depth * (1 - dist * dist) + depth * 0.22 * dist ** 6
+          : depth * 0.22 * Math.exp(-(((dist - 1) / 0.34) ** 2));
         height[py * N + px] += delta;
       }
     }
@@ -242,7 +242,7 @@ function getRegolithPbr(): RegolithPbr {
   const albedoData = new Uint8Array(N * N * 4);
   const normalData = new Uint8Array(N * N * 4);
   const roughData = new Uint8Array(N * N * 4);
-  const strength = 3.8;
+  const strength = 7.5;
 
   for (let y = 0; y < N; y += 1) {
     const ym = (y - 1 + N) % N;
@@ -400,26 +400,27 @@ function regolithMaterial(map: Texture | null, survey: { value: number }, horizo
         "#include <map_fragment>",
         `#include <map_fragment>
         {
-          // Fast dual-scale rotated world-space PBR regolith detail (no heavy per-pixel loops).
-          vec2 uv1 = vSurveyWorld.xz * 0.18;
-          vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * (vSurveyWorld.xz * 0.032);
+          // Crisp Apollo-scale regolith clods + medium micro-craters (zero per-pixel loops).
+          vec2 uv1 = vSurveyWorld.xz * 0.55;
+          vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * (vSurveyWorld.xz * 0.085);
           float d1 = texture2D(uDetailAlbedo, uv1).r;
           float d2 = texture2D(uDetailAlbedo, uv2).r;
           float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-          diffuseColor.rgb = vec3(lum * 0.95) * (0.64 + 0.54 * (d1 * 0.6 + d2 * 0.4));
+          diffuseColor.rgb = vec3(lum * 1.05) * (0.42 + 0.82 * (d1 * 0.6 + d2 * 0.4));
         }`,
       )
       .replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
         {
-          vec2 uv1 = vSurveyWorld.xz * 0.18;
-          vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * (vSurveyWorld.xz * 0.032);
+          vec2 uv1 = vSurveyWorld.xz * 0.55;
+          vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * (vSurveyWorld.xz * 0.085);
           vec3 n1 = texture2D(uDetailNormal, uv1).xyz * 2.0 - 1.0;
           vec3 n2 = texture2D(uDetailNormal, uv2).xyz * 2.0 - 1.0;
-          vec2 nXY = n1.xy * 0.55 + n2.xy * 0.45;
+          vec2 nXY = n1.xy * 0.62 + n2.xy * 0.48;
           vec3 worldGrad = (viewMatrix * vec4(nXY.x, 0.0, nXY.y, 0.0)).xyz;
-          normal = normalize(normal + worldGrad * 0.65);
+          float grazing = smoothstep(0.0, 10.0, uSunElDeg);
+          normal = normalize(normal + worldGrad * mix(0.42, 1.05, grazing));
         }`,
       )
       .replace(
@@ -575,7 +576,7 @@ function LunarRocks({ tile, latDeg, lonDeg }: { tile: TerrainTile; latDeg: numbe
       roughnessMap: pbr.roughnessMap,
       roughness: 0.96,
       metalness: 0,
-      color: "#d6d7d9",
+      color: "#7e8084",
     });
     const count = 1400;
     const mesh = new InstancedMesh(geometry, material, count);
@@ -601,14 +602,14 @@ function LunarRocks({ tile, latDeg, lonDeg }: { tile: TerrainTile; latDeg: numbe
       const h01 = heights[(r0 + 1) * w + c0] ?? 0, h11 = heights[(r0 + 1) * w + c0 + 1] ?? 0;
       const groundH = (h00 * (1 - fc) + h10 * fc) * (1 - fr) + (h01 * (1 - fc) + h11 * fc) * fr;
       const radius = isCobble ? 0.04 + random() ** 2.6 * 0.2 : 0.22 + random() ** 2.8 * 0.85;
-      const vertical = radius * (0.28 + random() * 0.36);
+      const vertical = radius * (0.42 + random() * 0.38);
       const drop = (east * east + north * north) / (2 * MOON_RADIUS_M);
-      object.position.set(east, groundH - drop + vertical * 0.02, -north);
+      object.position.set(east, groundH - drop - vertical * 0.08, -north);
       object.rotation.set((random() - 0.5) * 0.56, random() * Math.PI * 2, (random() - 0.5) * 0.56);
       object.scale.set(radius * (0.75 + random() * 0.55), vertical, radius * (0.7 + random() * 0.65));
       object.updateMatrix();
       mesh.setMatrixAt(i, object.matrix);
-      const shade = 0.85 + random() * 0.25;
+      const shade = 0.72 + random() * 0.28;
       mesh.setColorAt(i, new Color(shade, shade, shade * 1.01));
     }
     mesh.instanceMatrix.needsUpdate = true;
@@ -908,17 +909,19 @@ export function SurfaceWorld({
   const earth = sample ? skyPoint(sample.earth.azDeg, sample.earth.elDeg) : skyPoint(200, 30);
   const sunLight = sample ? skyPoint(sample.sun.azDeg, sample.sun.elDeg, 6000) : skyPoint(120, 25, 6000);
   const earthLight = sample ? skyPoint(sample.earth.azDeg, sample.earth.elDeg, 6000) : skyPoint(200, 30, 6000);
-  // Upper solar limb (0.27°) still lights the peaks; below that the ground only gets earthshine.
+  // Upper solar limb (0.27°) still lights the peaks; fade smoothly across the last 4° before sunset.
   const sunUp = sample ? sample.sun.elDeg > -0.27 : true;
+  const sunFadeT = Math.max(0, Math.min(1, (sunElDeg + 0.27) / 4.27));
+  const sunFade = sunFadeT * sunFadeT * (3 - 2 * sunFadeT);
   const earthUp = sample ? sample.earth.elDeg > 0 : true;
   const sunRadius = SKY_M * 0.00465;
   return (
     <>
-      <color attach="background" args={["#02030a"]} />
+      <color attach="background" args={["#000000"]} />
       {/* No atmosphere: deep black shadows and crisp sunlit contrast like Apollo photography. */}
-      <ambientLight intensity={0.005} />
-      <hemisphereLight args={["#9fb6dc", "#1a1b1d", sunUp ? 0.04 : earthUp ? 0.08 : 0.01]} />
-      <directionalLight position={sunLight} intensity={sunUp ? 3.8 : 0} color="#fafafa" castShadow={sunUp}
+      <ambientLight intensity={0.003} />
+      <hemisphereLight args={["#9fb6dc", "#141517", sunUp ? 0.012 + 0.015 * (1 - sunFade) : earthUp ? 0.07 : 0.008]} />
+      <directionalLight position={sunLight} intensity={sunUp ? 4.4 * sunFade : 0} color="#fafafa" castShadow={sunUp}
         shadow-mapSize-width={2048} shadow-mapSize-height={2048}
         shadow-camera-left={-85} shadow-camera-right={85}
         shadow-camera-top={85} shadow-camera-bottom={-85}

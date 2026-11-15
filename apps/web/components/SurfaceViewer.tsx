@@ -65,7 +65,7 @@ function SurfaceViewer() {
     api
       .ephemeris({ site: { latDeg: site.latDeg, lonDeg: site.lonDeg }, startUtc, endUtc, stepMinutes: step, useTerrain: !api.mock })
       .then((e) => { if (!cancelled) setRawEph(e); })
-      .catch((e) => { console.error(e); if (!cancelled) setEphFailed(true); });
+      .catch((e) => { console.warn(e); if (!cancelled) setEphFailed(true); });
     return () => { cancelled = true; };
   }, [site.latDeg, site.lonDeg, startUtc, endUtc, step]);
 
@@ -171,7 +171,7 @@ function SurfaceViewer() {
         {source && (
           <FirstPersonView source={source}>
             <Suspense fallback={null}>
-              <Starfield daylight={Boolean(sample && sample.sun.elDeg > -0.27)} />
+              <Starfield daylight={Boolean(sample && sample.sun.elDeg > -0.27)} sunElDeg={sample?.sun.elDeg} />
             </Suspense>
             <SurfaceWorld
               sample={sample} samples={samples} siteId={site.id} siteLatDeg={site.latDeg} siteLonDeg={site.lonDeg}

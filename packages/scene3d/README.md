@@ -34,7 +34,7 @@ To do:
 
 Rules: no data fetching, no `process.env`, no imports from `@lunar/firstperson` or `apps/web`.
 
-## Moon-centred view (`<MoonCentricScene>`, page `/moon`)
+## Moon-centred model and shaders (used by SpaceScene and the surface view)
 
 QuickMap-style view with the Moon at the origin, real sizes and distances (1 unit = 1000 km).
 
@@ -43,7 +43,6 @@ QuickMap-style view with the Moon at the origin, real sizes and distances (1 uni
 | `src/moon-centric/model.ts` | Pure maths, no three.js: Sun/Moon positions from mean elements + main periodic terms, Moon rotation by Cassini's laws (gives optical libration), Earth spin, phases, eclipses, sub-solar / sub-Earth points, `localSky(lat, lon)` (Sun and Earth az/el from a surface point). PLACEHOLDER until W3's `/bodies` is real. |
 | `src/moon-centric/shaders.ts` | Procedural Moon (craters with rim shadows, near-side maria, lunar photometry, earthshine, Earth's umbra) and Earth (continents, clouds, ocean glint, night lights, Moon's shadow). |
 | `src/moon-centric/system.ts` | Imperative three.js builder + camera rig, shared by the component and any standalone preview. |
-| `src/MoonCentricScene.tsx` | R3F wrapper. Props: `tDays`, `frame` (`"inertial"` / `"moonFixed"`), layers, `cameraPreset`, `followEarth`, `picked`, `onPickSurface`. |
 
 Frames: `inertial` keeps the stars fixed (Earth circles the Moon); `moonFixed` follows the Moon's
 rotation (MOON_ME-like: +X = 0° lon, +Y = north), so the Earth just wobbles by libration.

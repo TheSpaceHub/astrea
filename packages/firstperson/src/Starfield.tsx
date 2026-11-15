@@ -12,6 +12,7 @@ import {
   Float32BufferAttribute,
   Group,
   Matrix4,
+  MeshBasicMaterial,
   PointsMaterial,
   Quaternion,
   SphereGeometry,
@@ -161,9 +162,15 @@ function makeGlowTexture() {
   return new CanvasTexture(canvas);
 }
 
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
 /** Gaia DR3 stars plotted by their equatorial direction, apparent magnitude, and source color. */
-export function Starfield({ daylight = false }: { daylight?: boolean }) {
+export function Starfield({ daylight = false, sunElDeg }: { daylight?: boolean; sunElDeg?: number }) {
   const sky = useRef<Group>(null);
+  const milkyMat = useRef<MeshBasicMaterial>(null);
   const [geometry, setGeometry] = useState(() => makeStarGeometry());
   const glow = useMemo(makeGlowTexture, []);
   const galaxyTextures = useTexture(GALAXY_SPRITES);
@@ -173,10 +180,24 @@ export function Starfield({ daylight = false }: { daylight?: boolean }) {
   milkyWay.anisotropy = 8;
   const celestialSphere = useMemo(() => makeCelestialSphere(SKY_RADIUS * 0.985), []);
   useEffect(() => () => celestialSphere.dispose(), [celestialSphere]);
-  const exposure = useMemo(() => {
-    const k = daylight ? 0.14 : MILKY_WAY_EXPOSURE;
-    return new Color(k, k, k);
-  }, [daylight]);
+  const targetNight = sunElDeg !== undefined ? 1 - smoothstep(-2.0, 5.0, sunElDeg) : (daylight ? 0 : 1);
+  const currentNight = useRef(targetNight);
+  const starMaterial = useMemo(
+    () =>
+      new PointsMaterial({
+        size: 2.4,
+        map: glow ?? undefined,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.16 + 0.78 * targetNight,
+        depthWrite: false,
+        sizeAttenuation: false,
+        blending: AdditiveBlending,
+        toneMapped: false,
+      }),
+    [glow],
+  );
+  useEffect(() => () => starMaterial.dispose(), [starMaterial]);
   useEffect(() => {
     let cancelled = false;
     fetch("/gaia/gaia-dr3-best-v1.bin")
@@ -193,34 +214,29 @@ export function Starfield({ daylight = false }: { daylight?: boolean }) {
     return () => { cancelled = true; };
   }, []);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  useFrame(() => {
-    if (!sky.current) return;
-    const lunarSiderealDayMs = 27.321661 * 86_400_000;
-    sky.current.rotation.y = ((Date.now() / lunarSiderealDayMs) * Math.PI * 2) % (Math.PI * 2);
+  useFrame((_, delta) => {
+    if (sky.current) {
+      const lunarSiderealDayMs = 27.321661 * 86_400_000;
+      sky.current.rotation.y = ((Date.now() / lunarSiderealDayMs) * Math.PI * 2) % (Math.PI * 2);
+    }
+    const alpha = 1 - Math.exp(-Math.min(delta, 0.1) * 2.5);
+    currentNight.current += (targetNight - currentNight.current) * alpha;
+    const n = currentNight.current;
+    starMaterial.opacity = 0.16 + 0.78 * n;
+    if (milkyMat.current) {
+      const k = 0.03 + (MILKY_WAY_EXPOSURE - 0.03) * n;
+      milkyMat.current.color.setRGB(k, k, k);
+    }
   });
-  const starMaterial = useMemo(
-    () =>
-      new PointsMaterial({
-        size: 2.4,
-        map: glow ?? undefined,
-        vertexColors: true,
-        transparent: true,
-        opacity: daylight ? 0.28 : 0.94,
-        depthWrite: false,
-        sizeAttenuation: false,
-        blending: AdditiveBlending,
-        toneMapped: false,
-      }),
-    [glow, daylight],
-  );
 
   return (
     <group ref={sky}>
       {/* Celestial sphere with the Milky Way, seen from inside; rotates with the stars. */}
       <mesh geometry={celestialSphere} frustumCulled={false} renderOrder={-3}>
         <meshBasicMaterial
+          ref={milkyMat}
           map={milkyWay}
-          color={exposure}
+          color={new Color(0.03 + (MILKY_WAY_EXPOSURE - 0.03) * targetNight, 0.03 + (MILKY_WAY_EXPOSURE - 0.03) * targetNight, 0.03 + (MILKY_WAY_EXPOSURE - 0.03) * targetNight)}
           side={BackSide}
           depthWrite={false}
           toneMapped={false}

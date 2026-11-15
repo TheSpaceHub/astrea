@@ -1,4 +1,4 @@
-import type { LatLon, Layer, Site, Spacecraft } from "@lunar/contracts";
+import type { LatLon, Layer, MapImageLayer, Site, Spacecraft } from "@lunar/contracts";
 import {
   computeSystemState,
   daysSinceJ2000,
@@ -87,18 +87,30 @@ function formatShortDate(ms: number): string {
   });
 }
 
-export function computeStayWindowMetrics(startDate: string, endDate: string): StayWindowMetrics {
+/**
+ * `timing` (optional): exact launch and landing instants from the mission setup. Without it the
+ * stay starts at 00:00Z on `startDate` and launch is 3 days earlier (the original model).
+ */
+export function computeStayWindowMetrics(
+  startDate: string,
+  endDate: string,
+  timing?: { launchUtc: string; arrivalUtc: string },
+): StayWindowMetrics {
   const start = parseUtcDateMs(startDate, DEFAULT_STAY_START_DATE);
   const endRaw = parseUtcDateMs(endDate, DEFAULT_STAY_END_DATE);
   const endMs = Math.max(start.ms, endRaw.ms);
   const endIso = new Date(endMs).toISOString().slice(0, 10);
 
   const stayDays = Math.max(1, Math.round((endMs - start.ms) / MS_PER_DAY) + 1);
-  const departureMs = start.ms - 3 * MS_PER_DAY;
-  const surfaceEndMs = Math.max(start.ms + MS_PER_DAY, endMs + MS_PER_DAY);
+  const exactLaunch = timing ? Date.parse(timing.launchUtc) : NaN;
+  const exactArrival = timing ? Date.parse(timing.arrivalUtc) : NaN;
+  const exact = Number.isFinite(exactLaunch) && Number.isFinite(exactArrival);
+  const departureMs = exact ? exactLaunch : start.ms - 3 * MS_PER_DAY;
+  const arrivalMs = exact ? exactArrival : start.ms;
+  const surfaceEndMs = exact ? arrivalMs + stayDays * MS_PER_DAY : Math.max(start.ms + MS_PER_DAY, endMs + MS_PER_DAY);
 
   const departureUtc = new Date(departureMs).toISOString().replace(".000Z", "Z");
-  const arrivalUtc = new Date(start.ms).toISOString().replace(".000Z", "Z");
+  const arrivalUtc = new Date(arrivalMs).toISOString().replace(".000Z", "Z");
   const surfaceEndUtc = new Date(surfaceEndMs).toISOString().replace(".000Z", "Z");
 
   // Evaluate astronomical lunar ephemeris at arrival and sample across the stay window
@@ -535,18 +547,30 @@ export interface RiskLayerMeta {
   legendHigh: string;
   gradientCss: string;
   isPlaceholder: boolean;
+  /** Image in the live /mission/map `images` list that replaces this layer when an API is configured. */
+  apiImageLayer?: MapImageLayer;
+  liveDescription?: string;
+  liveUnits?: string;
 }
+
+/** Colormap the API uses for its metric PNGs (low → high). */
+export const LIVE_METRIC_GRADIENT_CSS =
+  "linear-gradient(90deg, #333652 0%, #3b6fe0 40%, #f2a93b 75%, #fff1a0 100%)";
 
 export const RISK_LAYER_OPTIONS: RiskLayerMeta[] = [
   {
     id: "risk",
     title: "Composite Global Risk",
-    description: "Weighted blend of the slope, solar and Earth-visibility layers below (no Δv term). Not a validated risk model.",
-    units: "0.00 (optimal) → 1.00 (critical)",
-    legendLow: "0.0 Optimal",
-    legendHigh: "1.0 Critical",
+    description:
+      "Illustrative slope/solar/Earth blend only — it does not apply craft battery or comms gates. Landing Viability below is authoritative; green here is not a GO.",
+    units: "illustrative 0 (lower) → 1 (higher)",
+    legendLow: "0.0 Lower*",
+    legendHigh: "1.0 Higher*",
     gradientCss: "linear-gradient(90deg, #22c55e 0%, #eab308 50%, #ef4444 100%)",
     isPlaceholder: true,
+    apiImageLayer: "pass",
+    liveDescription:
+      "1 km cells that meet this craft's battery, comms and slope limits during the stay (all constraints solved exactly). Matching cells are ringed in green.",
   },
   {
     id: "illumination",
@@ -557,6 +581,9 @@ export const RISK_LAYER_OPTIONS: RiskLayerMeta[] = [
     legendHigh: "Full sun",
     gradientCss: "linear-gradient(90deg, #0f172a 0%, #f59e0b 55%, #fef08a 100%)",
     isPlaceholder: true,
+    apiImageLayer: "sunLitFraction",
+    liveDescription: "Fraction of the stay with the Sun's centre above the terrain skyline (1 km cells).",
+    liveUnits: "fraction of the stay",
   },
   {
     id: "earth_visibility",
@@ -567,6 +594,9 @@ export const RISK_LAYER_OPTIONS: RiskLayerMeta[] = [
     legendHigh: "Earth up",
     gradientCss: "linear-gradient(90deg, #1e1b4b 0%, #2563eb 55%, #38bdf8 100%)",
     isPlaceholder: false,
+    apiImageLayer: "earthVisibleFraction",
+    liveDescription: "Fraction of the stay with Earth's centre above the terrain skyline (1 km cells).",
+    liveUnits: "fraction of the stay",
   },
   {
     id: "slope",
@@ -577,6 +607,23 @@ export const RISK_LAYER_OPTIONS: RiskLayerMeta[] = [
     legendHigh: ">20° Steep",
     gradientCss: "linear-gradient(90deg, #10b981 0%, #f97316 65%, #dc2626 100%)",
     isPlaceholder: false,
+    apiImageLayer: "slopeMaxDeg",
+    liveDescription: "Steepest 59/60 m slope inside each 1 km cell, from the DEM (time-independent).",
+    liveUnits: "degrees",
+  },
+  {
+    id: "roughness",
+    title: "Roughness",
+    description: "Not available offline — needs the live API.",
+    units: "metres",
+    legendLow: "Smooth",
+    legendHigh: "Rough",
+    gradientCss: "linear-gradient(90deg, #10b981 0%, #f97316 65%, #dc2626 100%)",
+    isPlaceholder: true,
+    apiImageLayer: "roughnessM",
+    liveDescription:
+      "RMS height about each 1 km cell's best-fit plane, from its 59/60 m elevations (time-independent).",
+    liveUnits: "metres",
   },
   {
     id: "elevation",
