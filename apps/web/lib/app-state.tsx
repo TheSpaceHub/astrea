@@ -1,23 +1,45 @@
 "use client";
 /**
- * App-wide state every page may read: Advanced Mode, selected site, selected/custom
- * spacecraft, configured launch vehicle architecture, launch window, and risk overlay.
- * Page-local playback state stays in the page.
+ * The app's single state: every page and component reads from here, and user interaction only
+ * changes it through the setters below.
+ *
+ * The mission is set by four inputs:
+ *   point              selected point on the Moon (free coordinates; within 2 km of a catalog site,
+ *                      that site counts as selected: `site`)
+ *   earliestLaunchUtc  the launch is the first trajectory opportunity at or after it
+ *   stayDays           days on the surface after landing
+ *   viewUtc            the instant being looked at (globe lighting, surface sky); it never changes
+ *                      any computed result
+ * and everything else is derived: the trajectory (one request for the whole app), the timeline
+ * (launch, landing, end of stay) and the stay metrics the panels show. The four inputs are kept
+ * in this browser across reloads.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { Layer } from "@lunar/contracts";
+import { siteById } from "@lunar/catalog";
+import type { LatLon, Layer, Site, TrajectoryResponse } from "@lunar/contracts";
 import { isRocketId, type RocketId } from "@/data/rocketsData";
 import {
   DEFAULT_DEPARTURE_UTC,
   DEFAULT_CUSTOM_VEHICLE,
   DEFAULT_RISK_WEIGHTS,
-  DEFAULT_STAY_END_DATE,
-  DEFAULT_STAY_START_DATE,
   type CustomVehicleSpec,
   type RiskWeights,
+  type StayWindowMetrics,
 } from "./mission-data";
-import { MISSION_VEHICLE_ID, sanitizeMission, type MissionParams } from "./mission";
-import { RANGE_PRESETS, toUtcIso } from "./time-range";
+import { MISSION_VEHICLE_ID, sanitizeMission, TRANSFER_MS, type MissionParams } from "./mission";
+import {
+  cachedTrajectory,
+  clampStayDays,
+  hasCachedTrajectory,
+  isoUtc,
+  missionTimeline,
+  normalizePoint,
+  siteAtPoint,
+  skyAt,
+  stayMetricsOf,
+  trajectoryRequest,
+  type MissionTimeline,
+} from "./mission-store";
 
 /** Lunar South Pole viability saved with the chosen architecture. */
 export interface LunarViability {
@@ -42,6 +64,46 @@ export interface LaunchVehicleConfig {
 
 // v2: SLS-only selector with landing parameters; v1 entries (other vehicles) are dropped.
 const LV_STORAGE_KEY = "lunar-planner.launchVehicle.v2";
+const MISSION_STORAGE_KEY = "lunar-planner.mission.v1";
+
+const DEFAULT_SITE = siteById("shackleton-ridge");
+const DEFAULT_POINT: LatLon = { latDeg: DEFAULT_SITE?.latDeg ?? -89.45, lonDeg: DEFAULT_SITE?.lonDeg ?? -137 };
+const DEFAULT_STAY_DAYS = 11;
+const DEFAULT_VIEW_UTC = isoUtc(Date.parse(DEFAULT_DEPARTURE_UTC) + TRANSFER_MS);
+
+interface MissionInputs {
+  point: LatLon;
+  earliestLaunchUtc: string;
+  stayDays: number;
+  viewUtc: string;
+}
+
+const DEFAULT_INPUTS: MissionInputs = {
+  point: DEFAULT_POINT,
+  earliestLaunchUtc: DEFAULT_DEPARTURE_UTC,
+  stayDays: DEFAULT_STAY_DAYS,
+  viewUtc: DEFAULT_VIEW_UTC,
+};
+
+const validUtc = (v: unknown): v is string => typeof v === "string" && Number.isFinite(Date.parse(v));
+
+function readStoredInputs(): MissionInputs | null {
+  try {
+    const raw = window.localStorage.getItem(MISSION_STORAGE_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as Partial<MissionInputs>;
+    const p = v.point;
+    if (!p || !Number.isFinite(p.latDeg) || !Number.isFinite(p.lonDeg)) return null;
+    return {
+      point: normalizePoint(p),
+      earliestLaunchUtc: validUtc(v.earliestLaunchUtc) ? isoUtc(Date.parse(v.earliestLaunchUtc)) : DEFAULT_INPUTS.earliestLaunchUtc,
+      stayDays: clampStayDays(Number(v.stayDays)),
+      viewUtc: validUtc(v.viewUtc) ? isoUtc(Date.parse(v.viewUtc)) : DEFAULT_INPUTS.viewUtc,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export type SurfaceMode = "pip" | "full" | null;
 
@@ -80,8 +142,35 @@ function readStoredVehicle(): LaunchVehicleConfig | null {
 interface AppState {
   advanced: boolean;
   setAdvanced(v: boolean): void;
-  siteId: string;
+
+  // ---- mission inputs (the only things the user sets about the mission) ----
+  /** Selected point on the Moon (free coordinates). */
+  point: LatLon;
+  /** Select a point; within 2 km of a catalog site, that site becomes the selected site. */
+  selectPoint(p: LatLon): void;
+  /** Select a catalog site (sets the point to its coordinates). */
   setSiteId(id: string): void;
+  earliestLaunchUtc: string;
+  setEarliestLaunchUtc(utc: string): void;
+  stayDays: number;
+  setStayDays(days: number): void;
+  /** The instant being looked at; changes what is shown, never what is computed. */
+  viewUtc: string;
+  setViewUtc(utc: string): void;
+
+  // ---- derived from the inputs (read-only) ----
+  /** The selected site: the catalog site the point snaps to, or a custom site at the point. */
+  site: Site;
+  siteId: string;
+  /** The mission's trajectory (one request for the whole app); null while loading or on failure. */
+  trajectory: TrajectoryResponse | null;
+  trajectoryLoading: boolean;
+  /** Launch / landing / end of stay. Estimated (solved = false) until the trajectory is known. */
+  timeline: MissionTimeline;
+  /** The stay window as the panels use it (departureUtc, arrivalUtc, surfaceEndUtc, stayDays, ...). */
+  stay: StayWindowMetrics;
+  /** Sub-solar and sub-Earth points at the viewing time. */
+  viewSky: { subSolar: LatLon; subEarth: LatLon };
   spacecraftId: string;
   setSpacecraftId(id: string): void;
   hasSelectedVehicle: boolean;
@@ -101,32 +190,12 @@ interface AppState {
   setRiskWeights(w: RiskWeights): void;
   activeLayerId: Layer["id"];
   setActiveLayerId(id: Layer["id"]): void;
-  launchWindowIndex: number;
-  setLaunchWindowIndex(index: number): void;
-  stayStartDate: string;
-  setStayStartDate(date: string): void;
-  stayEndDate: string;
-  setStayEndDate(date: string): void;
-  /** Set both stay dates at once (vehicle selector: launch date + days on the Moon). */
-  setStayDates(startDate: string, endDate: string): void;
-  /** Exact launch instant (ISO UTC) chosen in the vehicle selector; the stay dates follow from it. */
-  launchUtc: string;
-  setLaunchUtc(utc: string): void;
   showRiskOverlay3D: boolean;
   setShowRiskOverlay3D(show: boolean): void;
   surfaceMode: SurfaceMode;
   setSurfaceMode(mode: SurfaceMode): void;
   landingPending: boolean;
   setLandingPending(pending: boolean): void;
-  arrivalUtc: string | null;
-  setArrivalUtc(utc: string | null): void;
-  timeIndex: number;
-  setTimeIndex(i: number): void;
-  startUtc: string;
-  endUtc: string;
-  stepMinutes: number;
-  setTimeWindow(startUtc: string, endUtc: string, stepMinutes: number): void;
-  applyPreset(presetId: (typeof RANGE_PRESETS)[number]["id"]): void;
   homeResetCount: number;
   resetToHome(): void;
   resetView(): void;
@@ -136,7 +205,7 @@ const Ctx = createContext<AppState | null>(null);
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [advanced, setAdvanced] = useState(false);
-  const [siteId, setSiteId] = useState("shackleton-ridge");
+  const [inputs, setInputs] = useState<MissionInputs>(DEFAULT_INPUTS);
   const [spacecraftId, setSpacecraftId] = useState("starship-hls");
   const [hasSelectedVehicle, setHasSelectedVehicle] = useState(false);
   const [isCustomVehicle, setIsCustomVehicle] = useState(false);
@@ -144,67 +213,104 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [vehicleModalOpen, setVehicleModalOpen] = useState(false);
   const [launchRequest, setLaunchRequest] = useState(0);
   const requestLaunch = useCallback(() => setLaunchRequest((n) => n + 1), []);
-  const [launchVehicle, setLaunchVehicleState] = useState<LaunchVehicleConfig | null>(null);
+  const [launchVehicleState, setLaunchVehicleState] = useState<LaunchVehicleConfig | null>(null);
+  const launchVehicle = launchVehicleState;
   const [riskWeights, setRiskWeights] = useState<RiskWeights>(DEFAULT_RISK_WEIGHTS);
   const [activeLayerId, setActiveLayerId] = useState<Layer["id"]>("risk");
-  const [launchWindowIndex, setLaunchWindowIndex] = useState(0);
-  const [stayStartDate, setStayStartDateRaw] = useState(DEFAULT_STAY_START_DATE);
-  const [stayEndDate, setStayEndDateRaw] = useState(DEFAULT_STAY_END_DATE);
-  const [launchUtc, setLaunchUtc] = useState(DEFAULT_DEPARTURE_UTC);
-  const [timeIndex, setTimeIndex] = useState(0);
-  const [stepMinutes, setStepMinutes] = useState<number>(RANGE_PRESETS[0].stepMinutes);
   const [showRiskOverlay3D, setShowRiskOverlay3D] = useState(false);
   const [surfaceMode, setSurfaceMode] = useState<SurfaceMode>(null);
   const [landingPending, setLandingPending] = useState(false);
-  const [arrivalUtc, setArrivalUtc] = useState<string | null>(null);
   const [homeResetCount, setHomeResetCount] = useState(0);
 
-  // The /explore window is its own state (full ISO times), independent of the home stay dates.
-  const [startUtc, setStartUtc] = useState(`${DEFAULT_STAY_START_DATE}T00:00:00Z`);
-  const [endUtc, setEndUtc] = useState(
-    toUtcIso(new Date(Date.parse(`${DEFAULT_STAY_START_DATE}T00:00:00Z`) + RANGE_PRESETS[0].days * 86_400_000)),
-  );
+  // ---- mission inputs ----
+  const [inputsLoaded, setInputsLoaded] = useState(false);
+  useEffect(() => {
+    const stored = readStoredInputs();
+    if (stored) setInputs(stored);
+    setInputsLoaded(true);
+  }, []);
+  useEffect(() => {
+    if (!inputsLoaded) return;
+    try {
+      window.localStorage.setItem(MISSION_STORAGE_KEY, JSON.stringify(inputs));
+    } catch {
+      // Storage can be unavailable; state still works in-memory.
+    }
+  }, [inputs, inputsLoaded]);
 
-  const setStayStartDate = useCallback(
-    (date: string) => {
-      if (!date) return;
-      setStayStartDateRaw(date);
-      setStayEndDateRaw((prevEnd) => (date > prevEnd ? date : prevEnd));
-    },
-    [],
-  );
-
-  const setStayEndDate = useCallback(
-    (date: string) => {
-      if (!date) return;
-      setStayEndDateRaw(date < stayStartDate ? stayStartDate : date);
-    },
-    [stayStartDate],
-  );
-
-  const setStayDates = useCallback((startDate: string, endDate: string) => {
-    if (!startDate || !endDate) return;
-    setStayStartDateRaw(startDate);
-    setStayEndDateRaw(endDate < startDate ? startDate : endDate);
+  const selectPoint = useCallback((p: LatLon) => {
+    if (!Number.isFinite(p.latDeg) || !Number.isFinite(p.lonDeg)) return;
+    const site = siteAtPoint(normalizePoint(p));
+    // a snapped point takes the site's exact coordinates, so it is the same as picking the site
+    setInputs((s) => ({ ...s, point: { latDeg: site.latDeg, lonDeg: site.lonDeg } }));
+  }, []);
+  const setSiteId = useCallback((id: string) => {
+    const s = siteById(id);
+    if (s) setInputs((x) => ({ ...x, point: { latDeg: s.latDeg, lonDeg: s.lonDeg } }));
+  }, []);
+  const setEarliestLaunchUtc = useCallback((utc: string) => {
+    if (validUtc(utc)) setInputs((s) => ({ ...s, earliestLaunchUtc: isoUtc(Date.parse(utc)) }));
+  }, []);
+  const setStayDays = useCallback((days: number) => {
+    setInputs((s) => ({ ...s, stayDays: clampStayDays(days) }));
+  }, []);
+  const setViewUtc = useCallback((utc: string) => {
+    if (validUtc(utc)) setInputs((s) => ({ ...s, viewUtc: isoUtc(Date.parse(utc)) }));
   }, []);
 
-  const setTimeWindow = useCallback((nextStart: string, nextEnd: string, nextStep: number) => {
-    setStartUtc(nextStart);
-    setEndUtc(Date.parse(nextEnd) < Date.parse(nextStart) ? nextStart : nextEnd);
-    setStepMinutes(nextStep);
-    setTimeIndex(0);
-  }, []);
+  const site = useMemo(() => siteAtPoint(inputs.point), [inputs.point]);
 
-  const applyPreset = useCallback(
-    (presetId: (typeof RANGE_PRESETS)[number]["id"]) => {
-      const p = RANGE_PRESETS.find((x) => x.id === presetId) ?? RANGE_PRESETS[0];
-      const baseMs = Date.parse(startUtc);
-      const start = Number.isFinite(baseMs) ? new Date(baseMs) : new Date(Date.UTC(2027, 2, 1));
-      const end = new Date(start.getTime() + p.days * 86_400_000);
-      setTimeWindow(toUtcIso(start), toUtcIso(end), p.stepMinutes);
-    },
-    [startUtc, setTimeWindow],
+  // ---- the one trajectory for the whole app ----
+  const [trajectory, setTrajectory] = useState<TrajectoryResponse | null>(null);
+  const [trajectoryLoading, setTrajectoryLoading] = useState(true);
+  const trajReq = useMemo(
+    () =>
+      trajectoryRequest({
+        site,
+        earliestLaunchUtc: inputs.earliestLaunchUtc,
+        spacecraftId,
+        isCustomVehicle,
+        customVehicle,
+        launchVehicle: launchVehicleState,
+      }),
+    [site, inputs.earliestLaunchUtc, spacecraftId, isCustomVehicle, customVehicle, launchVehicleState],
   );
+  useEffect(() => {
+    let cancelled = false;
+    setTrajectoryLoading(true);
+    const run = () =>
+      cachedTrajectory(trajReq)
+        .then((t) => {
+          if (!cancelled) setTrajectory(t);
+        })
+        .catch((err) => {
+          console.warn(err);
+          if (!cancelled) setTrajectory(null);
+        })
+        .finally(() => {
+          if (!cancelled) setTrajectoryLoading(false);
+        });
+    // The live solver takes ~10 s per request: a burst of input changes is collapsed into one
+    // request, and configurations already computed come straight from the cache.
+    if (hasCachedTrajectory(trajReq)) {
+      run();
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = window.setTimeout(run, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [trajReq]);
+
+  const timeline = useMemo(
+    () => missionTimeline(inputs.earliestLaunchUtc, inputs.stayDays, trajectory),
+    [inputs.earliestLaunchUtc, inputs.stayDays, trajectory],
+  );
+  const stay = useMemo(() => stayMetricsOf(timeline), [timeline]);
+  const viewSky = useMemo(() => skyAt(inputs.viewUtc), [inputs.viewUtc]);
 
   // Hydrate saved launch vehicle configuration after mount so server and client HTML match.
   useEffect(() => {
@@ -248,12 +354,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setVehicleModalOpen(false);
     setSurfaceMode(null);
     setLandingPending(false);
-    setArrivalUtc(null);
-    setStayStartDateRaw(DEFAULT_STAY_START_DATE);
-    setStayEndDateRaw(DEFAULT_STAY_END_DATE);
-    setLaunchUtc(DEFAULT_DEPARTURE_UTC);
-    setStepMinutes(RANGE_PRESETS[0].stepMinutes);
-    setTimeIndex(0);
+    setInputs((s) => ({ ...DEFAULT_INPUTS, point: s.point }));
     setHomeResetCount((c) => c + 1);
   }, [setLaunchVehicle]);
 
@@ -261,8 +362,22 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     () => ({
       advanced,
       setAdvanced,
-      siteId,
+      point: inputs.point,
+      selectPoint,
       setSiteId,
+      earliestLaunchUtc: inputs.earliestLaunchUtc,
+      setEarliestLaunchUtc,
+      stayDays: inputs.stayDays,
+      setStayDays,
+      viewUtc: inputs.viewUtc,
+      setViewUtc,
+      site,
+      siteId: site.id,
+      trajectory,
+      trajectoryLoading,
+      timeline,
+      stay,
+      viewSky,
       spacecraftId,
       setSpacecraftId,
       hasSelectedVehicle,
@@ -281,37 +396,30 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setRiskWeights,
       activeLayerId,
       setActiveLayerId,
-      launchWindowIndex,
-      setLaunchWindowIndex,
-      stayStartDate,
-      setStayStartDate,
-      stayEndDate,
-      setStayEndDate,
-      setStayDates,
-      launchUtc,
-      setLaunchUtc,
       showRiskOverlay3D,
       setShowRiskOverlay3D,
       surfaceMode,
       setSurfaceMode,
       landingPending,
       setLandingPending,
-      arrivalUtc,
-      setArrivalUtc,
-      timeIndex,
-      setTimeIndex,
-      startUtc,
-      endUtc,
-      stepMinutes,
-      setTimeWindow,
-      applyPreset,
       homeResetCount,
       resetToHome,
       resetView,
     }),
     [
       advanced,
-      siteId,
+      inputs,
+      selectPoint,
+      setSiteId,
+      setEarliestLaunchUtc,
+      setStayDays,
+      setViewUtc,
+      site,
+      trajectory,
+      trajectoryLoading,
+      timeline,
+      stay,
+      viewSky,
       spacecraftId,
       hasSelectedVehicle,
       isCustomVehicle,
@@ -323,23 +431,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setLaunchVehicle,
       riskWeights,
       activeLayerId,
-      launchWindowIndex,
-      stayStartDate,
-      setStayStartDate,
-      stayEndDate,
-      setStayEndDate,
-      setStayDates,
-      launchUtc,
       showRiskOverlay3D,
       surfaceMode,
       landingPending,
-      arrivalUtc,
-      timeIndex,
-      startUtc,
-      endUtc,
-      stepMinutes,
-      setTimeWindow,
-      applyPreset,
       homeResetCount,
       resetToHome,
       resetView,

@@ -3,26 +3,22 @@
  * Plan a launch: minimal full-screen orbital trajectory view with compact floating controls.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { sites, siteById, spacecraftById } from "@lunar/catalog";
+import { sites, spacecraftById } from "@lunar/catalog";
 import type { SpaceCameraFocus } from "@lunar/scene3d";
 import { useRouter } from "next/navigation";
-import { bodiesTrackUtcs, type BodiesResponse, type TrajectoryResponse } from "@lunar/contracts";
+import { bodiesTrackUtcs, type BodiesResponse } from "@lunar/contracts";
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
-import { stayDaysOf, timelineFromLaunch } from "@/lib/mission";
 import { SpaceScene } from "@/components/scenes";
 import { architectureById } from "@/data/lunarArchitectures";
 import { liftoffTWR } from "@/data/rocketsData";
-import {
-  stayBodiesUtcs,
-  FIXED_LAUNCH_SITE,
-  computeStayWindowMetrics,
-} from "@/lib/mission-data";
+import { stayBodiesUtcs, FIXED_LAUNCH_SITE } from "@/lib/mission-data";
 
 export default function PlanPage() {
   const {
-    siteId,
+    site,
     setSiteId,
+    selectPoint,
     spacecraftId,
     isCustomVehicle,
     customVehicle,
@@ -30,25 +26,15 @@ export default function PlanPage() {
     launchVehicle,
     setVehicleModalOpen,
     setHasSelectedVehicle,
-    stayStartDate,
-    stayEndDate,
-    launchUtc,
+    stay: stayMetrics,
+    trajectory: traj,
+    trajectoryLoading: trajLoading,
+    setViewUtc,
     advanced,
     setLandingPending,
-    setArrivalUtc,
   } = useAppState();
   const router = useRouter();
 
-  const site = siteById(siteId) ?? sites[0];
-  // Exact launch / landing instants from the mission setup, when they match the stay dates.
-  const timing = useMemo(() => {
-    const tl = timelineFromLaunch(launchUtc, stayDaysOf(stayStartDate, stayEndDate));
-    return tl.startDate === stayStartDate ? { launchUtc: tl.launchUtc, arrivalUtc: tl.arrivalUtc } : undefined;
-  }, [launchUtc, stayStartDate, stayEndDate]);
-  const stayMetrics = useMemo(
-    () => computeStayWindowMetrics(stayStartDate, stayEndDate, timing),
-    [stayStartDate, stayEndDate, timing],
-  );
   const activeArch = launchVehicle ? architectureById(launchVehicle.id) : undefined;
   const activePreset = spacecraftById(spacecraftId);
   const activeLaunchSite = FIXED_LAUNCH_SITE;
@@ -66,8 +52,6 @@ export default function PlanPage() {
         : (activePreset?.name.split(" (")[0] ?? spacecraftId);
 
   const [bodies, setBodies] = useState<BodiesResponse | null>(null);
-  const [traj, setTraj] = useState<TrajectoryResponse | null>(null);
-  const [trajLoading, setTrajLoading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [launched, setLaunched] = useState(false);
@@ -115,72 +99,12 @@ export default function PlanPage() {
     };
   }, [traj?.departureUtc, traj?.arrivalUtc]);
 
+  // A new trajectory (inputs or vehicle changed) resets the flight animation.
   useEffect(() => {
-    let cancelled = false;
-    setTrajLoading(true);
     setPlaying(false);
     setLaunched(false);
     setProgress(0);
-
-    let trajOverrides:
-      | { dryMassKg?: number; propellantMassKg?: number; payloadMassKg?: number }
-      | undefined;
-
-    if (isCustomVehicle) {
-      trajOverrides = {
-        dryMassKg: customVehicle.dryMassKg,
-        propellantMassKg: customVehicle.propellantMassKg,
-        payloadMassKg: customVehicle.payloadMassKg,
-      };
-    } else if (activeArch && launchVehicle && activePreset) {
-      const scale = launchVehicle.massT / Math.max(1, activeArch.massT);
-      trajOverrides = {
-        dryMassKg: Math.round(activePreset.dryMassKg * scale),
-        propellantMassKg: Math.round(activePreset.propellantMassKg * scale),
-        payloadMassKg:
-          launchVehicle.lunar?.surfacePayloadT != null
-            ? Math.round(Math.max(0, launchVehicle.lunar.surfacePayloadT) * 1000)
-            : undefined,
-      };
-    }
-
-    api
-      .trajectory({
-        launch: { latDeg: activeLaunchSite.latDeg, lonDeg: activeLaunchSite.lonDeg },
-        landing: { latDeg: site.latDeg, lonDeg: site.lonDeg },
-        departureUtc: stayMetrics.departureUtc,
-        spacecraftId: isCustomVehicle ? "placeholder-lander" : spacecraftId,
-        overrides: trajOverrides,
-      })
-      .then((t) => {
-        if (!cancelled) {
-          setTraj(t);
-        }
-      })
-      .catch(console.warn)
-      .finally(() => {
-        if (!cancelled) setTrajLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    activeLaunchSite.latDeg,
-    activeLaunchSite.lonDeg,
-    site.latDeg,
-    site.lonDeg,
-    stayMetrics.departureUtc,
-    stayMetrics.arrivalUtc,
-    spacecraftId,
-    isCustomVehicle,
-    launchVehicle,
-    activeArch,
-    activePreset,
-    customVehicle.dryMassKg,
-    customVehicle.propellantMassKg,
-    customVehicle.payloadMassKg,
-  ]);
+  }, [traj, trajLoading]);
 
   useEffect(() => {
     if (!playing) return;
@@ -206,7 +130,7 @@ export default function PlanPage() {
 
   // Touchdown: hand over to Stand on the Moon at the same site and arrival time.
   function goToSurface() {
-    if (traj) setArrivalUtc(traj.arrivalUtc);
+    if (traj) setViewUtc(traj.arrivalUtc); // touchdown: look at the landing instant
     setLandingPending(true);
     router.push("/explore?landing=1");
   }
@@ -273,6 +197,8 @@ export default function PlanPage() {
           sites={launched || progress > 0.001 || hoveringLaunch ? [site] : sites}
           selectedSiteId={site.id}
           onSelectSite={setSiteId}
+          selectedPoint={site}
+          onSelectPoint={selectPoint}
           focus={effectiveFocus}
           launchSite={activeLaunchSite}
           isLaunching={launched && playing}
@@ -309,6 +235,7 @@ export default function PlanPage() {
           <label className="field">
             <span>Destination</span>
             <select value={site.id} onChange={(e) => setSiteId(e.target.value)}>
+              {site.id === "custom" && <option value="custom">{site.name}</option>}
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
