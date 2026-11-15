@@ -269,6 +269,7 @@ export const MapRegion = z.object({
 export const MapLayer = z.enum([
   "pass", "passSun", "passDark", "passEarth", "passBlackout", "passSlope",
   "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours",
+  "slopeMeanDeg", "slopeMaxDeg", "roughnessM",
 ]);
 export const MissionMapRequest = z.object({
   startUtc: Utc,
@@ -311,7 +312,7 @@ export const MissionMapResponse = z.object({
     note: z.string().nullish(),
     colors: z.record(z.string(), z.string()).nullish(),
   }),
-  images: z.array(MapImage), // always: overall pass, one yes/no map per given condition, the four metrics
+  images: z.array(MapImage), // always: overall pass, one yes/no map per given condition, the four metrics, slope, roughness
   dataUrl: z.string(), // GeoTIFF of the numbers per pixel (float32 bands, named)
   cells: z.object({
     total: z.number().int(),

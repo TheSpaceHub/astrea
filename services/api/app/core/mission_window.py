@@ -55,7 +55,12 @@ LAYERS = {
     "sunLongestDarkHours": "longest continuous darkness, hours",
     "earthVisibleFraction": "fraction of the window with Earth's centre above the skyline",
     "earthLongestBlackoutHours": "longest continuous comms blackout, hours",
+    "slopeMeanDeg": "mean slope of the 59/60 m terrain in the cell, degrees (time-independent)",
+    "slopeMaxDeg": "steepest 59/60 m slope in the cell, degrees (time-independent)",
+    "roughnessM": "RMS height about the cell's best-fit plane, from its 59/60 m elevations, metres (time-independent)",
 }
+SURFACE_BANDS = {"slopeMeanDeg": (1, 0.01), "slopeMaxDeg": (2, 0.01), "roughnessM": (3, 0.01)}  # band, scale
+WORSE_WHEN_HIGH = {"sunLongestDarkHours", "earthLongestBlackoutHours", "slopeMeanDeg", "slopeMaxDeg", "roughnessM"}
 METRIC_COL = {"sunLitFraction": 0, "sunLongestDarkHours": 1, "earthVisibleFraction": 2, "earthLongestBlackoutHours": 3}
 _FILES: OrderedDict[str, bytes] = OrderedDict()
 
@@ -232,10 +237,15 @@ def _metric_rgba(v: np.ndarray, layer: str) -> tuple[np.ndarray, dict]:
     fin = np.isfinite(v)
     if not fin.any():
         return rgba, {"min": None, "max": None}
-    lo, hi = (0.0, 1.0) if "Fraction" in layer else (0.0, float(np.nanpercentile(v[fin], 99)) or 1.0)
+    if "Fraction" in layer:
+        lo, hi = 0.0, 1.0
+    elif layer.startswith("slope"):
+        lo, hi = 0.0, 30.0
+    else:
+        lo, hi = 0.0, float(np.nanpercentile(v[fin], 99)) or 1.0
     x = np.clip((v - lo) / max(hi - lo, 1e-9), 0, 1)
-    if "Hours" in layer:
-        x = 1 - x  # more hours of darkness / blackout = worse = darker
+    if layer in WORSE_WHEN_HIGH:
+        x = 1 - x  # more darkness / blackout / slope / roughness = worse = darker
     stops = np.array([[30, 30, 60], [37, 99, 235], [245, 158, 11], [254, 240, 138]], dtype=np.float64)
     pos = x * (len(stops) - 1)
     i = np.clip(np.floor(pos).astype(int), 0, len(stops) - 2)
@@ -286,6 +296,20 @@ def _geotiff(bands: dict[str, np.ndarray], region: dict) -> str:
                 ds.write(bands[n].astype(np.float32), k)
                 ds.set_band_description(k, n)
         return _store_bytes(_FILES, mf.read())
+
+
+def _surface(m, r0: int, r1: int, c0: int, c1: int) -> dict[str, np.ndarray]:
+    """Slope and roughness per cell for the window (flattened, NaN where unknown); {} if the 1 km
+    surface map (pipeline step 15 --surface) is not on this server."""
+    path = m.S15.SURFACE
+    if not path.exists():
+        return {}
+    import rasterio
+    from rasterio.windows import Window
+    with rasterio.open(path) as ds:
+        a = ds.read(window=Window(c0, r0, c1 - c0, r1 - r0)).astype(np.float32)
+        a[a == ds.nodata] = np.nan
+    return {name: a[band - 1].ravel() * scale for name, (band, scale) in SURFACE_BANDS.items()}
 
 
 def _top_sites(m, cand, rank_keys, lat_all, lon_all, W, req, vals):
@@ -358,6 +382,7 @@ def _map_query(req) -> dict:
         for v in conds.values():
             all_ok &= v
         cand = np.nonzero(all_ok)[0]
+        surface = _surface(m, r0, r1, c0, c1)
         rank = (-sun[cand], dark[cand], -earth[cand], blk[cand])
         top = _top_sites(m, cand, rank, lat_all, lon_all, W, req, out[:, :4])
     region = {"latMinDeg": 90 - r1 / S13.PPD, "latMaxDeg": 90 - r0 / S13.PPD,
@@ -365,12 +390,14 @@ def _map_query(req) -> dict:
     ri, ci = _sample_index(H, W, req.maxImageWidth)
     pick = lambda v: v.reshape(H, W)[np.ix_(ri, ci)]
     images = []
-    for layer in ["pass", *conds, *METRIC_COL]:
+    for layer in ["pass", *conds, *METRIC_COL, *surface]:
         if layer == "pass":
             rgba, leg = _bool_rgba(pick(all_ok), pick(known)), {"colors": BOOL_COLORS}
         elif layer in conds:
             rgba, leg = _bool_rgba(pick(conds[layer]), np.ones_like(pick(known)) if layer == "passSlope" else pick(known)), \
                 {"colors": {"pass": BOOL_COLORS["pass"], "fail": BOOL_COLORS["fail"]}}
+        elif layer in surface:
+            rgba, leg = _metric_rgba(pick(surface[layer]), layer)
         else:
             rgba, leg = _metric_rgba(pick(out[:, METRIC_COL[layer]]), layer)
         images.append({"layer": layer, "url": f"/mission/map/{_png(rgba)}.png", "description": LAYERS[layer], **leg})
@@ -379,6 +406,8 @@ def _map_query(req) -> dict:
     bands["pass"] = np.where(pick(known), pick(all_ok).astype(np.float32), np.nan)
     if slope_ok is not None:
         bands["landable"] = pick(slope_ok).astype(np.float32)
+    for name, v in surface.items():
+        bands[name] = pick(v)
     legend = {k: v for k, v in main_img.items() if k not in ("layer", "url")}
     return {
         "startUtc": _iso(start), "endUtc": _iso(end), "layer": main_img["layer"], "region": region,
