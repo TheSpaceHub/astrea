@@ -1392,6 +1392,7 @@ main:has(> .stage) {
 }
 
 .risk-map-footer-site {
+  color: #f1f5f9;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -1399,6 +1400,7 @@ main:has(> .stage) {
 }
 
 .risk-map-footer-score {
+  color: #f1f5f9;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

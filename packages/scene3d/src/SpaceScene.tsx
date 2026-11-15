@@ -1723,11 +1723,11 @@ function RealisticBodies({
     uEarthShadowRadius: { value: EARTH_SHADOW_RADIUS_KM * k },
     uCamObj: { value: new THREE.Vector3(0, 0, 10) },
     uEarthIllum: { value: 0.5 },
-    uEarthshine: { value: 0.07 },
+    uEarthshine: { value: 0.0 },
     uEclipses: { value: 1 },
     uGrid: { value: showGrid ? 1 : 0 },
     uExposure: { value: 0.76 },
-    uAmbient: { value: 0.02 },
+    uAmbient: { value: 0.0 },
     uOpacity: { value: 1.0 },
     uColorMap: { value: null as THREE.Texture | null },
     uHasColor: { value: 0 },
@@ -1897,7 +1897,7 @@ function RealisticBodies({
     mu.uEarthIllum.value = 0.5 * (1 + THREE.MathUtils.clamp(vSunHat.dot(vMoonHat), -1, 1));
     mu.uGrid.value = showGrid ? 1 : 0;
     mu.uExposure.value = 0.85;
-    mu.uAmbient.value = 0.05;
+    mu.uAmbient.value = 0.0;
     mu.uOpacity.value = 1.0;
 
     // Translucent arrival Moon using the same LROC/LOLA Moon shader
@@ -2526,9 +2526,9 @@ export function SpaceScene({
 
   const arrivalFade = useMemo(() => {
     const clamped = THREE.MathUtils.clamp(trajectoryProgress, 0, 1);
-    if (clamped >= 0.95) return 0;
-    if (clamped <= 0.80) return 1;
-    return 1 - THREE.MathUtils.smoothstep(clamped, 0.80, 0.95);
+    if (clamped >= 0.72) return 0;
+    if (clamped <= 0.58) return 1;
+    return 1 - THREE.MathUtils.smoothstep(clamped, 0.58, 0.72);
   }, [trajectoryProgress]);
 
   const trajectoryKey = `${trajectory?.departureUtc ?? ""}:${Boolean(arrivalMoonPos)}`;
