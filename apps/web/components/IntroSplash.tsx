@@ -1,13 +1,13 @@
 "use client";
 /**
- * Intro on a fresh page load: the animated Astrea logo on black for 3 s, then a quick fade.
- * It is server-rendered visible, so the app never flashes underneath; client-side navigation
- * keeps the root layout mounted, so it plays once per load.
+ * Intro on a fresh page load: the animated Astrea logo GIF on black, then a quick fade.
+ * Pre-rendered at 50fps with a fixed palette (no dithering) so it stays smooth while
+ * the 3D scene initializes underneath.
  */
 import { useEffect, useState } from "react";
 
-const HOLD_MS = 3000;
-const FADE_MS = 450;
+const HOLD_MS = 1350;
+const FADE_MS = 320;
 
 export function IntroSplash() {
   const [phase, setPhase] = useState<"show" | "fade" | "gone">("show");
@@ -25,7 +25,13 @@ export function IntroSplash() {
   return (
     <div className={`intro-splash${phase === "fade" ? " fading" : ""}`} aria-hidden="true">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/brand/astrea-logo-animated.svg" alt="" className="intro-splash-logo" />
+      <img
+        src="/brand/astrea-logo-intro.gif"
+        width={1120}
+        height={392}
+        alt=""
+        className="intro-splash-logo"
+      />
     </div>
   );
 }

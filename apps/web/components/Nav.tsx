@@ -5,9 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppState } from "@/lib/app-state";
 import { api } from "@/lib/api";
-
-/** Astrea wordmark, apps/web/public/brand. */
-const LOGO_SRC = "/brand/astrea-logo.svg";
+import { BrandLogo } from "./BrandLogo";
 
 /** Line icons for the nav squares, 24px grid, drawn with currentColor. */
 const ICONS = {
@@ -68,8 +66,8 @@ const MAIN_ACTIONS: readonly Action[] = [
   { kind: "mission", label: "Mission setup", text: "Mission", icon: "mission" },
   { kind: "trajectory", label: "Show trajectory", text: "Launch", icon: "launch" },
   { kind: "page", href: "/explore", label: "Stand on the Moon", text: "Stand", icon: "surface" },
-  { kind: "page", href: "/learn", label: "Learn", text: "Learn", icon: "learn" },
   { kind: "compare", label: "Compare sites", text: "Compare", icon: "compare" },
+  { kind: "page", href: "/learn", label: "Learn", text: "Learn", icon: "learn" },
 ];
 
 export function Nav() {
@@ -121,8 +119,7 @@ export function Nav() {
   return (
     <nav className={isFullBleed ? "side-nav floating" : "side-nav"}>
       <Link href="/" className="brand" onClick={() => resetView()} aria-label="Astrea, home">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={LOGO_SRC} alt="Astrea" className="brand-logo" width={154} height={36} />
+        <BrandLogo />
       </Link>
 
       <div className="nav-main" aria-label="Main navigation">

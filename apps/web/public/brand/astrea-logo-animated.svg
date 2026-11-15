@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" role="img" aria-label="Astrea">
   <style>
     /* Plays once: 0.3s hold on the A, 1.2s reveal (ease-in-out), then holds on the full logo. */
-    .logo, .rest, .line { animation: 4s 1 both; }
+    .logo, .rest, .line { animation: 4s 1 both; will-change: transform; }
     .logo { animation-name: logo; }
     .rest { animation-name: rest; }
     .line { animation-name: line; transform-origin: 66px 341px; }
