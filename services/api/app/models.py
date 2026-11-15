@@ -212,7 +212,8 @@ class MapRegion(Model):
 
 
 MapLayer = Literal["pass", "passSun", "passDark", "passEarth", "passBlackout", "passSlope",
-                   "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours"]
+                   "sunLitFraction", "sunLongestDarkHours", "earthVisibleFraction", "earthLongestBlackoutHours",
+                   "slopeMeanDeg", "slopeMaxDeg", "roughnessM"]
 
 
 class MissionMapRequest(Model):
@@ -267,7 +268,7 @@ class MissionMapResponse(Model):
     imageWidth: int
     imageHeight: int
     legend: MapLegend
-    images: list[MapImage]  # always: overall pass, one yes/no map per given condition, the four metrics
+    images: list[MapImage]  # always: overall pass, one yes/no map per given condition, the four metrics, slope, roughness
     dataUrl: str            # GeoTIFF of the numbers per pixel (float32 bands, named)
     cells: MapCells
     backend: str

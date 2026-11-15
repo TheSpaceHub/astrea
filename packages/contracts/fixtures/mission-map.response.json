@@ -8,7 +8,7 @@
   "lonMinDeg": -180.0,
   "lonMaxDeg": 180.0
  },
- "imageUrl": "/mission/map/c1cf9cf156ea4fe6be213d6c3041285f.png",
+ "imageUrl": "/mission/map/092d3e0ace6b45c791653410536f8937.png",
  "imageWidth": 1024,
  "imageHeight": 160,
  "legend": {
@@ -25,7 +25,7 @@
  "images": [
   {
    "layer": "pass",
-   "url": "/mission/map/c1cf9cf156ea4fe6be213d6c3041285f.png",
+   "url": "/mission/map/092d3e0ace6b45c791653410536f8937.png",
    "description": "all constraints met",
    "min": null,
    "max": null,
@@ -38,7 +38,7 @@
   },
   {
    "layer": "passSun",
-   "url": "/mission/map/d0ee02e4c108475daf64234cf794b492.png",
+   "url": "/mission/map/bbb122e1a29d451f818f95ab31afca12.png",
    "description": "Sun visible at least minSunFraction of the window",
    "min": null,
    "max": null,
@@ -50,7 +50,7 @@
   },
   {
    "layer": "passDark",
-   "url": "/mission/map/f8870122d8224971822915681dc9d96e.png",
+   "url": "/mission/map/a3fbc6f463ca45f7a4f745a9b0eb5910.png",
    "description": "longest darkness at most maxDarkHours",
    "min": null,
    "max": null,
@@ -62,7 +62,7 @@
   },
   {
    "layer": "passEarth",
-   "url": "/mission/map/d52d4053f46047849bf49766df0d35d4.png",
+   "url": "/mission/map/09c5e99876704377bf1232d3dffbbfdd.png",
    "description": "Earth visible at least minEarthFraction of the window",
    "min": null,
    "max": null,
@@ -74,7 +74,7 @@
   },
   {
    "layer": "passSlope",
-   "url": "/mission/map/753bbc9e97d2490398428079414781b8.png",
+   "url": "/mission/map/22e61b13912b476b9355be655ba5bdb6.png",
    "description": "at least one 59/60 m pixel at or below maxSlopeDeg in the cell",
    "min": null,
    "max": null,
@@ -86,7 +86,7 @@
   },
   {
    "layer": "sunLitFraction",
-   "url": "/mission/map/2be39214f17f4acc80c20be9f545321f.png",
+   "url": "/mission/map/2fe0ab22214242b6ab26badc0d3cb6e8.png",
    "description": "fraction of the window with the Sun's centre above the skyline",
    "min": 0.0,
    "max": 1.0,
@@ -95,7 +95,7 @@
   },
   {
    "layer": "sunLongestDarkHours",
-   "url": "/mission/map/a5a552d268bb4350b0463ce8d90d5f6e.png",
+   "url": "/mission/map/7680f3c76ea9422ba3871d7e52ce220e.png",
    "description": "longest continuous darkness, hours",
    "min": 0.0,
    "max": 96.0,
@@ -104,7 +104,7 @@
   },
   {
    "layer": "earthVisibleFraction",
-   "url": "/mission/map/3c3164f0785f4baca7adb3a47b95d570.png",
+   "url": "/mission/map/a9a9b6b284c44007979170fa4f337df5.png",
    "description": "fraction of the window with Earth's centre above the skyline",
    "min": 0.0,
    "max": 1.0,
@@ -113,22 +113,49 @@
   },
   {
    "layer": "earthLongestBlackoutHours",
-   "url": "/mission/map/04d33d399a8a46f983d394750de871ab.png",
+   "url": "/mission/map/fc6b6e96214543519bdad73f906ad8d5.png",
    "description": "longest continuous comms blackout, hours",
    "min": 0.0,
    "max": 96.0,
    "note": null,
    "colors": null
+  },
+  {
+   "layer": "slopeMeanDeg",
+   "url": "/mission/map/ebb47f1f6826417a9b25a9007406bbf5.png",
+   "description": "mean slope of the 59/60 m terrain in the cell, degrees (time-independent)",
+   "min": 0.0,
+   "max": 30.0,
+   "note": null,
+   "colors": null
+  },
+  {
+   "layer": "slopeMaxDeg",
+   "url": "/mission/map/50af60d4897c4d11b650acab351d3af3.png",
+   "description": "steepest 59/60 m slope in the cell, degrees (time-independent)",
+   "min": 0.0,
+   "max": 30.0,
+   "note": null,
+   "colors": null
+  },
+  {
+   "layer": "roughnessM",
+   "url": "/mission/map/31ca406e2eae4846b4b0f64d401ca2e2.png",
+   "description": "RMS height about the cell's best-fit plane, from its 59/60 m elevations, metres (time-independent)",
+   "min": 0.0,
+   "max": 22.579999923706055,
+   "note": null,
+   "colors": null
   }
  ],
- "dataUrl": "/mission/data/8800541dba00428994dbc08edfebe60c.tif",
+ "dataUrl": "/mission/data/6708582dba484376834b9431be046b49.tif",
  "cells": {
   "total": 1843200,
   "passing": 6930,
   "excludedBySlope": 217654
  },
  "backend": "cpu",
- "seconds": 2.86,
+ "seconds": 3.25,
  "topSites": [
   {
    "site": {
