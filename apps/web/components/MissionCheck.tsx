@@ -12,17 +12,14 @@ import type { LatLon } from "@lunar/contracts";
 import { api } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
 import {
-  MARGIN, MISSION_DEFAULT, clipToStay, evaluate, footprintPoints, lightStats, maxSlopeInFootprint, worstLight,
+  MARGIN, MISSION_DEFAULT, evaluate, footprintPoints, lightStatsFromMissionSite, maxSlopeInFootprint, worstLight,
   type LightStats, type Level,
 } from "@/lib/mission";
-import { clampStepMinutes } from "@/lib/time-range";
 import s from "./MissionCheck.module.css";
 
 const LABEL: Record<Level, string> = { go: "GO", marginal: "MARGINAL", "no-go": "NO-GO" };
 const CARD: Record<Level, string> = { go: s.go, marginal: s.marginal, "no-go": s.nogo };
 const LVL: Record<Level, string> = { go: s.lvlGo, marginal: s.lvlMarginal, "no-go": s.lvlNogo };
-/** Finest sampling asked from the API; long stays get coarser steps (≤ 4000 samples). */
-const BASE_STEP_MIN = 30;
 
 const fmtH = (h: number | null) => (h === null ? "none" : h >= 48 ? `${(h / 24).toFixed(1)} d` : `${h.toFixed(1)} h`);
 const fmtPrecision = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(m % 1000 ? 2 : 0)} km` : `${m} m`);
@@ -77,7 +74,6 @@ export function MissionCheck({ site, siteName, startUtc, endUtc }: MissionCheckP
   const mission = launchVehicle?.mission ?? MISSION_DEFAULT;
   const [light, setLight] = useState<LightStats | null>(null);
   const [slope, setSlope] = useState<number | null>(null);
-  const [step, setStep] = useState<number | null>(null);
   const [points, setPoints] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,50 +84,52 @@ export function MissionCheck({ site, siteName, startUtc, endUtc }: MissionCheckP
     let cancelled = false;
     setLoading(true);
     setError(null);
-    let stepMin = clampStepMinutes(startUtc, endUtc, BASE_STEP_MIN);
+    const days = Math.min(400, Math.max(1 / 24, (Date.parse(endUtc) - Date.parse(startUtc)) / 86_400_000));
     // Fixtures answer the same month for any point, so mock mode checks the centre only.
     const pts = api.mock ? [site] : footprintPoints(site, mission.precisionM);
     (async () => {
-      const [lightRes, slopeRes] = await Promise.allSettled([
+      const [siteRes, slopeRes] = await Promise.allSettled([
         Promise.all(
           pts.map((p) =>
-            api.ephemeris({ site: p, startUtc, endUtc, stepMinutes: stepMin, useTerrain: !api.mock }),
+            api.missionSite({
+              site: p,
+              startUtc,
+              days,
+              constraints: {
+                maxDarkHours: mission.batteryH,
+                maxBlackoutHours: mission.maxCommsOutageH,
+                maxSlopeDeg: mission.maxSlopeDeg,
+              },
+            }),
           ),
         ),
         maxSlopeInFootprint(site, mission.precisionM),
       ]);
       if (cancelled) return;
-      if (lightRes.status === "fulfilled") {
-        const stats = lightRes.value
-          .map((e) => lightStats(clipToStay(e.samples, startUtc, endUtc)))
-          .filter((x): x is LightStats => x !== null);
+      if (siteRes.status === "fulfilled") {
+        const stats = siteRes.value
+          .map((res) => lightStatsFromMissionSite(res, startUtc, endUtc));
         setLight(worstLight(stats));
-        // Report the spacing actually received (fixtures ignore the requested step).
-        const smp = lightRes.value[0]?.samples ?? [];
-        if (smp.length > 1) stepMin = Math.round((Date.parse(smp[smp.length - 1].utc) - Date.parse(smp[0].utc)) / 60_000 / (smp.length - 1));
       } else {
         setLight(null);
-        setError(lightRes.reason instanceof Error ? lightRes.reason.message : String(lightRes.reason));
+        setError(siteRes.reason instanceof Error ? siteRes.reason.message : String(siteRes.reason));
       }
       setSlope(slopeRes.status === "fulfilled" && slopeRes.value >= 0 ? slopeRes.value : null);
-      setStep(stepMin);
       setPoints(pts.length);
       setLoading(false);
     })();
     return () => {
       cancelled = true;
     };
-  }, [site.latDeg, site.lonDeg, startUtc, endUtc, mission.precisionM]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [site.latDeg, site.lonDeg, startUtc, endUtc, mission.precisionM, mission.batteryH, mission.maxCommsOutageH, mission.maxSlopeDeg]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const verdict = loading ? null : evaluate(mission, light, slope, stayH);
   const earthLevel: Level = !light ? "marginal" : light.earthVisibleFraction === 0 ? "no-go" : light.earthVisibleFraction < 0.5 ? "marginal" : "go";
 
   // Passing findings repeat the gauges; only warnings get a line.
   const alerts = verdict ? verdict.findings.filter((f) => f.level !== "go") : [];
-  const stepLabel = step ? (step >= 60 ? `${Math.round(step / 6) / 10} h` : `${step} min`) : null;
   const footHint =
     `Footprint ±${fmtPrecision(mission.precisionM)} · light: worst of ${points} point${points > 1 ? "s" : ""}` +
-    (stepLabel ? `, every ${stepLabel}` : "") +
     " · slope: global 4k map (~2.7 km/px), a coarse screen." +
     (api.mock ? " Mock data: fixtures hold one Apollo-11 month, whatever the site." : "");
 
@@ -210,7 +208,6 @@ export function MissionCheck({ site, siteName, startUtc, endUtc }: MissionCheckP
       <p className={s.foot} title={footHint}>
         <span>Footprint ±{fmtPrecision(mission.precisionM)}</span>
         <span>{points} {points > 1 ? "points" : "point"}</span>
-        {stepLabel && <span>every {stepLabel}</span>}
         {api.mock && <span>mock data</span>}
       </p>
     </section>
