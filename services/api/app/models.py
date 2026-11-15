@@ -227,6 +227,17 @@ class MissionMapRequest(Model):
     maxImageWidth: int = Field(2048, ge=64, le=11520)
 
 
+class MissionLongTermRequest(Model):
+    """A long-term map: the window is fixed (one lunar nodal cycle, precomputed), the rest as /mission/map.
+    Fractions are over the whole cycle; maxDarkHours / maxBlackoutHours apply to the longest period in it."""
+    constraints: Optional[MissionConstraints] = None
+    region: Optional[MapRegion] = None  # default: the whole Moon
+    layer: MapLayer = "pass"
+    top: int = Field(20, ge=0, le=200)
+    spacingKm: float = Field(10, gt=0)
+    maxImageWidth: int = Field(2048, ge=64, le=11520)
+
+
 class MapLegend(Model):
     description: str
     min: Optional[float] = None

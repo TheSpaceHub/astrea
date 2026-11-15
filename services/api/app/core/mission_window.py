@@ -421,6 +421,10 @@ def warm(m) -> None:
     skylines on the GPU (~0.4 GB per worker)."""
     m.TERRAIN()
     _surface_grid(m)
+    try:
+        _long_term_data(m)
+    except MissionDataUnavailable:
+        pass
     store = _store(m, need_files=False)
     if m.BACKEND == "cuda" and store.mode == "reduced":
         m.grid_store(store, MAP_STRIDE).upload_all()
@@ -462,10 +466,35 @@ def _top_sites(m, all_ok, vals, lat_all, lon_all, rows, cols, window_h, req):
              "earthVisibleFraction": v[2], "earthLongestBlackoutHours": v[3]} for la, lo, v in picked]
 
 
-def _map_query(req) -> dict:
+def long_term(req) -> dict:
+    """The long-term map (one lunar nodal cycle, precomputed by step 14 --long-term) for a region and
+    constraints: same images, data file and top sites as /mission/map, served from the stored metrics."""
+    try:
+        return _map_query(req, long_term=True)
+    except SystemExit as exc:
+        raise MissionDataUnavailable(str(exc)) from exc
+
+
+def _long_term_data(m) -> dict:
+    """The precomputed long-term metrics (grid rows, grid cols, 4) and their metadata, loaded once."""
+    import json
+    path = Path(os.environ.get("MISSION_LONG_TERM", str(m.long_term_path())))
+    if not path.exists():
+        raise MissionDataUnavailable(f"no long-term map at {path} (run pipeline step 14 --long-term)")
+    key = (str(path), path.stat().st_mtime)
+    if _STATE.get("lt_key") != key:
+        meta = json.loads(path.with_suffix(".json").read_text())
+        _STATE["lt"] = {"arr": np.load(path), "meta": meta, "start": _parse(meta["start_utc"]),
+                        "end": _parse(meta["end_utc"]), "stride": int(meta["stride"]),
+                        "off": int(meta["grid_rows"][0])}
+        _STATE["lt_key"] = key
+    return _STATE["lt"]
+
+
+def _map_query(req, long_term: bool = False) -> dict:
     m = _step14()
     S13 = m.S13
-    store = _store(m, need_files=True)
+    store = None if long_term else _store(m, need_files=True)
     r = req.region
     lat0, lat1 = (r.latMinDeg, r.latMaxDeg) if r else (-90.0, 90.0)
     lon0, lon1 = (r.lonMinDeg, r.lonMaxDeg) if r else (-180.0, 180.0)
@@ -476,18 +505,28 @@ def _map_query(req) -> dict:
     rows_all = np.repeat(rr, W)
     cols_all = np.tile(cc, H)
     sel_all = (rows_all - r0) * (c1 - c0) + (cols_all - c0)  # solved cells within the full window
-    missing = _missing_bands(m, store, r0, r1)
+    missing = [] if long_term else _missing_bands(m, store, r0, r1)
     if missing:
         raise MissionDataUnavailable(f"skylines not prepared yet for latitudes {', '.join(missing)} (pipeline step 15)")
     c = req.constraints
     max_slope = c.maxSlopeDeg if c else None
     t0 = time.perf_counter()
     with _LOCK:
-        start, end, tracks, t_a, t_b = _window(m, req.startUtc, req.days)
-        lim, _ = _limits(m, c)
-        # every solved cell fully solved (no bounds, no early stop), so every metric is exact;
-        # the constraints and the slope limit are applied afterwards
-        _, _, lat_all, lon_all, out = m.solve_grid(store, r0, r1, c0, c1, MAP_STRIDE, tracks, t_a, t_b)
+        if long_term:
+            lt = _long_term_data(m)
+            start, end = lt["start"], lt["end"]
+            a_, st_, off = lt["arr"], lt["stride"], lt["off"]
+            # stored grid cells; a region thinner than a block takes the nearest grid cell's numbers
+            gi = np.clip((rr - off + st_ // 2) // st_, 0, a_.shape[0] - 1)
+            gj = np.clip((cc - off + st_ // 2) // st_, 0, a_.shape[1] - 1)
+            out = np.ascontiguousarray(a_[np.ix_(gi, gj)].reshape(-1, 4))
+            lat_all, lon_all = S13.cell_latlon(np.repeat(gi * st_ + off, W), np.tile(gj * st_ + off, H))
+        else:
+            start, end, tracks, t_a, t_b = _window(m, req.startUtc, req.days)
+            # every solved cell fully solved (no bounds, no early stop), so every metric is exact;
+            # the constraints and the slope limit are applied afterwards
+            _, _, lat_all, lon_all, out = m.solve_grid(store, r0, r1, c0, c1, MAP_STRIDE, tracks, t_a, t_b)
+        window_h = (end - start).total_seconds() / 3600
         sun, dark, earth, blk = out[:, 0], out[:, 1], out[:, 2], out[:, 3]
         known = np.isfinite(sun)
         slope_ok = m.landable_ok(r0, r1, c0, c1, max_slope)[sel_all] if max_slope else None
@@ -508,7 +547,7 @@ def _map_query(req) -> dict:
             all_ok &= v
         n_pass = int(all_ok.sum())
         surface = _surface(m, r0, r1, c0, c1, rr, cc)
-        top = _top_sites(m, all_ok, out[:, :4], lat_all, lon_all, rows_all, cols_all, req.days * 24.0, req)
+        top = _top_sites(m, all_ok, out[:, :4], lat_all, lon_all, rows_all, cols_all, window_h, req)
     region = {"latMinDeg": 90 - r1 / S13.PPD, "latMaxDeg": 90 - r0 / S13.PPD,
               "lonMinDeg": -180 + c0 / S13.PPD, "lonMaxDeg": -180 + c1 / S13.PPD}
     ri, ci = _sample_index(H, W, req.maxImageWidth)
@@ -548,7 +587,7 @@ def _map_query(req) -> dict:
         "images": images, "dataUrl": f"/mission/data/{_geotiff_later(bands, region)}.tif",
         "cells": {"total": int(H * W), "passing": n_pass,
                   "excludedBySlope": int((~slope_ok).sum()) if slope_ok is not None else 0},
-        "backend": m.BACKEND, "seconds": round(time.perf_counter() - t0, 2), "topSites": top,
+        "backend": "precomputed" if long_term else m.BACKEND, "seconds": round(time.perf_counter() - t0, 2), "topSites": top,
     }
 
 
