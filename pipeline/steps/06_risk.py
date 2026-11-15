@@ -36,7 +36,8 @@ THETA_MAX = 15.0
 ROUGH_MAX = 0.5
 BATTERY_H = 72.0
 COMMS_H = 6.0
-W = dict(slope=0.30, roughness=0.25, power=0.25, comms=0.20)
+# Exponents of the four margins in the product (they sum to 1), as in contracts/risk.ts.
+W = dict(slope=0.25, roughness=0.25, power=0.25, comms=0.25)
 
 
 def rho_for_lat(lat_deg: float) -> float:
@@ -84,7 +85,8 @@ def score_viability(slope_deg, roughness_m, dark_gap_h, no_earth_h):
     v_r = np.clip(1.0 - roughness_m / ROUGH_MAX, 0.0, 1.0)
     v_p = np.clip(1.0 - dark_gap_h / BATTERY_H, 0.0, 1.0)
     v_c = np.clip(1.0 - no_earth_h / COMMS_H, 0.0, 1.0)
-    v = (W["slope"] * v_s + W["roughness"] * v_r + W["power"] * v_p + W["comms"] * v_c) * 100.0
+    # Weighted geometric mean = product of margins^weight (any margin at 0 gives 0).
+    v = (v_s ** W["slope"] * v_r ** W["roughness"] * v_p ** W["power"] * v_c ** W["comms"]) * 100.0
     v = np.where(gate, 0.0, v)
     return v.astype(np.float32)
 
