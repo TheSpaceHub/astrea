@@ -83,7 +83,7 @@ export default function PlanPage() {
       .then((r) => {
         if (alive) setBodies(r);
       })
-      .catch(console.error);
+      .catch(console.warn);
     return () => {
       alive = false;
     };
@@ -102,7 +102,7 @@ export default function PlanPage() {
       .then((r) => {
         if (alive) setMoonTrack(r);
       })
-      .catch(console.error);
+      .catch(console.warn);
     return () => {
       alive = false;
     };
@@ -150,7 +150,7 @@ export default function PlanPage() {
           setTraj(t);
         }
       })
-      .catch(console.error)
+      .catch(console.warn)
       .finally(() => {
         if (!cancelled) setTrajLoading(false);
       });

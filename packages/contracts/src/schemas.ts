@@ -229,6 +229,8 @@ export const LaunchWindowsResponse = z.object({
 });
 
 /* ---------- POST /mission/site and /mission/map : power (Sun) and comms (Earth) during a window ---------- */
+/** Backend mission windows are capped; longer lunar stays must be scored in chunks. */
+export const MISSION_WINDOW_MAX_DAYS = 400;
 export const MissionConstraints = z.object({
   minSunFraction: z.number().min(0).max(1).nullish(),
   maxDarkHours: z.number().min(0).nullish(),
@@ -239,7 +241,7 @@ export const MissionConstraints = z.object({
 export const MissionSiteRequest = z.object({
   site: LatLon,
   startUtc: Utc,
-  days: z.number().gt(0).max(400),
+  days: z.number().gt(0).max(MISSION_WINDOW_MAX_DAYS),
   constraints: MissionConstraints.nullish(),
 });
 export const RiseSet = z.object({ utc: Utc, kind: z.enum(["rise", "set"]) });
@@ -272,7 +274,7 @@ export const MapLayer = z.enum([
 ]);
 export const MissionMapRequest = z.object({
   startUtc: Utc,
-  days: z.number().gt(0).max(400),
+  days: z.number().gt(0).max(MISSION_WINDOW_MAX_DAYS),
   constraints: MissionConstraints.nullish(),
   region: MapRegion.nullish(), // default: the whole Moon
   layer: MapLayer.default("pass"),
@@ -280,8 +282,11 @@ export const MissionMapRequest = z.object({
   spacingKm: z.number().gt(0).default(10),
   maxImageWidth: z.number().int().min(64).max(11520).default(2048),
 });
+/** Layers that can appear in MissionMapResponse.images: the request layers plus time-independent terrain maps. */
+export const MapImageLayer = z.enum([...MapLayer.options, "slopeMeanDeg", "slopeMaxDeg", "roughnessM"]);
 export const MapImage = z.object({
-  layer: MapLayer,
+  layer: z.string(), // a MapImageLayer; kept open so new server layers don't break parsing
+
   url: z.string(), // relative to the API base URL
   description: z.string(),
   min: z.number().nullish(),
@@ -367,6 +372,7 @@ export type MissionSiteResponse = z.infer<typeof MissionSiteResponse>;
 export type MissionMapRequest = z.input<typeof MissionMapRequest>;
 export type MissionMapResponse = z.infer<typeof MissionMapResponse>;
 export type MapLayer = z.infer<typeof MapLayer>;
+export type MapImageLayer = z.infer<typeof MapImageLayer>;
 export type TopSite = z.infer<typeof TopSite>;
 export type MapImage = z.infer<typeof MapImage>;
 export type RiskEvaluateRequest = z.input<typeof RiskEvaluateRequest>;

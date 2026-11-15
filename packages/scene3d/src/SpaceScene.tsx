@@ -63,6 +63,10 @@ export interface SpaceSceneProps {
   isLaunching?: boolean;
   /** Optional planetary heatmap overlay projected onto the 3D Moon sphere. */
   activeLayer?: SpaceLayerOverlay;
+  /** Whole-Moon equirectangular map image (e.g. from the live /mission/map). Replaces `activeLayer` when set. */
+  layerImageUrl?: string | null;
+  /** Points ringed on top of `layerImageUrl` (e.g. the API's top passing cells). */
+  layerHighlights?: readonly LatLon[];
   /** Show selenographic lat/lon grid + prime meridian in Moon shader. */
   showGrid?: boolean;
   /** Current sub-solar selenographic coordinates (used for time-accurate illumination overlay). */
@@ -723,7 +727,50 @@ function createLunarLayerTexture(
 
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(gridCanvas, 0, 0, w, h);
+  drawLayerDecorations(ctx, w, h, sites);
 
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  return tex;
+}
+
+/** Equirectangular overlay from a server-rendered map image (lon -180..180 left→right, north up). */
+function createImageLayerTexture(
+  image: HTMLImageElement,
+  sites: Site[],
+  highlights: readonly LatLon[],
+): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const w = 2048;
+  const h = 1024;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(image, 0, 0, w, h);
+  drawLayerDecorations(ctx, w, h, sites);
+
+  // Single 1 km cells are sub-pixel at globe scale, so ring them to keep them visible.
+  ctx.strokeStyle = "#2ecc71";
+  ctx.lineWidth = 2.5;
+  for (const p of highlights) {
+    const x = ((p.lonDeg + 180) / 360) * w;
+    const y = ((90 - p.latDeg) / 180) * h;
+    ctx.beginPath();
+    ctx.arc(x, y, 9, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  return tex;
+}
+
+function drawLayerDecorations(ctx: CanvasRenderingContext2D, w: number, h: number, sites: Site[]) {
   // Subtle lat/lon GIS graticule lines (every 30 deg)
   ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
   ctx.lineWidth = 1;
@@ -768,11 +815,6 @@ function createLunarLayerTexture(
     ctx.arc(sx, sy, 5, 0, Math.PI * 2);
     ctx.stroke();
   }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  return tex;
 }
 
 /** Soft radial glow texture for the Sun corona & beacons. */
@@ -1973,6 +2015,8 @@ export function SpaceScene({
   launchSite = DEFAULT_LAUNCH_SITE,
   isLaunching = false,
   activeLayer = "none",
+  layerImageUrl = null,
+  layerHighlights,
   showGrid = false,
   subSolar = null,
   subEarth = null,
@@ -2391,6 +2435,46 @@ export function SpaceScene({
     };
   }, [layerTex]);
 
+  const highlightsKey = (layerHighlights ?? []).map((p) => `${p.latDeg},${p.lonDeg}`).join(";");
+  // `sites` defaults to a fresh [] each render, so key the image texture on ids, not identity.
+  const sitesKey = sites.map((s) => s.id).join(",");
+  const sitesRef = useRef(sites);
+  sitesRef.current = sites;
+  const [imageLayerTex, setImageLayerTex] = useState<THREE.CanvasTexture | null>(null);
+  useEffect(() => {
+    if (!layerImageUrl || typeof Image === "undefined") {
+      setImageLayerTex(null);
+      return;
+    }
+    let active = true;
+    const highlights = highlightsKey
+      ? highlightsKey.split(";").map((pair) => {
+          const [lat, lon] = pair.split(",").map(Number);
+          return { latDeg: lat, lonDeg: lon };
+        })
+      : [];
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (active) setImageLayerTex(createImageLayerTexture(img, sitesRef.current, highlights));
+    };
+    img.onerror = () => {
+      if (active) setImageLayerTex(null);
+    };
+    img.src = layerImageUrl;
+    return () => {
+      active = false;
+    };
+  }, [layerImageUrl, highlightsKey, sitesKey]);
+
+  useEffect(() => {
+    return () => {
+      imageLayerTex?.dispose();
+    };
+  }, [imageLayerTex]);
+
+  const overlayTex = layerImageUrl ? imageLayerTex : layerTex;
+
   const arrivalFade = useMemo(() => {
     const clamped = THREE.MathUtils.clamp(trajectoryProgress, 0, 1);
     if (clamped >= 0.95) return 0;
@@ -2458,7 +2542,7 @@ export function SpaceScene({
         earthEpochUtc={earthEpochUtc}
         launchPadPos={launchPadPos}
         showGrid={showGrid}
-        layerTex={layerTex}
+        layerTex={overlayTex}
         sites={(isLaunching || trajectoryProgress > 0.001) && selectedSiteId ? sites.filter((s) => s.id === selectedSiteId) : sites}
         selectedSiteId={selectedSiteId}
         onSelectSite={onSelectSite}

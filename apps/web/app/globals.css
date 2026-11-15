@@ -510,6 +510,11 @@ main:has(> .stage) {
   gap: 10px;
 }
 
+/* The panel scrolls; without this, flex shrinks the map box and its overflow:hidden crops the image. */
+.panel-body.panel-body-risk > * {
+  flex-shrink: 0;
+}
+
 .sidebar-section {
   padding: 12px 14px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
