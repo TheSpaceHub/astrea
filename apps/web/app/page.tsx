@@ -298,6 +298,9 @@ export default function HomePage() {
     compareOpen,
     setCompareOpen,
     setCompareCount,
+    setLaunchStatus,
+    trajectoryError,
+    retryTrajectory,
   } = useAppState();
 
   // Heavy per-window queries wait for the trajectory, so they run once on the real landing time
@@ -988,14 +991,30 @@ export default function HomePage() {
 
   // "New Launch" in the top bar: once its setup is confirmed, play the launch here as soon as
   // the trajectory for the new configuration has loaded.
+  // The LAUNCH square shows what happens: waiting for the trajectory, or why there is no launch.
   const [autoLaunchPending, setAutoLaunchPending] = useState(false);
   useEffect(() => {
-    if (launchRequest > 0) setAutoLaunchPending(true);
+    if (launchRequest === 0) return;
+    setAutoLaunchPending(true);
+    setLaunchStatus({ kind: "waiting" });
+    // A failed or timed-out trajectory is asked for again on every LAUNCH.
+    if (!trajLoading && !traj) retryTrajectory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [launchRequest]);
   useEffect(() => {
     if (!autoLaunchPending || trajLoading) return;
     setAutoLaunchPending(false);
-    if (traj && !twrInvalid) handleLaunchClick();
+    if (traj && !twrInvalid) {
+      setLaunchStatus({ kind: "idle" });
+      handleLaunchClick();
+    } else if (twrInvalid) {
+      setLaunchStatus({ kind: "error", message: "Lift-off TWR is 1 or less: lower the mass in the mission setup." });
+    } else {
+      setLaunchStatus({
+        kind: "error",
+        message: `No trajectory${trajectoryError ? `: ${trajectoryError}` : " from the API"}. Press LAUNCH to retry.`,
+      });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLaunchPending, trajLoading, traj, twrInvalid]);
 

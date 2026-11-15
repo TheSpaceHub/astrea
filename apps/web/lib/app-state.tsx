@@ -139,6 +139,11 @@ function readStoredVehicle(): LaunchVehicleConfig | null {
   }
 }
 
+export type LaunchStatus = { kind: "idle" } | { kind: "waiting" } | { kind: "error"; message: string };
+
+/** A trajectory request that has not answered after this long counts as failed (LAUNCH says so). */
+const TRAJECTORY_TIMEOUT_MS = 45_000;
+
 interface AppState {
   // ---- mission inputs (the only things the user sets about the mission) ----
   /** Selected point on the Moon (free coordinates). */
@@ -207,6 +212,13 @@ interface AppState {
   setCompareOpen(open: boolean): void;
   compareCount: number;
   setCompareCount(n: number): void;
+  /** What LAUNCH is doing, shown on the LAUNCH square: waiting for the trajectory, or why it failed. */
+  launchStatus: LaunchStatus;
+  setLaunchStatus(s: LaunchStatus): void;
+  /** Last trajectory request error (null when the last request worked). */
+  trajectoryError: string | null;
+  /** Ask for the trajectory again (after a failure or a timeout). */
+  retryTrajectory(): void;
   homeResetCount: number;
   resetToHome(): void;
   resetView(): void;
@@ -234,6 +246,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [longTermAnalysis, setLongTermAnalysis] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareCount, setCompareCount] = useState(0);
+  const [launchStatus, setLaunchStatus] = useState<LaunchStatus>({ kind: "idle" });
+  const [trajectoryError, setTrajectoryError] = useState<string | null>(null);
+  const [trajectoryRetry, setTrajectoryRetry] = useState(0);
+  const retryTrajectory = useCallback(() => setTrajectoryRetry((n) => n + 1), []);
   const [homeResetCount, setHomeResetCount] = useState(0);
 
   // ---- mission inputs ----
@@ -292,16 +308,32 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     setTrajectoryLoading(true);
+    let timeout = 0;
     const run = () =>
-      cachedTrajectory(trajReq)
+      Promise.race([
+        cachedTrajectory(trajReq),
+        new Promise<never>((_, reject) => {
+          timeout = window.setTimeout(
+            () => reject(new Error(`no answer from the trajectory API after ${TRAJECTORY_TIMEOUT_MS / 1000} s`)),
+            TRAJECTORY_TIMEOUT_MS,
+          );
+        }),
+      ])
         .then((t) => {
-          if (!cancelled) setTrajectory(t);
+          if (!cancelled) {
+            setTrajectory(t);
+            setTrajectoryError(null);
+          }
         })
         .catch((err) => {
           console.warn(err);
-          if (!cancelled) setTrajectory(null);
+          if (!cancelled) {
+            setTrajectory(null);
+            setTrajectoryError(err instanceof Error ? err.message : String(err));
+          }
         })
         .finally(() => {
+          window.clearTimeout(timeout);
           if (!cancelled) setTrajectoryLoading(false);
         });
     // The live solver takes ~10 s per request: a burst of input changes is collapsed into one
@@ -310,14 +342,16 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       run();
       return () => {
         cancelled = true;
+        window.clearTimeout(timeout);
       };
     }
     const timer = window.setTimeout(run, 400);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      window.clearTimeout(timeout);
     };
-  }, [trajReq]);
+  }, [trajReq, trajectoryRetry]);
 
   const timeline = useMemo(
     () => missionTimeline(inputs.earliestLaunchUtc, inputs.stayDays, trajectory),
@@ -424,6 +458,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setCompareOpen,
       compareCount,
       setCompareCount,
+      launchStatus,
+      setLaunchStatus,
+      trajectoryError,
+      retryTrajectory,
       homeResetCount,
       resetToHome,
       resetView,
@@ -459,6 +497,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       longTermAnalysis,
       compareOpen,
       compareCount,
+      launchStatus,
+      trajectoryError,
       homeResetCount,
       resetToHome,
       resetView,
