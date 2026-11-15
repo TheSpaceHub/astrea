@@ -2885,3 +2885,45 @@ nav.side-nav.floating + main .panel { padding-top: calc(var(--nav-h) + 14px); }
     transform: rotate(360deg);
   }
 }
+
+/* Best sites (from the live / long-term map): ranked rows and numbered map pins */
+.hud-best-row {
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+}
+
+.hud-best-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 44px);
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--hud-dim);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-site-row.selected .hud-best-metrics {
+  color: var(--hud-text);
+}
+
+.map-best-pin {
+  position: absolute;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  border: 1px solid rgba(4, 6, 12, 0.92);
+  background: #2ecc71;
+  color: #04060c;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 12px;
+  text-align: center;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  z-index: 2;
+}
+
+.map-best-pin:hover {
+  transform: translate(-50%, -50%) scale(1.3);
+  z-index: 3;
+}

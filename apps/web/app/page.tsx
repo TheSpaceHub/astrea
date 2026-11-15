@@ -81,6 +81,12 @@ function formatLatLon(latDeg: number, lonDeg: number): string {
   return `${latStr} · ${lonStr}`;
 }
 
+/** Hours as "41 h" up to two days, then days ("12.3 d"). */
+function formatSpanHours(h: number): string {
+  if (!Number.isFinite(h)) return "—";
+  return h < 48 ? `${Math.round(h)} h` : `${(h / 24).toFixed(h < 240 ? 1 : 0)} d`;
+}
+
 const PASS_LEGEND_LABELS: Record<string, string> = {
   pass: "Pass",
   fail: "Fail",
@@ -900,8 +906,8 @@ export default function HomePage() {
   const globeLayerImageUrl = is3DHeatmapActive ? (liveLayerImage?.src ?? null) : null;
   const globeHighlights = useMemo(
     () =>
-      liveLayerImage?.layer === "pass" && missionMap ? missionMap.topSites.map((t) => t.site) : undefined,
-    [liveLayerImage?.layer, missionMap],
+      liveLayerImage && missionMap ? missionMap.topSites.map((t) => t.site) : undefined,
+    [liveLayerImage, missionMap],
   );
   function handleLaunchClick() {
     clearLaunchTimer();
@@ -1239,6 +1245,7 @@ export default function HomePage() {
                     selectedSiteId={site.id}
                     onSelectSite={setSiteId}
                     highlights={globeHighlights ?? []}
+                    onSelectHighlight={selectPoint}
                     footerLeft={
                       liveLayerImage.layer === "pass"
                         ? `${missionMap.cells.passing.toLocaleString()} / ${missionMap.cells.total.toLocaleString()} pass`
@@ -1328,6 +1335,48 @@ export default function HomePage() {
                   </div>
                 ) : null}
               </section>
+
+              {missionMap && missionMapIsCurrent && missionMap.topSites.length > 0 ? (
+                <section className="hud-section hud-list-section" aria-label="Best sites">
+                  <div className="hud-title-row">
+                    <h3
+                      className="hud-title"
+                      title={
+                        longTermAnalysis
+                          ? "Best passing cells over one lunar nodal cycle (18.6 y): Sun and Earth are averages over the cycle, darkness and blackout the longest in it. Ranked by Sun, then shorter darkness; kept apart."
+                          : "Best passing cells for this stay. Ranked by Sun, then shorter darkness; kept apart."
+                      }
+                    >
+                      Best sites <span className="hud-count">{missionMap.topSites.length}</span>
+                    </h3>
+                    <span className="hud-count">{longTermAnalysis ? "18.6 y average" : "this stay"}</span>
+                  </div>
+                  <div className="hud-site-list">
+                    {missionMap.topSites.map((t, idx) => {
+                      const selected =
+                        Math.abs(site.latDeg - t.site.latDeg) < 1e-6 && Math.abs(site.lonDeg - t.site.lonDeg) < 1e-6;
+                      return (
+                        <button
+                          key={`${t.site.latDeg},${t.site.lonDeg}`}
+                          type="button"
+                          className={`hud-site-row hud-best-row ${selected ? "selected" : ""}`}
+                          onClick={() => selectPoint(t.site)}
+                          title={`Select ${formatLatLon(t.site.latDeg, t.site.lonDeg)}`}
+                        >
+                          <span className="hud-rank">{String(idx + 1).padStart(2, "0")}</span>
+                          <span className="hud-site-name">{formatLatLon(t.site.latDeg, t.site.lonDeg)}</span>
+                          <span className="hud-best-metrics">
+                            <span title="Sun lit fraction">☀ {Math.round(t.sunLitFraction * 100)}%</span>
+                            <span title="Longest darkness">◐ {formatSpanHours(t.sunLongestDarkHours)}</span>
+                            <span title="Earth visible fraction">⊕ {Math.round(t.earthVisibleFraction * 100)}%</span>
+                            <span title="Longest Earth blackout">⊘ {formatSpanHours(t.earthLongestBlackoutHours)}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              ) : null}
 
               <section className="hud-section" aria-label="Landing risk factors">
                 <div className="hud-title-row">
@@ -1875,6 +1924,7 @@ function LiveLayerMap({
   selectedSiteId,
   onSelectSite,
   highlights,
+  onSelectHighlight,
   footerLeft,
   footerRight,
   footerColor,
@@ -1887,6 +1937,7 @@ function LiveLayerMap({
   selectedSiteId: string;
   onSelectSite: (id: string) => void;
   highlights: readonly LatLon[];
+  onSelectHighlight: (p: LatLon) => void;
   footerLeft: string;
   footerRight: string;
   footerColor?: string;
@@ -1904,12 +1955,17 @@ function LiveLayerMap({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt={alt} className="risk-map-canvas" style={{ width: "100%", height: "100%", objectFit: "fill" }} />
         {highlights.map((p, i) => (
-          <span
+          <button
             key={`hl-${i}`}
-            className="map-site-pin"
-            style={{ ...place(p), backgroundColor: "#2ecc71", width: 7, height: 7, pointerEvents: "none" }}
-            title={`Passing cell ${formatLatLon(p.latDeg, p.lonDeg)}`}
-          />
+            type="button"
+            className="map-best-pin"
+            style={place(p)}
+            onClick={() => onSelectHighlight(p)}
+            title={`Best site #${i + 1} · ${formatLatLon(p.latDeg, p.lonDeg)}`}
+            aria-label={`Select best site ${i + 1}`}
+          >
+            {i + 1}
+          </button>
         ))}
         {catalogSites.map((s) => {
           const isSelected = s.id === selectedSiteId;
