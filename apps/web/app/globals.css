@@ -83,16 +83,9 @@ nav.top-nav.floating {
 }
 
 .brand-logo {
-  width: 28px;
-  height: 28px;
+  height: 22px;
+  width: auto;
   display: block;
-}
-
-.brand-name {
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
 }
 
 /* Three main actions: equal width, centred */
