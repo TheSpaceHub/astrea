@@ -2,7 +2,9 @@
  * Landing viability / risk scoring (pure functions, no I/O).
  *
  * Hard gates first: any fail => viability = 0.
- * Otherwise viability is a weighted sum of margins scaled to [0, 100].
+ * Otherwise viability multiplies the four margins (each weighted 1/4): a weighted geometric
+ * mean, i.e. the weighted sum of log-margins, exponentiated, scaled to [0, 100]. One weak
+ * factor pulls the whole score down; a factor at its limit (margin 0) gives 0.
  *
  * Layer rasters use the same sense: 0 = unsuitable, 100 = best.
  * `risk = 100 - viability` is provided for red=bad overlays.
@@ -22,12 +24,29 @@ export const DEFAULT_LANDING_LIMITS = {
   defaultSurfaceStayHours: 336,
 } as const;
 
+/** Exponents of the four margins in the product; they sum to 1. */
 export const RISK_WEIGHTS = {
-  slope: 0.3,
+  slope: 0.25,
   roughness: 0.25,
   power: 0.25,
-  comms: 0.2,
+  comms: 0.25,
 } as const;
+
+/**
+ * Weighted geometric mean of 0-100 scores: 100 * exp(sum w_i * ln(s_i / 100)) / sum w_i.
+ * Any score at 0 gives 0.
+ */
+export function combineScores(scores: readonly number[], weights: readonly number[]): number {
+  let logSum = 0;
+  let wSum = 0;
+  for (let i = 0; i < scores.length; i++) {
+    const s = Math.max(0, Math.min(100, scores[i])) / 100;
+    if (s <= 0) return 0;
+    logSum += weights[i] * Math.log(s);
+    wSum += weights[i];
+  }
+  return wSum > 0 ? 100 * Math.exp(logSum / wSum) : 0;
+}
 
 export type RiskGate = "slope" | "roughness" | "power" | "comms";
 
@@ -174,10 +193,10 @@ export function evaluateLandingRisk(
 
   const suitable = failedGates.length === 0;
   const viability = suitable
-    ? RISK_WEIGHTS.slope * factors.slope.score +
-      RISK_WEIGHTS.roughness * factors.roughness.score +
-      RISK_WEIGHTS.power * factors.power.score +
-      RISK_WEIGHTS.comms * factors.comms.score
+    ? combineScores(
+        [factors.slope.score, factors.roughness.score, factors.power.score, factors.comms.score],
+        [RISK_WEIGHTS.slope, RISK_WEIGHTS.roughness, RISK_WEIGHTS.power, RISK_WEIGHTS.comms],
+      )
     : 0;
 
   return {

@@ -39,7 +39,9 @@ Run (pipeline venv):
     python steps/14_mission_window.py --site -89.45,-137.0 --start 2027-03-05 --days 60
     python steps/14_mission_window.py --validate 300 --start 2027-03-05 --days 60            # vs brute force
     python steps/14_mission_window.py --validate-cascade --start 2027-03-05 --days 4 --min-sun 0.9 --lat -90,-85
-Output: out/mission_window/window_<start>_<days>d.tif (float32, see BANDS) and a top sites CSV.
+    python steps/14_mission_window.py --long-term     # once: one lunar nodal cycle on the 5 km map grid (~30 s on the GPU)
+Output: out/mission_window/window_<start>_<days>d.tif (float32, see BANDS) and a top sites CSV;
+--long-term: out/mission_window/long_term/long_term_<start>_<days>d_s5.npy + .json (served by /mission/longterm).
 """
 from __future__ import annotations
 
@@ -991,6 +993,63 @@ def solve_grid(store, r0, r1, c0, c1, stride, tracks, t_a, t_b):
     return rows, cols, lat, lon, out
 
 
+# ---------------------------------------------------------------- long-term map (--long-term)
+LONG_TERM_START = datetime(2026, 1, 1, tzinfo=timezone.utc)
+LONG_TERM_DAYS = 6798.38   # one lunar nodal cycle (18.61 y): the Moon's orbit plane, and with it the
+                           # Sun's and Earth's paths in the Moon's sky, return to the same geometry
+LONG_TERM_STRIDE = 5       # the map grid (grid_rc): one exact 1 km cell per 5 x 5 block
+LONG_TERM_DIR = OUT_DIR / "long_term"
+LONG_TERM_BANDS = ["sun_lit_fraction", "sun_longest_dark_h", "earth_visible_fraction", "earth_longest_blackout_h"]
+
+
+def long_term_path(folder: Path = LONG_TERM_DIR) -> Path:
+    return folder / f"long_term_{LONG_TERM_START:%Y%m%d}_{LONG_TERM_DAYS:g}d_s{LONG_TERM_STRIDE}.npy"
+
+
+def mode_long_term(store, folder: Path = LONG_TERM_DIR, rows=None):
+    """Every map-grid cell over one lunar nodal cycle: lit / Earth-visible fraction of the whole span and
+    the longest darkness / blackout anywhere in it. One band at a time, each saved as it finishes
+    (resumable); then assembled into one (grid rows, grid cols, 4) float32 array + a JSON of metadata."""
+    import json
+    start = LONG_TERM_START
+    end = start + timedelta(days=LONG_TERM_DAYS)
+    folder.mkdir(parents=True, exist_ok=True)
+    parts = folder / "parts"
+    parts.mkdir(exist_ok=True)
+    t0 = time.monotonic()
+    tracks = body_tracks(start, end)
+    t_a = (start - tracks[0].t0).total_seconds() / 60
+    t_b = (end - tracks[0].t0).total_seconds() / 60
+    print(f"long-term window {start:%Y-%m-%d} + {LONG_TERM_DAYS:g} d, tracks in {time.monotonic() - t0:.0f} s; "
+          f"rate bounds Sun {tracks[0].omega:.2e}, Earth {tracks[1].omega:.2e} deg/min", flush=True)
+    rr, cc = grid_rc(0, S13.H, 0, S13.W, LONG_TERM_STRIDE)
+    bands = list(range(0, S13.H, S13.BAND_ROWS)) if rows is None else [a for a in range(0, S13.H, S13.BAND_ROWS)
+                                                                       if rows[0] <= a < rows[1]]
+    for a in bands:
+        part = parts / f"r{a:04d}.npy"
+        if part.exists():
+            continue
+        x = time.monotonic()
+        _, _, _, _, out = solve_grid(store, a, a + S13.BAND_ROWS, 0, S13.W, LONG_TERM_STRIDE, tracks, t_a, t_b)
+        np.save(part.with_suffix(".partial.npy"), out)
+        part.with_suffix(".partial.npy").replace(part)
+        print(f"  r{a:04d}: {out.shape[0]:,} cells in {time.monotonic() - x:.0f} s ({time.monotonic() - t0:.0f} s total)",
+              flush=True)
+    if rows is not None:
+        return
+    full = np.concatenate([np.load(parts / f"r{a:04d}.npy") for a in range(0, S13.H, S13.BAND_ROWS)])
+    full = full.reshape(rr.size, cc.size, len(LONG_TERM_BANDS))
+    path = long_term_path(folder)
+    np.save(path.with_suffix(".partial.npy"), full)
+    path.with_suffix(".partial.npy").replace(path)
+    path.with_suffix(".json").write_text(json.dumps({
+        "start_utc": start.isoformat(), "end_utc": end.isoformat(), "days": LONG_TERM_DAYS, "stride": LONG_TERM_STRIDE,
+        "bands": LONG_TERM_BANDS, "grid_rows": [int(rr[0]), int(rr[-1]), LONG_TERM_STRIDE],
+        "grid_cols": [int(cc[0]), int(cc[-1]), LONG_TERM_STRIDE],
+        "note": "fractions over the whole span; longest periods are the longest anywhere in the span"}, indent=1))
+    print(f"{full.shape[0] * full.shape[1]:,} cells in {time.monotonic() - t0:.0f} s -> {path}")
+
+
 # ---------------------------------------------------------------- modes
 def parse_time(s: str) -> datetime:
     return datetime.fromisoformat(s.replace("Z", "")).replace(tzinfo=timezone.utc)
@@ -1318,8 +1377,8 @@ def gpu_check(a, start, end):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--start", required=True, help="window start, UTC (YYYY-MM-DD or YYYY-MM-DDTHH:MM)")
-    ap.add_argument("--days", type=float, required=True, help="window length in days")
+    ap.add_argument("--start", default="2026-01-01", help="window start, UTC (YYYY-MM-DD or YYYY-MM-DDTHH:MM)")
+    ap.add_argument("--days", type=float, default=1.0, help="window length in days")
     ap.add_argument("--min-sun", type=float, default=None, help="minimum lit fraction (0-1)")
     ap.add_argument("--max-dark-h", type=float, default=None, help="maximum continuous darkness (hours)")
     ap.add_argument("--min-earth", type=float, default=None, help="minimum Earth-visible fraction (0-1)")
@@ -1339,6 +1398,9 @@ def main():
     ap.add_argument("--gpu-check", type=int, default=0, help="N random cells on GPU and CPU, compare, then exit")
     ap.add_argument("--validate", type=int, default=0, help="N random cells vs brute force, then exit")
     ap.add_argument("--validate-cascade", action="store_true", help="cascade vs plain full solve on --lat/--lon")
+    ap.add_argument("--long-term", action="store_true",
+                    help="precompute the long-term map (one lunar nodal cycle, map grid; --start/--days ignored)")
+    ap.add_argument("--long-term-rows", default=None, help="R0,R1: only these bands (timing tests)")
     argv = sys.argv[1:]
     for i, arg in enumerate(argv[:-1]):
         if arg in ("--lat", "--lon", "--site") and argv[i + 1].startswith("-"):
@@ -1358,7 +1420,10 @@ def main():
     else:
         BACKEND = a.backend
     print(f"backend: {BACKEND}")
-    if a.gpu_check:
+    if a.long_term:
+        rows = tuple(int(v) for v in a.long_term_rows.split(",")) if a.long_term_rows else None
+        mode_long_term(store, rows=rows)
+    elif a.gpu_check:
         gpu_check(a, start, end)
     elif a.validate:
         mode_validate(a, start, end)
@@ -1371,4 +1436,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.modules.setdefault("step14", sys.modules["__main__"])  # numba's disk cache refers to the module by name
     main()

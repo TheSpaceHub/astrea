@@ -11,6 +11,13 @@ const LOGO_SRC = "/brand/astrea-logo.svg";
 
 /** Line icons for the nav squares, 24px grid, drawn with currentColor. */
 const ICONS = {
+  mission: (
+    <>
+      <rect x="5" y="4" width="14" height="17" rx="2" />
+      <path d="M9 4V3h6v1" />
+      <path d="M8.5 9.5l1.2 1.2 2.3-2.4M13.5 9.8H16M8.5 14.5l1.2 1.2 2.3-2.4M13.5 14.8H16" />
+    </>
+  ),
   launch: (
     <>
       <path d="M12 2.5c3.2 2.4 4.6 6 4.4 10.7L12 17.6l-4.4-4.4C7.4 8.5 8.8 4.9 12 2.5Z" />
@@ -38,16 +45,22 @@ const ICONS = {
 } as const;
 
 /**
- * The three main actions, as icon squares down the left edge.
- * New Launch opens the mission setup (parameters) over the main page, which keeps the
- * sites, risk map and launch controls. Confirming it plays the launch animation there;
- * closing it without confirming does not.
+ * The nav squares down the left edge.
+ * - Mission: opens the mission setup (launch date, stay, landing limits). Confirming only stores it.
+ * - Trajectory: shows / hides the launched trajectory (inverted while shown). With no mission set
+ *   yet it opens the setup first, and confirming that launches.
  */
-const MAIN_ACTIONS = [
-  { href: "/", label: "New Launch", icon: "launch", opensSetup: true },
-  { href: "/explore", label: "Stand on the Moon", icon: "surface", opensSetup: false },
-  { href: "/learn", label: "Learn", icon: "learn", opensSetup: false },
-] as const;
+type Action =
+  | { kind: "mission"; label: string; text: string; icon: keyof typeof ICONS }
+  | { kind: "trajectory"; label: string; text: string; icon: keyof typeof ICONS }
+  | { kind: "page"; href: string; label: string; text: string; icon: keyof typeof ICONS };
+
+const MAIN_ACTIONS: readonly Action[] = [
+  { kind: "mission", label: "Mission setup", text: "Mission", icon: "mission" },
+  { kind: "trajectory", label: "Show trajectory", text: "Launch", icon: "launch" },
+  { kind: "page", href: "/explore", label: "Stand on the Moon", text: "Stand", icon: "surface" },
+  { kind: "page", href: "/learn", label: "Learn", text: "Learn", icon: "learn" },
+];
 
 export function Nav() {
   const pathname = usePathname();
@@ -63,23 +76,26 @@ export function Nav() {
     setTrajectoryShown,
   } = useAppState();
 
-  // Vehicle config when New Launch opened the setup; null = setup not opened by New Launch.
-  const pendingFrom = useRef<typeof launchVehicle | undefined>(undefined);
+  // Set when the trajectory square had to open the setup first: confirming it then launches.
+  const launchAfterSetup = useRef<typeof launchVehicle | undefined>(undefined);
   useEffect(() => {
-    if (vehicleModalOpen || pendingFrom.current === undefined) return;
+    if (vehicleModalOpen || launchAfterSetup.current === undefined) return;
     // The setup just closed. Confirm stores a new config object; Close/Esc leaves it as is.
-    if (launchVehicle && launchVehicle !== pendingFrom.current) requestLaunch();
-    pendingFrom.current = undefined;
+    if (launchVehicle && launchVehicle !== launchAfterSetup.current) requestLaunch();
+    launchAfterSetup.current = undefined;
   }, [vehicleModalOpen, launchVehicle, requestLaunch]);
 
-  // With a trajectory on screen the square hides it; otherwise it opens the mission setup.
-  const startNewLaunch = () => {
+  const openMission = () => setVehicleModalOpen(true);
+
+  const toggleTrajectory = () => {
     if (trajectoryShown) {
       setTrajectoryShown(false);
-      return;
+    } else if (launchVehicle) {
+      requestLaunch();
+    } else {
+      launchAfterSetup.current = null;
+      setVehicleModalOpen(true);
     }
-    pendingFrom.current = launchVehicle;
-    setVehicleModalOpen(true);
   };
 
   return (
@@ -91,20 +107,28 @@ export function Nav() {
 
       <div className="nav-main" aria-label="Main navigation">
         {MAIN_ACTIONS.map((a) => {
-          const active = a.opensSetup ? vehicleModalOpen || trajectoryShown : pathname === a.href;
+          const active =
+            a.kind === "mission"
+              ? vehicleModalOpen
+              : a.kind === "trajectory"
+                ? trajectoryShown
+                : pathname === a.href;
+          const label = a.kind === "trajectory" && trajectoryShown ? "Hide trajectory" : a.label;
           return (
             <Link
-              key={a.href}
-              href={a.href}
+              key={a.label}
+              href={a.kind === "page" ? a.href : "/"}
               className={active ? "nav-main-btn active" : "nav-main-btn"}
-              aria-current={pathname === a.href ? "page" : undefined}
-              onClick={a.opensSetup ? startNewLaunch : undefined}
-              aria-label={a.opensSetup && trajectoryShown ? "Hide trajectory" : a.label}
-              title={a.opensSetup && trajectoryShown ? "Hide trajectory" : a.label}
+              aria-current={a.kind === "page" && pathname === a.href ? "page" : undefined}
+              aria-pressed={a.kind === "trajectory" ? trajectoryShown : undefined}
+              onClick={a.kind === "mission" ? openMission : a.kind === "trajectory" ? toggleTrajectory : undefined}
+              aria-label={label}
+              title={label}
             >
               <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 {ICONS[a.icon]}
               </svg>
+              <span className="nav-main-text">{a.text}</span>
             </Link>
           );
         })}

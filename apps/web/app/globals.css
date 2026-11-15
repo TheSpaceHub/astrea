@@ -117,6 +117,26 @@ nav.side-nav.floating > * {
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
+/* Text label beside the icon: shown on the home screen's floating rail only. */
+.nav-main-text {
+  display: none;
+}
+
+nav.side-nav.floating .nav-main-btn {
+  width: 168px;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 0 18px;
+}
+
+nav.side-nav.floating .nav-main-text {
+  display: inline;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
 .nav-main-btn:hover {
   background: var(--glass-hover);
   border-color: var(--border-active);
@@ -2097,6 +2117,14 @@ nav.side-nav.floating + main .panel { padding-top: calc(var(--nav-h) + 14px); }
   .nav-main-btn svg {
     width: 26px;
     height: 26px;
+  }
+  nav.side-nav.floating .nav-main-btn {
+    width: 42px;
+    padding: 0;
+    justify-content: center;
+  }
+  nav.side-nav.floating .nav-main-text {
+    display: none;
   }
   .brand-logo {
     height: 18px;
