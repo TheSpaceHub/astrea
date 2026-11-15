@@ -1984,9 +1984,11 @@ function HudCell({ label, value, unit }: { label: string; value: string; unit?: 
 type RgbStop = [number, number, number, number];
 
 const MAP_RAMPS: Record<Layer["id"], RgbStop[]> = {
+  // risk = 1 - viability: RISK_SCALE (contracts/risk.ts) mirrored.
   risk: [
     [0.0, 34, 197, 94],
-    [0.5, 234, 179, 8],
+    [0.55, 34, 197, 94],
+    [0.88, 234, 179, 8],
     [1.0, 239, 68, 68],
   ],
   illumination: [

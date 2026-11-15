@@ -26,11 +26,14 @@ export const DEFAULT_LANDING_LIMITS = {
 
 /**
  * Colour scale for risk scoring (viability 0 → 100): red and fully transparent at 0, yellow
- * half-opaque at 50, green and solid at 100. Stops are [t, r, g, b, alpha 0-1].
+ * half-opaque at 12, green from 45 up. Skewed toward the low end because expected viability
+ * under a km-scale landing dispersion rarely goes past ~30 even at the best sites.
+ * Stops are [t, r, g, b, alpha 0-1].
  */
 export const RISK_SCALE: readonly (readonly [number, number, number, number, number])[] = [
   [0, 239, 68, 68, 0],
-  [0.5, 234, 179, 8, 0.6],
+  [0.12, 234, 179, 8, 0.6],
+  [0.45, 34, 197, 94, 0.95],
   [1, 34, 197, 94, 1],
 ];
 

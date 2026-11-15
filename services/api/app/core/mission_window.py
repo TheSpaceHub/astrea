@@ -298,11 +298,12 @@ _PALS = {False: _ramp_pal(False), True: _ramp_pal(True)}
 
 def _risk_pal() -> np.ndarray:
     """Risk scoring scale (same as RISK_SCALE in packages/contracts/src/risk.ts): red and fully
-    transparent at 0, yellow half-opaque at the middle, green and solid at 1; plus the
-    transparent 'unknown' entry."""
+    transparent at 0, yellow half-opaque at 0.12, green from 0.45 up; plus the transparent
+    'unknown' entry."""
     stops = np.array([
         [0.0, 239, 68, 68, 0.0],
-        [0.5, 234, 179, 8, 0.6],
+        [0.12, 234, 179, 8, 0.6],
+        [0.45, 34, 197, 94, 0.95],
         [1.0, 34, 197, 94, 1.0],
     ], dtype=np.float64)
     x = np.linspace(0.0, 1.0, _RAMP_N)
