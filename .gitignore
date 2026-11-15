@@ -39,3 +39,4 @@ pipeline/.numba_cache/
 
 # Copied in only while building the Cloud Run image (services/api/deploy-cloudrun.sh)
 services/api/app/spacecraft.json
+services/api/mapdata/

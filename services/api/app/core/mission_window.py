@@ -72,7 +72,9 @@ RISK_LAYERS = ("viability", "passProbability")
 VIABLE_PCT = 99.0  # worst slope in a cell = the slope at which 99 % of its 59/60 m pixels are landable
 SURFACE_BANDS = {"slopeMeanDeg": (1, 0.01), "slopeMaxDeg": (2, 0.01), "roughnessM": (3, 0.01)}  # band, scale
 WORSE_WHEN_HIGH = {"sunLongestDarkHours", "earthLongestBlackoutHours", "slopeMeanDeg", "slopeMaxDeg", "roughnessM"}
-MAP_STRIDE = 5  # maps solve one 1 km cell per 5 x 5 block (~5 km grid, 4 % of the cells)
+# Maps solve one 1 km cell per MAP_STRIDE x MAP_STRIDE block (default 5: ~5 km grid, 4 % of the cells).
+# A server with only a coarse skyline pack (step 15 --coarse N, e.g. the CPU backup) sets N here.
+MAP_STRIDE = int(os.environ.get("MISSION_MAP_STRIDE", "5"))
 METRIC_COL = {"sunLitFraction": 0, "sunLongestDarkHours": 1, "earthVisibleFraction": 2, "earthLongestBlackoutHours": 3}
 
 
@@ -137,6 +139,10 @@ def _store(m, need_files: bool):
     folder = _prepared_dir()
     if any(folder.glob("az_32ppd_r*.tif")):
         return m.Skylines("prepared", folder)
+    coarse = sorted(_pipeline_dir().glob("out/horizons_coarse_s*/meta.json"))
+    if coarse:  # low-resolution pack: every MAP_STRIDE-th cell; other cells use the nearest stored one
+        _STATE["store"] = m.Skylines("coarse", coarse[0].parent)
+        return _STATE["store"]
     if need_files:
         raise MissionDataUnavailable(f"no prepared skylines in {folder} (run pipeline steps 13 and 15)")
     if not m.S13.TERRAIN.exists():

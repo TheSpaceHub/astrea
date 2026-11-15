@@ -40,6 +40,7 @@ os.environ.setdefault("NUMBA_CACHE_DIR", os.path.join(os.path.dirname(os.path.di
 
 import argparse
 import importlib.util
+import json
 import math
 import time
 from pathlib import Path
@@ -450,6 +451,58 @@ def load_reduced_band(folder: Path, row0: int, mmap: bool = True) -> dict:
     return {k: np.asarray(np.load(d / f"{k}.npy", mmap_mode="r" if mmap else None)) for k in REDUCED_FILES}
 
 
+def coarse_dir(stride: int) -> Path:
+    return PIPELINE / "out" / f"horizons_coarse_s{stride}"
+
+
+def write_coarse(stride: int, reduced: Path = REDUCED_DIR, out: Path | None = None) -> Path:
+    """A small skyline pack for a server without the full reduced skylines (e.g. a CPU backup): only
+    the centre cell of every stride x stride block (the cells grid_rc solves for maps at that
+    stride), in the reduced format over the coarse grid, plus meta.json. Step 14's "coarse" store
+    reads it and answers any other cell with its nearest stored cell."""
+    out = out or coarse_dir(stride)
+    out.mkdir(parents=True, exist_ok=True)
+    off = stride // 2
+    rows = np.arange(off, S13.H, stride)
+    cols = np.arange(off, S13.W, stride)
+    hc, wc = rows.size, cols.size
+    lo = np.full(hc * wc, S13.HORIZON_NODATA, np.int16)
+    hi = np.full(hc * wc, S13.HORIZON_NODATA, np.int16)
+    narcs = np.zeros(hc * wc, np.uint8)
+    arcs = np.zeros((hc * wc, MAX_ARCS, 2), np.uint16)
+    counts = np.zeros(hc * wc, np.int64)
+    chunks = []
+    t0 = time.monotonic()
+    for a in range(0, S13.H, S13.BAND_ROWS):
+        ri = np.nonzero((rows >= a) & (rows < a + S13.BAND_ROWS))[0]
+        if not ri.size or not reduced_band_done(reduced, a):
+            continue
+        b = load_reduced_band(reduced, a)
+        band_idx = ((rows[ri] - a)[:, None] * S13.W + cols[None, :]).ravel()
+        dst = (ri[:, None] * wc + np.arange(wc)[None, :]).ravel()
+        lo[dst], hi[dst], narcs[dst], arcs[dst] = b["lo"][band_idx], b["hi"][band_idx], b["narcs"][band_idx], b["arcs"][band_idx]
+        start = b["offsets"][band_idx].astype(np.int64)
+        cnt = b["offsets"][band_idx + 1].astype(np.int64) - start
+        counts[dst] = cnt
+        take = np.repeat(start - np.concatenate([[0], np.cumsum(cnt)[:-1]]), cnt) + np.arange(int(cnt.sum()))
+        chunks.append((dst, np.asarray(b["values"])[take]))
+        print(f"\r  coarse s{stride}: band r{a:04d} ({time.monotonic() - t0:.0f} s)", end="", flush=True)
+    print()
+    offsets = np.zeros(hc * wc + 1, np.int64)
+    np.cumsum(counts, out=offsets[1:])
+    values = np.empty(int(offsets[-1]), np.int16)
+    for dst, vals in chunks:  # each band's cells are contiguous and in order in the coarse grid
+        values[offsets[dst[0]]:offsets[dst[0]] + vals.size] = vals
+    for k, v in (("lo", lo), ("hi", hi), ("narcs", narcs), ("arcs", arcs), ("offsets", offsets.astype(np.uint32)),
+                 ("values", values)):
+        np.save(out / f"{k}.npy", v)
+    (out / "meta.json").write_text(json.dumps({"stride": stride, "off": off, "rows": hc, "cols": wc,
+                                               "H": S13.H, "W": S13.W}))
+    mb = sum(f.stat().st_size for f in out.glob("*")) / 1e6
+    print(f"  wrote {out} ({hc} x {wc} cells, {mb:.0f} MB)")
+    return out
+
+
 def reduce_band(src_npy: Path, folder: Path, row0: int, lim: dict) -> dict:
     """Reduce one band of the uncompressed cache (rows, W, 360) -> <folder>/r<row0>/ (verified)."""
     out_dir = reduced_band_dir(folder, row0)
@@ -710,7 +763,13 @@ def main():
     ap.add_argument("--cache-dir", default=str(CACHE_DIR))
     ap.add_argument("--reduce", action="store_true", help="build the reduced skylines from the --cache-dir files, then exit")
     ap.add_argument("--reduced-dir", default=str(REDUCED_DIR))
+    ap.add_argument("--coarse", type=int, metavar="STRIDE",
+                    help="write the small skyline pack (every STRIDE-th cell of --reduced-dir), then exit")
+    ap.add_argument("--coarse-dir", help="output folder for --coarse (default out/horizons_coarse_s<STRIDE>)")
     a = ap.parse_args()
+    if a.coarse:
+        write_coarse(a.coarse, Path(a.reduced_dir), Path(a.coarse_dir) if a.coarse_dir else None)
+        return
     if a.landable:
         build_landable()
         return

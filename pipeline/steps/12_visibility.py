@@ -39,6 +39,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -53,7 +54,8 @@ from rasterio.enums import Resampling
 PIPELINE = Path(__file__).resolve().parents[1]
 REPO = PIPELINE.parent
 POLAR = PIPELINE / "raw" / "dem" / "lola_polar"
-KERNELS = REPO / "services" / "api" / "kernels"
+# LUNAR_KERNELS_DIR overrides it where the API runs outside the repo layout (e.g. its container: /app/kernels).
+KERNELS = Path(os.environ["LUNAR_KERNELS_DIR"]) if os.environ.get("LUNAR_KERNELS_DIR") else REPO / "services" / "api" / "kernels"
 OUT_DIR = PIPELINE / "out" / "visibility"
 R_MOON_M = 1737400.0
 R_SUN_KM = 695700.0

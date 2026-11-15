@@ -585,6 +585,14 @@ class Skylines:
 
     def __init__(self, mode: str, folder: Path | None = None, cache_dir: Path | None = None):
         self.mode = mode
+        if mode == "coarse":  # step 15 --coarse: every stride-th cell only; other cells use the nearest one
+            import json as _json
+            self.folder = folder
+            meta = _json.loads((folder / "meta.json").read_text())
+            self.cstride, self.coff, self.crows, self.ccols = meta["stride"], meta["off"], meta["rows"], meta["cols"]
+            self.carr = {k: np.asarray(np.load(folder / f"{k}.npy", mmap_mode="r")) for k in S15.REDUCED_FILES}
+            self.cache, self._red, self.npy, self._mm = {}, {}, None, {}
+            return
         self.folder = folder or {"prepared": S15.DST_DIR, "reduced": S15.REDUCED_DIR}.get(mode, S13.OUT_DIR)
         self.cache = {}
         self._red = {}
@@ -610,7 +618,22 @@ class Skylines:
             self._red[a] = S15.load_reduced_band(self.folder, a)
         return self._red[a]
 
+    def _coarse_idx(self, r0, r1, c0, c1, sel=None):
+        """Coarse-pack index of the nearest stored cell for each cell of the window (or of `sel`)."""
+        w = c1 - c0
+        if sel is None:
+            rows = np.repeat(np.arange(r0, r1), w)
+            cols = np.tile(np.arange(c0, c1), r1 - r0)
+        else:
+            sel = np.asarray(sel)
+            rows, cols = r0 + sel // w, c0 + sel % w
+        ri = np.clip(np.rint((rows - self.coff) / self.cstride).astype(np.int64), 0, self.crows - 1)
+        ci = np.rint((cols - self.coff) / self.cstride).astype(np.int64) % self.ccols
+        return ri * self.ccols + ci
+
     def has_band(self, a) -> bool:
+        if self.mode == "coarse":
+            return True
         if self.mode == "reduced":
             return S15.reduced_band_done(self.folder, a)
         if self.mode == "prepared":
@@ -663,6 +686,9 @@ class Skylines:
             h = self._live(r0, r1, c0, c1)
             nod = (h == S13.HORIZON_NODATA).any(1)
             return np.where(nod, S13.HORIZON_NODATA, h.min(1)), np.where(nod, S13.HORIZON_NODATA, h.max(1))
+        if self.mode == "coarse":
+            i = self._coarse_idx(r0, r1, c0, c1)
+            return np.asarray(self.carr["lo"][i]), np.asarray(self.carr["hi"][i])
         a = self._band(r0)
         if self.mode == "reduced":
             b = self._reduced(a)
@@ -682,6 +708,12 @@ class Skylines:
         if self.mode == "live":
             h = self._live(r0, r1, c0, c1)
             return h if sel is None else np.ascontiguousarray(h[sel])
+        if self.mode == "coarse":  # whole rows rebuilt from the pack, like reduced
+            idx = self._coarse_idx(r0, r1, c0, c1, sel)
+            c = self.carr
+            out = np.empty((idx.size, S13.N_AZ), dtype=np.int16)
+            S15.expand_cells(idx, c["lo"], c["narcs"], c["arcs"], c["offsets"], c["values"], out)
+            return out
         a = self._band(r0)
         if self.mode == "reduced":  # az_mask/fill are irrelevant: whole rows are rebuilt from what is stored
             idx = self._band_idx(r0, r1, c0, c1, sel)

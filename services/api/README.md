@@ -57,8 +57,10 @@ Deploying (Cloud Run, the backup behind the web app's `NEXT_PUBLIC_BACKUP_API_UR
 `services/api/deploy-cloudrun.sh [service] [region]` (defaults `lunar-planner-api us-central1`,
 needs `gcloud auth login`). It copies the spacecraft catalog into the image and points
 `LUNAR_SPACECRAFT_CATALOG` at it; a plain `gcloud run deploy --source services/api` stops at
-build time because the catalog is outside this folder. The backup has no terrain data, so the
-`/mission/*` endpoints answer 503 there.
+build time because the catalog is outside this folder. It also stages a low-resolution
+map pack (`mapdata/`, ~850 MB from `pipeline/out`): the backup answers `/mission/*` from a stride-10
+skyline pack (one exact 1 km cell per ~10 km, built with `15_prepare_horizons.py --coarse 10`) on its
+CPU, a stay map in ~3-8 s.
 
 Runtime behaviour: missing kernels give 503, times outside 1850-01-01..2150-01-01 give 422.
 `LUNAR_HORIZONS_FALLBACK=1` makes /ephemeris query JPL Horizons when kernels are missing (one HTTP

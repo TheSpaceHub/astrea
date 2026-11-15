@@ -13,6 +13,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MKL_NUM_THREADS=1 \
     NUMBA_NUM_THREADS=1
 
+# rasterio's wheel links libexpat, which the slim image lacks.
+RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
@@ -27,6 +30,15 @@ ENV LUNAR_SPACECRAFT_CATALOG=/app/app/spacecraft.json
 
 # ~45 MB DE440s + lunar frame kernels (NAIF)
 RUN python tools_download_kernels.py
+
+# Low-resolution maps for /mission/* (staged by deploy-cloudrun.sh): the pipeline steps plus a
+# stride-10 skyline pack (~10 km cells), solved on the CPU. Step 12 reads the kernels from /app/kernels.
+COPY mapdata ./pipeline
+ENV LUNAR_PIPELINE_DIR=/app/pipeline \
+    LUNAR_KERNELS_DIR=/app/kernels \
+    MISSION_MAP_STRIDE=10 \
+    MISSION_STORE_DIR=/tmp/mission_store \
+    NUMBA_DISABLE_CUDA=1
 
 EXPOSE 8080
 
